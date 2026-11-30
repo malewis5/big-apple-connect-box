@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/m-lab/ndt7-client-go v0.10.1
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.63.0
 )
 
 require (
