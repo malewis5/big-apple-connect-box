@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	github.com/m-lab/ndt7-client-go v0.10.1
-	github.com/m-lab/tcp-info v1.9.0
-	modernc.org/sqlite v1.62.0
+	github.com/m-lab/tcp-info v1.10.1
+	modernc.org/sqlite v1.63.0
 )
 
 require (
@@ -19,6 +19,7 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/stretchr/testify v1.11.1 // indirect
 	golang.org/x/net v0.49.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
