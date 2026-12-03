@@ -81,15 +81,11 @@ jobs:
             echo "$app=$result" >> "$GITHUB_OUTPUT"
           done
 
-  # The collector, on every system it is released for.
+  # The collector, on Linux (the only OS it targets).
   box:
     needs: changes
     if: needs.changes.outputs.box == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Set up Turborepo Remote Cache
@@ -107,7 +103,7 @@ jobs:
           go-version-file: apps/box/go.mod
           cache-dependency-path: apps/box/go.sum
       - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run lint test --filter=box
+      - run: pnpm turbo run lint test build --filter=box
 
   # The website.
   web:

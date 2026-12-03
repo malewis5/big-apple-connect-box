@@ -230,3 +230,75 @@ func TestReasoning(t *testing.T) {
 		}
 	}
 }
+
+// Joining dns_lookups with pings on (boot_id, uptime) separates a DNS outage
+// (raw IP pings succeed, both lookups fail) from an internet outage.
+func TestReasoningDNS(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	started := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	saveAt := func(min int, internetOK, dnsOK bool) {
+		t.Helper()
+		at := started.Add(time.Duration(min) * time.Minute)
+		up := float64(min * 60)
+		base := Ping{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test"}
+		pings := []Ping{
+			{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test", Target: "192.168.0.1", Received: 1, RTT: number(0.3)},
+		}
+		for _, tgt := range internetTargets {
+			p := base
+			p.Target = tgt
+			if internetOK {
+				p.Received, p.RTT = 1, number(5.0)
+			} else {
+				p.Output = "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
+			}
+			pings = append(pings, p)
+		}
+		var lookups []DNSLookup
+		for _, name := range dnsTargets {
+			l := DNSLookup{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test", Nameservers: "192.168.0.1", Name: name}
+			if dnsOK {
+				l.Resolved, l.RTT = true, number(4.0)
+			} else {
+				l.Error = "i/o timeout"
+			}
+			lookups = append(lookups, l)
+		}
+		if err := saveRound(db, pings, lookups); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	saveAt(1, true, true)
+	saveAt(2, true, false)  // DNS down while IP connectivity still works
+	saveAt(3, false, false) // whole internet down
+
+	got := readRows(t, db, `
+		WITH ping_rounds AS (
+			SELECT boot_id, uptime, max(CASE WHEN target IN ('1.1.1.1', '8.8.8.8') THEN received END) AS internet
+			FROM pings GROUP BY boot_id, uptime
+		),
+		dns_rounds AS (
+			SELECT boot_id, uptime, max(resolved) AS dns
+			FROM dns_lookups GROUP BY boot_id, uptime
+		)
+		SELECT p.uptime,
+		       CASE WHEN p.internet = 1 AND d.dns = 1 THEN 'internet and dns answered'
+		            WHEN p.internet = 1 AND d.dns = 0 THEN 'internet answered, dns failed'
+		            ELSE 'internet silent' END AS state
+		FROM ping_rounds p JOIN dns_rounds d USING (boot_id, uptime)
+		ORDER BY p.uptime`)
+	want := [][]any{
+		{60.0, "internet and dns answered"},
+		{120.0, "internet answered, dns failed"},
+		{180.0, "internet silent"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("dns reasoning:\n got  %v\n want %v", got, want)
+	}
+}

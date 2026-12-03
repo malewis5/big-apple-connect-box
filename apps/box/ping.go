@@ -44,9 +44,9 @@ type Ping struct {
 	Output string
 }
 
-// runPings runs one round of pings on h and saves it to the database at
-// path. A ping with no reply is what a round is there to record, so it is
-// not an error.
+// runPings runs one round of pings and DNS lookups on h and saves them to the
+// database at path. A ping with no reply or a DNS lookup that fails is what a
+// round is there to record, so it is not an error.
 func runPings(path string, h host) error {
 	db, err := openDB(path)
 	if err != nil {
@@ -58,6 +58,8 @@ func runPings(path string, h host) error {
 	if err != nil {
 		return err
 	}
+	lookups := dnsRound(h, pings[0])
+
 	// Printed before saving, so a round that can't be saved is at least in
 	// the log.
 	var results []string
@@ -68,8 +70,16 @@ func runPings(path string, h host) error {
 		}
 		results = append(results, p.Target+" "+result)
 	}
-	fmt.Println(strings.Join(results, ", "))
-	return savePings(db, pings)
+	var dnsResults []string
+	for _, l := range lookups {
+		result := "failed"
+		if l.RTT != nil {
+			result = strconv.FormatFloat(*l.RTT, 'f', -1, 64) + " ms"
+		}
+		dnsResults = append(dnsResults, l.Name+" "+result)
+	}
+	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
+	return saveRound(db, pings, lookups)
 }
 
 // pingRound pings the router, if the box has a route to one, and then each
@@ -120,12 +130,8 @@ func pingRound(h host) ([]Ping, error) {
 // It returns "" when there is no such route. That includes ip failing: a
 // round then has no ping of a router, the same as with no route.
 func defaultRouter(output string) string {
-	for _, line := range strings.Split(output, "\n") {
-		if f := strings.Fields(line); len(f) >= 3 && f[0] == "default" && f[1] == "via" {
-			return f[2]
-		}
-	}
-	return ""
+	router, _ := defaultRoute(output)
+	return router
 }
 
 // What ping prints for a reply, and in its closing count.

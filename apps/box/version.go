@@ -2,9 +2,17 @@ package main
 
 import "runtime/debug"
 
-// version is the build of this program. It is reported to M-Lab and saved
-// with every scan and every ping.
-var version = versionOf(debug.ReadBuildInfo())
+// version is the build of this program. Release builds set it with
+// -ldflags "-X main.version=vX.Y.Z"; otherwise init fills it from the commit
+// `go build` recorded. It is reported to M-Lab and saved with every scan,
+// ping and DNS lookup.
+var version string
+
+func init() {
+	if version == "" {
+		version = versionOf(debug.ReadBuildInfo())
+	}
+}
 
 // versionOf reads the commit that `go build` records in a program. It returns
 // the commit's first 12 characters, followed by "+dirty" when the files had

@@ -139,6 +139,7 @@ func TestDuration(t *testing.T) {
 		{"upload that broke off", spec.TestUpload, upload, 3200 * time.Millisecond},
 		{"download with no measurement", spec.TestDownload, &ndt7.LatestMeasurements{}, 0},
 		{"upload with no measurement", spec.TestUpload, &ndt7.LatestMeasurements{}, 0},
+		{"nil measurements", spec.TestDownload, nil, 0},
 	} {
 		if got := duration(c.kind, c.results); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
@@ -256,20 +257,20 @@ func TestRunFailed(t *testing.T) {
 	noRoute := errors.New("no route to host")
 	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
 
-	err := run(path, client)
+	err := run(path, client, piHost(map[string]string{}))
 
 	const reason = "download: no route to host\nupload: no route to host"
 	if want := "scan 1 failed: " + reason; err == nil || err.Error() != want {
 		t.Errorf("error %v, want %q", err, want)
 	}
-	want := [][]any{{int64(0), reason, version, nil, nil}}
+	want := [][]any{{int64(0), reason, version, nil, nil, "eth0", "ethernet", int64(1000)}}
 	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
 		t.Errorf("saved:\n got  %v\n want %v", got, want)
 	}
 }
 
 // savedScans returns the outcome of every scan in the database at path: passed, error,
-// version and the two throughputs.
+// version, the two throughputs, and the box's link details.
 func savedScans(t *testing.T, path string) [][]any {
 	t.Helper()
 	db, err := openDB(path)
@@ -277,7 +278,7 @@ func savedScans(t *testing.T, path string) [][]any {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	return readRows(t, db, `SELECT passed, error, version, DownloadThroughput, UploadThroughput FROM scans ORDER BY id`)
+	return readRows(t, db, `SELECT passed, error, version, DownloadThroughput, UploadThroughput, interface, link_type, link_speed_mbps FROM scans ORDER BY id`)
 }
 
 // A scan that passed is saved with what it measured and no error, and run
@@ -289,10 +290,10 @@ func TestRunPassed(t *testing.T) {
 		spec.TestUpload:   uploaded(10 * time.Second),
 	}}
 
-	if err := run(path, client); err != nil {
+	if err := run(path, client, piHost(map[string]string{})); err != nil {
 		t.Errorf("error %v, want none", err)
 	}
-	want := [][]any{{int64(1), nil, version, 100.0, 20.0}}
+	want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
 	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
 		t.Errorf("saved:\n got  %v\n want %v", got, want)
 	}
@@ -302,7 +303,7 @@ func TestRunPassed(t *testing.T) {
 // test is run.
 func TestRunCannotOpenDatabase(t *testing.T) {
 	client := &fakeClient{}
-	err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client)
+	err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client, piHost(map[string]string{}))
 	if err == nil {
 		t.Error("no error, want one")
 	}

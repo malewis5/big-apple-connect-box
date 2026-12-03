@@ -58,7 +58,7 @@ ${pages.map((page) => `- [${page.title}](${SITE_URL}/${page.slug}.md): ${page.de
 - [Email updates](${SITE_URL}/#updates): sign up for project updates by email
 - [Partnerships and press](mailto:${CONTACT_EMAIL}): ${CONTACT_EMAIL}
 - [Source code and downloads](${REPO}): the measuring program, how to run it, and how it measures
-- [Latest release](${REPO}/releases/latest): downloads for Mac, Windows, Linux and Raspberry Pi
+- [Latest release](${REPO}/releases/latest): downloads for Raspberry Pi and Linux
 - [Big Apple Connect](https://access.nyc.gov/programs/big-apple-connect/): the New York City program the box was built to measure
 - [Netrics](https://github.com/internet-innovation/netrics): the University of Chicago measurement software it follows
 `;

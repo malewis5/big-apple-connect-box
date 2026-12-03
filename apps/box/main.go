@@ -40,7 +40,7 @@ func main() {
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
-		return run(databasePath, mlab{ndt7.NewClient(clientName, version)})
+		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
 	}
@@ -49,14 +49,16 @@ func start(args []string) error {
 
 // run runs one scan with client and saves it to the database at path. A scan
 // that failed is saved too, and then returned as an error.
-func run(path string, client tester) error {
+func run(path string, client tester, h host) error {
 	db, err := openDB(path)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
+	link := readLink(h)
 	scan, testErr := runTest(client)
+	scan.Link = link
 	report(scan)
 	id, err := save(db, scan)
 	if err != nil {
@@ -128,6 +130,9 @@ func runTest(client tester) (Scan, error) {
 // duration returns how long a test ran, read from the counter M-Lab's
 // summary divides by for that test's throughput.
 func duration(kind spec.TestKind, r *ndt7.LatestMeasurements) time.Duration {
+	if r == nil {
+		return 0
+	}
 	var microseconds int64
 	if kind == spec.TestDownload {
 		if a := r.Client.AppInfo; a != nil {
@@ -147,10 +152,18 @@ func report(scan Scan) {
 	}
 	fmt.Printf("%s in %s\n", result, scan.CompletedAt.Sub(scan.StartedAt).Round(time.Second))
 	fmt.Printf("  Server:   %s (%s)\n", str(scan.ServerFQDN), str(scan.ServerIP))
+	fmt.Printf("  Link:     %s (%s, %s Mbit/s)\n", str(scan.Interface), str(scan.Type), intStr(scan.SpeedMbps))
 	fmt.Printf("  Download: %s Mbit/s, latency %s ms, retransmission %s %%\n",
 		num(scan.DownloadThroughput), num(scan.DownloadLatency), num(scan.DownloadRetransmission))
 	fmt.Printf("  Upload:   %s Mbit/s, latency %s ms\n",
 		num(scan.UploadThroughput), num(scan.UploadLatency))
+}
+
+func intStr(v *int) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d", *v)
 }
 
 func str(v *string) string {

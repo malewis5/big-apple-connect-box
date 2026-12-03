@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,5 +51,15 @@ func TestSystemNow(t *testing.T) {
 	before := time.Now()
 	if got := (system{}).Now(); got.Before(before) || got.After(time.Now()) {
 		t.Errorf("now %s, want the current time", got)
+	}
+}
+
+// A canceled context returns promptly without waiting on the network.
+func TestSystemLookupCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	addrs, _, err := (system{}).Lookup(ctx, "example.com")
+	if err == nil || len(addrs) != 0 {
+		t.Errorf("addrs %v, err %v: want an error and no addresses", addrs, err)
 	}
 }

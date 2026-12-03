@@ -22,5 +22,6 @@ ProtectHome=true
 StateDirectory=big-apple-connect-box
 WorkingDirectory=%S/big-apple-connect-box
 
-# A round is three pings that each wait up to 2 seconds. Stop one that hangs.
+# A round is three pings and two DNS lookups that each wait up to 2 seconds.
+# Stop one that hangs.
 TimeoutStartSec=30s

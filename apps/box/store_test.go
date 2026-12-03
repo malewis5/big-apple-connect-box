@@ -37,6 +37,11 @@ func TestSave(t *testing.T) {
 			UploadThroughput:       number(21.25),
 			UploadLatency:          number(15.75),
 		},
+		Link: Link{
+			Interface: text("eth0"),
+			Type:      text("ethernet"),
+			SpeedMbps: intPtr(1000),
+		},
 	}
 	failed := Scan{
 		StartedAt:   started,
@@ -57,6 +62,7 @@ func TestSave(t *testing.T) {
 			"ndt-mlab1-lga05.mlab-oti.measurement-lab.org", "198.51.100.7", "203.0.113.5",
 			"dl-uuid", 93.5, 12.5, 0.25,
 			"ul-uuid", 21.25, 15.75,
+			"eth0", "ethernet", int64(1000),
 		},
 		// A failed scan is still saved, with why it failed, and NULL where
 		// M-Lab returned nothing.
@@ -64,6 +70,7 @@ func TestSave(t *testing.T) {
 			int64(2), "2026-11-19T15:04:05.123Z", "2026-11-19T15:04:05.123Z",
 			"5d607fc5af54+dirty", int64(0), "download: no route to host\nupload: no route to host",
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil,
 		},
 	}
 	if got := readScans(t, db); !reflect.DeepEqual(got, want) {
@@ -215,7 +222,7 @@ func TestSaveWhileBusy(t *testing.T) {
 }
 
 // A round is saved whole or not at all, so that no round is ever short of
-// a ping that was made.
+// a ping or DNS lookup that was made.
 func TestSavePingsAllOrNone(t *testing.T) {
 	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
 	if err != nil {
@@ -232,4 +239,84 @@ func TestSavePingsAllOrNone(t *testing.T) {
 	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
 		t.Errorf("%d pings saved, want none", n)
 	}
+
+	badDNS := DNSLookup{At: good.At, BootID: "be4c", Uptime: math.NaN(), Name: "cloudflare.com"}
+	if err := saveRound(db, []Ping{good}, []DNSLookup{badDNS}); err == nil {
+		t.Error("no error for bad DNS lookup, want one")
+	}
+	if p, d := len(readRows(t, db, `SELECT id FROM pings`)), len(readRows(t, db, `SELECT id FROM dns_lookups`)); p != 0 || d != 0 {
+		t.Errorf("%d pings and %d dns_lookups saved, want none", p, d)
+	}
 }
+
+// A database created by an older build (without link columns or dns_lookups)
+// upgrades cleanly on open, keeping its existing scans intact.
+func TestMigrateExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec(`
+		CREATE TABLE scans (
+			id                     INTEGER PRIMARY KEY,
+			started_at             TEXT    NOT NULL,
+			completed_at           TEXT    NOT NULL,
+			version                TEXT    NOT NULL,
+			passed                 INTEGER NOT NULL CHECK (passed IN (0, 1)),
+			error                  TEXT,
+			ServerFQDN             TEXT,
+			ServerIP               TEXT,
+			ClientIP               TEXT,
+			DownloadUUID           TEXT,
+			DownloadThroughput     REAL,
+			DownloadLatency        REAL,
+			DownloadRetransmission REAL,
+			UploadUUID             TEXT,
+			UploadThroughput       REAL,
+			UploadLatency          REAL
+		) STRICT;
+		INSERT INTO scans (started_at, completed_at, version, passed, DownloadThroughput)
+		VALUES ('2026-11-20T00:00:04.586Z', '2026-11-20T00:00:25.025Z', '0bd6a64c8148', 1, 880.5);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Close()
+
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	if _, err := save(db, Scan{
+		StartedAt: now, CompletedAt: now.Add(20 * time.Second), Version: "new", Passed: true,
+		Link: Link{Interface: text("eth0"), Type: text("ethernet"), SpeedMbps: intPtr(1000)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveRound(db, nil, []DNSLookup{{
+		At: now, ClockSynchronized: true, BootID: "boot1", Uptime: 30, Version: "new",
+		Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.5),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	gotScans := readRows(t, db, `SELECT id, version, interface, link_type, link_speed_mbps FROM scans ORDER BY id`)
+	wantScans := [][]any{
+		{int64(1), "0bd6a64c8148", nil, nil, nil},
+		{int64(2), "new", "eth0", "ethernet", int64(1000)},
+	}
+	if !reflect.DeepEqual(gotScans, wantScans) {
+		t.Errorf("migrated scans:\n got  %v\n want %v", gotScans, wantScans)
+	}
+	gotDNS := readRows(t, db, `SELECT nameservers, name, resolved, rtt_ms, error FROM dns_lookups ORDER BY id`)
+	wantDNS := [][]any{{"192.168.0.1", "cloudflare.com", int64(1), 3.5, nil}}
+	if !reflect.DeepEqual(gotDNS, wantDNS) {
+		t.Errorf("dns_lookups:\n got  %v\n want %v", gotDNS, wantDNS)
+	}
+}
+
+func intPtr(v int) *int { return &v }
