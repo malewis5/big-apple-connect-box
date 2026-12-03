@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.0](https://github.com/malewis5/big-apple-connect-box/compare/v0.0.4...v0.1.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace box v1 with Linux-only v2 ([#45](https://github.com/malewis5/big-apple-connect-box/issues/45))
+
+### Features
+
+* replace box v1 with Linux-only v2 ([#45](https://github.com/malewis5/big-apple-connect-box/issues/45)) ([fd707da](https://github.com/malewis5/big-apple-connect-box/commit/fd707da3406dc399c44bc07f606d7d4f9172198b))
+
 ## [0.0.4](https://github.com/malewis5/big-apple-connect-box/compare/v0.0.3...v0.0.4) (2026-11-17)
 
 
