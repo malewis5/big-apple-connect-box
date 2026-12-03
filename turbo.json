@@ -4,18 +4,25 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "tags": ["ci"]
     },
     "web#build": {
       "dependsOn": ["^build"],
       "env": ["VERCEL_ENV"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "tags": ["ci"]
     },
     "box#build": {
-      "outputs": ["bin/**"]
+      "outputs": ["bin/**"],
+      "tags": ["ci"]
     },
-    "lint": {},
-    "test": {},
+    "lint": {
+      "tags": ["ci"]
+    },
+    "test": {
+      "tags": ["ci"]
+    },
     "dev": {
       "persistent": true,
       "cache": false

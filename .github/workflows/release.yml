@@ -46,25 +46,30 @@ jobs:
           cache-dependency-path: apps/box/go.sum
       - run: go vet ./...
       - run: go test -count=1 ./...
-      - name: Build for each system
+      - name: Build for Linux
         env:
           CGO_ENABLED: "0"
           VERSION: ${{ needs.release-please.outputs.tag_name }}
         run: |
-          for target in linux/arm64 linux/amd64 windows/amd64 darwin/arm64 darwin/amd64; do
+          mkdir -p dist
+          for target in linux/arm64 linux/amd64; do
             os=${target%/*} arch=${target#*/}
             name=big-apple-connect-box_${os}_${arch}
-            [ "$os" = windows ] && name=$name.exe
             GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-X github.com/malewis5/big-apple-connect-box/apps/box/internal/collector.version=$VERSION" \
-              -o "dist/$name" ./cmd/big-apple-connect-box
+              -ldflags "-X main.version=$VERSION" \
+              -o "dist/$name" .
+            stage=$(mktemp -d)
+            cp "dist/$name" "$stage/big-apple-connect-box"
+            cp deploy/install.sh deploy/*.service deploy/*.timer "$stage/"
+            tar -czf "dist/$name.tar.gz" -C "$stage" .
+            rm -rf "$stage"
           done
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the programs.
       - name: Add the license and notices
         run: |
-          scripts/third-party-notices.sh dist/big-apple-connect-box_* > dist/THIRD_PARTY_NOTICES.txt
+          scripts/third-party-notices.sh dist/big-apple-connect-box_linux_arm64 dist/big-apple-connect-box_linux_amd64 > dist/THIRD_PARTY_NOTICES.txt
           cp ../../LICENSE ../../NOTICE dist/
       - name: Checksum the files
         run: cd dist && sha256sum * > checksums.txt

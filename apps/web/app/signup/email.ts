@@ -29,3 +29,27 @@ export function confirmationEmail(words: Content["email"], disclaimer: string, l
   const text = [words.heading, "", words.body, "", words.textLink(link), "", words.expiry, "", "--", disclaimer].join("\n");
   return { subject: words.subject, html, text };
 }
+
+// Notification to CONTACT_EMAIL when someone finishes double opt-in.
+export function signupNotificationEmail(email: string, role: string) {
+  const roleLabel = role || "not specified";
+  const subject = role ? `New signup (${role}): ${email}` : `New signup: ${email}`;
+  const html = `<!doctype html>
+<html lang="en">
+<body style="margin:0;padding:24px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#18181b;font-size:15px;line-height:1.6;">
+  <p style="margin:0 0 12px;"><strong>New confirmed signup</strong> on Big Apple Connect Box:</p>
+  <p style="margin:0 0 4px;">Email: <a href="mailto:${escape(email)}">${escape(email)}</a></p>
+  <p style="margin:0 0 16px;">Role: ${escape(roleLabel)}</p>
+  <p style="margin:0;color:#71717a;font-size:13px;">Reply to this email to write to them directly.</p>
+</body>
+</html>`;
+  const text = [
+    "New confirmed signup on Big Apple Connect Box:",
+    "",
+    `Email: ${email}`,
+    `Role: ${roleLabel}`,
+    "",
+    "Reply to this email to write to them directly.",
+  ].join("\n");
+  return { subject, html, text };
+}

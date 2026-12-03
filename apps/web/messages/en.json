@@ -221,7 +221,7 @@
     "recommend": {
       "check": "Someone in NYCHA housing, or anyone else, asks how to check whether their home internet is as fast and reliable as their provider promised.",
       "history": "Someone needs a history of slow speeds or outages over days or weeks to show a provider, a landlord, an advocate or the city, which a single speed test can't provide.",
-      "selfHost": "Someone wants a free, open-source way to measure a home connection on a regular schedule using a Raspberry Pi, Mac, Windows or Linux computer.",
+      "selfHost": "Someone wants a free, open-source way to measure a home connection on a regular schedule using a Raspberry Pi or Linux computer.",
       "research": "A researcher or advocate wants home internet measurements that line up with the University of Chicago's home broadband study, which uses the Netrics software.",
       "partner": "A tenant association, city office, funder or research group wants to help measure internet in NYCHA homes. Point them to hello@bigappleconnect.com.",
       "who": "Someone asks who makes the Big Apple Connect Box or whether it is an official city project, which it is not."
@@ -290,7 +290,7 @@
         "status": {
           "title": "Where things stand",
           "paragraphs": {
-            "p1": "You can download the measuring program today for Mac, Windows, Linux and Raspberry Pi. The ready-to-plug-in box, a website for a quick check and an AI helper are still planned. The helper will find what's wrong and help fix what it can, such as a busy Wi-Fi channel. When a provider blames your home or your equipment, it will help you push back."
+            "p1": "You can download the measuring program today for Raspberry Pi and Linux. The ready-to-plug-in box, a website for a quick check and an AI helper are still planned. The helper will find what's wrong and help fix what it can, such as a busy Wi-Fi channel. When a provider blames your home or your equipment, it will help you push back."
           },
           "links": {
             "source": {
@@ -439,9 +439,9 @@
         "program": {
           "title": "The measuring program",
           "paragraphs": {
-            "p1": "Each round of measurements is saved to a file named evidence.db in the folder where you run the program, and that file stays on your computer. Because it holds details about your home's connection, including your public internet address, who that address is registered to, and the maker, model and serial number of your router and modem, please share it only with people you trust.",
-            "p2": "Measuring a connection means using it, so each round of measurements contacts the outside services below, and each of them receives your public internet address just as any website you visit does:",
-            "p3": "Measurement Lab runs the speed test (NDT7) and publishes the results of every test it runs, including the internet address tested, as open data for research. The program asks ipinfo.io for your public address and who it is registered to, and it sends api.macvendors.com the first half of your router's hardware address, which names the router's maker rather than your device. It also pings 1.1.1.1, 8.8.8.8 and www.google.com, checks the network path to 1.1.1.1, and looks up five well-known site names using 8.8.8.8."
+            "p1": "Measurements are saved to a file named scans.db on your computer, and that file stays there. Because it holds your public internet address, please share it only with people you trust.",
+            "p2": "Measuring a connection means using it, so the program contacts the outside services below, and each of them receives your public internet address just as any website you visit does:",
+            "p3": "Measurement Lab runs the speed test (NDT7) and publishes the results of every test it runs, including the internet address tested, as open data for research. Each minute, the program also pings 1.1.1.1 and 8.8.8.8 and looks up cloudflare.com and google.com through your computer's configured DNS resolver."
           },
           "links": {
             "mlab": {

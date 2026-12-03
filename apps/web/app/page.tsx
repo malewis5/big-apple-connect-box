@@ -79,7 +79,7 @@ export default async function Home() {
         description:
           "An open-source program that measures home internet speed, latency and reliability on a regular schedule and saves the results on your own computer.",
         applicationCategory: "UtilitiesApplication",
-        operatingSystem: "macOS, Windows, Linux, Raspberry Pi OS",
+        operatingSystem: "Linux, Raspberry Pi OS",
         isAccessibleForFree: true,
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         license: `${REPO}/blob/main/LICENSE`,

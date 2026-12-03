@@ -25,8 +25,8 @@ See it at [bigappleconnect.com](https://www.bigappleconnect.com).
 
 It's early. Here's what's real today and what isn't yet.
 
-- **Works now:** a measuring program for Raspberry Pi, Linux, macOS and
-  Windows. It runs on a computer you already have and saves every result.
+- **Works now:** a measuring program for Raspberry Pi and Linux with systemd
+  timers. It runs unattended and saves every result to SQLite.
 - **Next:** the box itself: a small, low-cost computer, ready to plug into
   your router.
 - **Later:** an AI helper that reads your results, finds what's wrong and helps
@@ -36,56 +36,49 @@ It's early. Here's what's real today and what isn't yet.
 
 ## Quick start
 
-On a Raspberry Pi, Linux or a Mac:
+On a 64-bit Raspberry Pi (or Linux `amd64`, swapping `arm64` for `amd64`),
+install the program and its systemd timers:
+
+```sh
+curl -L -o big-apple-connect-box.tar.gz https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64.tar.gz
+mkdir -p big-apple-connect-box && tar -xzf big-apple-connect-box.tar.gz -C big-apple-connect-box
+sudo sh big-apple-connect-box/install.sh
+```
+
+To run a single check by hand instead:
 
 ```sh
 curl -L -o big-apple-connect-box https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64
 chmod +x big-apple-connect-box
-./big-apple-connect-box
+./big-apple-connect-box        # one M-Lab speed test, saved to scans.db
+./big-apple-connect-box ping   # one round of pings and DNS lookups, saved to scans.db
 ```
 
-That file is for a 64-bit Raspberry Pi. On another system, swap the end of the
-address:
+| System | Archive (program + systemd) | Standalone binary |
+|---|---|---|
+| Raspberry Pi (64-bit) | `big-apple-connect-box_linux_arm64.tar.gz` | `big-apple-connect-box_linux_arm64` |
+| Linux (x86_64) | `big-apple-connect-box_linux_amd64.tar.gz` | `big-apple-connect-box_linux_amd64` |
 
-| System | File |
-|---|---|
-| Raspberry Pi (64-bit) | `big-apple-connect-box_linux_arm64` |
-| Linux | `big-apple-connect-box_linux_amd64` |
-| Mac with Apple silicon | `big-apple-connect-box_darwin_arm64` |
-| Intel Mac | `big-apple-connect-box_darwin_amd64` |
-
-On Windows, in PowerShell:
-
-```powershell
-curl.exe -L -o big-apple-connect-box.exe https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_windows_amd64.exe
-.\big-apple-connect-box.exe
-```
-
-A scan takes about a minute. It prints what it found and saves it to
-`evidence.db` in the current folder. Run it with `-daemon` to keep checking:
-a ping every 10 seconds, a quick check every 5 minutes and a full scan every
-hour.
-
-The program isn't code-signed yet, so macOS and Windows may warn about it.
-[Common problems](apps/box/README.md#common-problems) covers that, and
 [Verify a download](apps/box/README.md#verify-a-download) shows how to check
 that your copy is genuine.
 
 ## What it measures
 
-- **Your setup:** cable or Wi-Fi, Wi-Fi signal, the router and modem, and the
-  provider.
-- **Your connection:** ping to the router, the provider and the wider
-  internet; name lookup times; the route out; and a speed test.
-
-It measures the same way as
-[Netrics](https://github.com/internet-innovation/netrics), the software behind
-the University of Chicago's home broadband study, so results from different
-homes and cities can be compared.
+- **Speed tests (`scans`):** M-Lab NDT7 download and upload throughput,
+  latency, download retransmission, server and test UUIDs, plus the box's
+  interface, connection type (Ethernet or Wi-Fi) and negotiated link speed.
+- **Reachability (`pings`):** every minute, one ping each to the router,
+  `1.1.1.1` and `8.8.8.8`, stamped with the kernel boot ID, uptime and clock
+  synchronization state so power cuts, router drops and ISP outages can be told
+  apart.
+- **Name lookups (`dns_lookups`):** alongside each minute's pings, DNS lookups
+  for `cloudflare.com` and `google.com` through the box's configured resolver
+  in `/etc/resolv.conf`.
 
 ## Your data
 
-Results stay on your computer. Nothing is sent to this project.
+Results stay on your computer in `scans.db` (`/var/lib/big-apple-connect-box/scans.db`
+when installed with systemd). Nothing is sent to this project.
 
 A few outside services are used to take the measurements. The speed test runs
 against [M-Lab](https://www.measurementlab.net), which publishes its test
@@ -93,19 +86,18 @@ records, including your public IP address.
 [Outside services](apps/box/README.md#outside-services) lists every one and
 what it receives.
 
-`evidence.db` holds your public IP address and your equipment's serial
-numbers, so be careful who you share it with.
+`scans.db` holds your public IP address, so be careful who you share it with.
 
 ## The repository
 
 ```
-apps/box/      the measuring program, in Go
+apps/box/      the measuring program, in Go (Linux / Raspberry Pi)
 apps/web/      the website, in Next.js
 design/box/    Blender scripts for the box's 3D model and the site's icons
 ```
 
-For the full details (what each scan records, the database, how each
-measurement works and how releases are made), see
+For the full details (what each scan and round records, the SQLite schema,
+systemd setup and how releases are made), see
 [`apps/box/README.md`](apps/box/README.md).
 
 To work on it, install [Go](https://go.dev), [Node.js](https://nodejs.org)

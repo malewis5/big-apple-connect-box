@@ -2,8 +2,8 @@
   "name": "box",
   "private": true,
   "scripts": {
-    "build": "go build -o bin/ ./cmd/big-apple-connect-box",
-    "lint": "go vet ./...",
-    "test": "go test -count=1 ./..."
+    "build": "sh scripts/go.sh build -o bin/big-apple-connect-box .",
+    "lint": "sh scripts/go.sh vet ./...",
+    "test": "sh scripts/go.sh test -count=1 ./..."
   }
 }
