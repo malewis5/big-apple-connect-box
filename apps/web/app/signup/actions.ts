@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { Resend } from "resend";
 import { getContent } from "../content";
 import { CONTACT_EMAIL, SIGNUP_ROLES, SITE_NAME, SITE_URL, type SignupRole } from "../site";
-import { confirmationEmail } from "./email";
+import { confirmationEmail, signupNotificationEmail } from "./email";
 import { allow } from "./rate-limit";
 import { signToken, verifyToken } from "./token";
 
@@ -163,5 +163,23 @@ export async function confirmSignup(_: ConfirmState, form: FormData): Promise<Co
     }
   }
   await record("Signup confirmed", { role: claim.role || "none" });
+  // Notify the maintainer, without ever breaking a confirmed signup if Resend
+  // fails or the user taps the confirm button twice.
+  if (allow(`notify:${claim.email}`, 1, 60 * 60_000)) {
+    try {
+      const note = signupNotificationEmail(claim.email, claim.role);
+      const sent = await resend.emails.send({
+        from: process.env.SIGNUP_FROM || `${SITE_NAME} <${CONTACT_EMAIL}>`,
+        to: CONTACT_EMAIL,
+        replyTo: claim.email,
+        subject: note.subject,
+        html: note.html,
+        text: note.text,
+      });
+      if (sent.error) console.error("[signup] Resend couldn't send the signup notification:", sent.error);
+    } catch (err) {
+      console.error("[signup] Unexpected error sending the signup notification:", err);
+    }
+  }
   return { status: "done" };
 }

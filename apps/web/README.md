@@ -25,9 +25,10 @@ no cookie is set. [`AGENTS.md`](AGENTS.md) has the rules for writing them, and
 
 The home page's signup uses double opt-in through [Resend](https://resend.com):
 the form emails a link to `/confirm#<code>`, and the address is added to
-Resend only when the person opens it and presses "Confirm my email". Nothing
-is stored before that; the code carries the address, signed. The code is in
-`app/signup/`.
+Resend only when the person opens it and presses "Confirm my email" (which
+also emails `hello@bigappleconnect.com` with the subscriber's address and
+role). Nothing is stored before that; the code carries the address, signed. The
+code is in `app/signup/`.
 
 Set these in Vercel (Production and Preview):
 
