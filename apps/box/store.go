@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -55,7 +56,8 @@ CREATE TABLE IF NOT EXISTS pings (
 	target             TEXT    NOT NULL, -- the address pinged
 	received           INTEGER NOT NULL, -- replies ping counted; 0 too when it printed no count
 	rtt_ms             REAL,             -- the reply's round-trip time
-	output             TEXT              -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	output             TEXT,             -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1)) -- whether an OTA download or uncommitted trial boot was active
 ) STRICT;
 
 -- One row per DNS lookup: what domain was looked up through the box's
@@ -72,19 +74,30 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 	name               TEXT    NOT NULL, -- the domain name looked up
 	resolved           INTEGER NOT NULL CHECK (resolved IN (0, 1)),
 	rtt_ms             REAL,             -- lookup duration in ms when it resolved
-	error              TEXT              -- why the lookup failed; NULL when it resolved
+	error              TEXT,             -- why the lookup failed; NULL when it resolved
+	update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1)) -- whether an OTA download or uncommitted trial boot was active
 ) STRICT;
 `
 
-// scanMigrations adds columns introduced after the initial scans table to
-// databases created by older builds.
-var scanMigrations = []struct {
+// tables are the tables in scans.db that this build reads and writes.
+var tables = []string{"scans", "pings", "dns_lookups"}
+
+type migration struct {
+	table  string
 	column string
 	ddl    string
-}{
-	{"interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
-	{"link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
-	{"link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
+}
+
+// migrations adds columns introduced after a table's initial schema to
+// databases created by older builds. Every migration must be strictly additive
+// and safe for the previous release to keep writing against after a rollback:
+// new NOT NULL columns must carry a DEFAULT.
+var migrations = []migration{
+	{"scans", "interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
+	{"scans", "link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
+	{"scans", "link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
+	{"pings", "update_in_progress", "ALTER TABLE pings ADD COLUMN update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))"},
+	{"dns_lookups", "update_in_progress", "ALTER TABLE dns_lookups ADD COLUMN update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))"},
 }
 
 // A Scan is one run of the M-Lab test.
@@ -113,17 +126,81 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("create tables in %s: %w", path, err)
 	}
-	if err := migrateScans(db); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	return db, nil
 }
 
-func migrateScans(db *sql.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(scans)`)
+type sqlQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func migrate(db *sql.DB) error {
+	ctx := context.Background()
+	pending, err := pendingMigrations(ctx, db)
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+
+	pending, err = pendingMigrations(ctx, conn)
+	if err != nil {
+		return err
+	}
+	for _, m := range pending {
+		if _, err := conn.ExecContext(ctx, m.ddl); err != nil {
+			return err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+func pendingMigrations(ctx context.Context, q sqlQuerier) ([]migration, error) {
+	columnsByTable := map[string]map[string]bool{}
+	var pending []migration
+	for _, m := range migrations {
+		have, ok := columnsByTable[m.table]
+		if !ok {
+			var err error
+			have, err = tableColumns(ctx, q, m.table)
+			if err != nil {
+				return nil, err
+			}
+			columnsByTable[m.table] = have
+		}
+		if !have[m.column] {
+			pending = append(pending, m)
+			have[m.column] = true
+		}
+	}
+	return pending, nil
+}
+
+func tableColumns(ctx context.Context, q sqlQuerier, table string) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return nil, err
 	}
 	have := map[string]bool{}
 	for rows.Next() {
@@ -133,24 +210,93 @@ func migrateScans(db *sql.DB) error {
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		have[name] = true
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return have, nil
+}
+
+// selfCheck opens the database at path the same way a scan does, applies any
+// migrations, reads up to one row from each table, and verifies that the
+// database is writable. It exits cleanly on an empty database as well as a
+// populated one.
+func selfCheck(path string) error {
+	db, err := openDB(path)
+	if err != nil {
 		return err
 	}
-	for _, m := range scanMigrations {
-		if !have[m.column] {
-			if _, err := db.Exec(m.ddl); err != nil {
-				return err
-			}
+	defer db.Close()
+
+	for _, table := range tables {
+		if err := readOneRow(db, table); err != nil {
+			return fmt.Errorf("self-check %s: %w", table, err)
 		}
 	}
+	if err := checkWritable(db); err != nil {
+		return fmt.Errorf("self-check writable: %w", err)
+	}
 	return nil
+}
+
+func checkWritable(db *sql.DB) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	rolledBack := false
+	defer func() {
+		if !rolledBack {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	// BEGIN IMMEDIATE alone can succeed when SQLite falls back to opening a
+	// read-only file; writing inside the rolled-back transaction forces SQLite
+	// to verify write access to both the database file and its journal.
+	if _, err := conn.ExecContext(ctx, "PRAGMA user_version = 0"); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		return err
+	}
+	rolledBack = true
+	return nil
+}
+
+func readOneRow(db *sql.DB, table string) error {
+	rows, err := db.Query("SELECT * FROM " + table + " LIMIT 1")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	if rows.Next() {
+		values := make([]any, len(cols))
+		pointers := make([]any, len(cols))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // save stores a scan and returns its id.
@@ -191,10 +337,10 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
 	defer tx.Rollback()
 	for _, p := range pings {
 		_, err := tx.Exec(`
-			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output, update_in_progress)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			p.At.UTC().Format(timeFormat), p.ClockSynchronized, p.BootID, p.Uptime, p.Version,
-			p.Target, p.Received, p.RTT, text(p.Output),
+			p.Target, p.Received, p.RTT, text(p.Output), p.UpdateInProgress,
 		)
 		if err != nil {
 			return fmt.Errorf("save pings: %w", err)
@@ -202,10 +348,10 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
 	}
 	for _, l := range lookups {
 		_, err := tx.Exec(`
-			INSERT INTO dns_lookups (at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO dns_lookups (at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error, update_in_progress)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			l.At.UTC().Format(timeFormat), l.ClockSynchronized, l.BootID, l.Uptime, l.Version,
-			text(l.Nameservers), l.Name, l.Resolved, l.RTT, text(l.Error),
+			text(l.Nameservers), l.Name, l.Resolved, l.RTT, text(l.Error), l.UpdateInProgress,
 		)
 		if err != nil {
 			return fmt.Errorf("save dns lookups: %w", err)

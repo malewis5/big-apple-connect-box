@@ -3,8 +3,11 @@ package main
 import (
 	"database/sql"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
+	"sync"
 	"testing"
 	"time"
 )
@@ -153,8 +156,11 @@ func TestSavePings(t *testing.T) {
 	router, internet := round, round
 	router.Target, router.Received, router.RTT = "192.168.0.1", 1, number(0.283)
 	internet.Target, internet.Output = "1.1.1.1", "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
-	// A later round, before the clock was set.
-	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
+	// A later round, before the clock was set, during an OTA trial boot.
+	unset := Ping{
+		At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7",
+		Target: "8.8.8.8", Output: "ping: connect: Network is unreachable", UpdateInProgress: true,
+	}
 
 	if err := savePings(db, []Ping{router, internet}); err != nil {
 		t.Fatal(err)
@@ -164,9 +170,9 @@ func TestSavePings(t *testing.T) {
 	}
 
 	want := [][]any{
-		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil},
-		{int64(2), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "1.1.1.1", int64(0), nil, "1 packets transmitted, 0 received, 100% packet loss, time 0ms"},
-		{int64(3), "2026-11-20T15:42:00.012Z", int64(0), "7c1e", 48.25, "cc63008199f7", "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable"},
+		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil, int64(0)},
+		{int64(2), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "1.1.1.1", int64(0), nil, "1 packets transmitted, 0 received, 100% packet loss, time 0ms", int64(0)},
+		{int64(3), "2026-11-20T15:42:00.012Z", int64(0), "7c1e", 48.25, "cc63008199f7", "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable", int64(1)},
 	}
 	if got := readRows(t, db, `SELECT * FROM pings ORDER BY id`); !reflect.DeepEqual(got, want) {
 		t.Errorf("pings:\n got  %v\n want %v", got, want)
@@ -299,7 +305,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 	}
 	if err := saveRound(db, nil, []DNSLookup{{
 		At: now, ClockSynchronized: true, BootID: "boot1", Uptime: 30, Version: "new",
-		Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.5),
+		Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.5), UpdateInProgress: true,
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -312,11 +318,162 @@ func TestMigrateExistingDatabase(t *testing.T) {
 	if !reflect.DeepEqual(gotScans, wantScans) {
 		t.Errorf("migrated scans:\n got  %v\n want %v", gotScans, wantScans)
 	}
-	gotDNS := readRows(t, db, `SELECT nameservers, name, resolved, rtt_ms, error FROM dns_lookups ORDER BY id`)
-	wantDNS := [][]any{{"192.168.0.1", "cloudflare.com", int64(1), 3.5, nil}}
+	gotDNS := readRows(t, db, `SELECT nameservers, name, resolved, rtt_ms, error, update_in_progress FROM dns_lookups ORDER BY id`)
+	wantDNS := [][]any{{"192.168.0.1", "cloudflare.com", int64(1), 3.5, nil, int64(1)}}
 	if !reflect.DeepEqual(gotDNS, wantDNS) {
 		t.Errorf("dns_lookups:\n got  %v\n want %v", gotDNS, wantDNS)
 	}
 }
 
+// Concurrent opens (such as self-check + ping on an OTA trial boot) must
+// migrate an older database cleanly without racing on ALTER TABLE ADD COLUMN.
+func TestMigrateConcurrentOpen(t *testing.T) {
+	for _, snap := range []string{
+		filepath.Join("testdata", "schemas", "001_initial.sql"),
+		filepath.Join("testdata", "schemas", "002_link_and_dns.sql"),
+	} {
+		ddl, err := os.ReadFile(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(filepath.Base(snap), func(t *testing.T) {
+			for iter := range 5 {
+				path := filepath.Join(t.TempDir(), "scans.db")
+				legacy, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := legacy.Exec(string(ddl)); err != nil {
+					t.Fatal(err)
+				}
+				legacy.Close()
+
+				const workers = 8
+				start := make(chan struct{})
+				errs := make(chan error, workers)
+				var wg sync.WaitGroup
+				for i := range workers {
+					wg.Add(1)
+					go func(worker int) {
+						defer wg.Done()
+						<-start
+						if worker%2 == 0 {
+							errs <- selfCheck(path)
+							return
+						}
+						db, err := openDB(path)
+						if err != nil {
+							errs <- err
+							return
+						}
+						errs <- db.Close()
+					}(i)
+				}
+				close(start)
+				wg.Wait()
+				close(errs)
+
+				for err := range errs {
+					if err != nil {
+						t.Fatalf("iter %d: concurrent open/migrate failed: %v", iter, err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func intPtr(v int) *int { return &v }
+
+func TestTablesMatchSchema(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	rows := readRows(t, db, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	var schemaTables []string
+	for _, r := range rows {
+		schemaTables = append(schemaTables, r[0].(string))
+	}
+
+	got := append([]string(nil), tables...)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, schemaTables) {
+		t.Errorf("tables in store.go (%v) do not match user tables in schema (%v)", got, schemaTables)
+	}
+}
+
+func TestSelfCheck(t *testing.T) {
+	t.Run("fresh empty database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		if err := selfCheck(path); err != nil {
+			t.Fatalf("selfCheck on fresh db: %v", err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("expected database to be created: %v", err)
+		}
+	})
+
+	t.Run("populated database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		db, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+		if _, err := save(db, Scan{StartedAt: now, CompletedAt: now, Version: "v1", Passed: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveRound(db,
+			[]Ping{{At: now, ClockSynchronized: true, BootID: "b1", Uptime: 10, Version: "v1", Target: "1.1.1.1", Received: 1, RTT: number(1.5), UpdateInProgress: true}},
+			[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "b1", Uptime: 10, Version: "v1", Name: "cloudflare.com", Resolved: true, RTT: number(2.5), UpdateInProgress: true}},
+		); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+
+		if err := selfCheck(path); err != nil {
+			t.Fatalf("selfCheck on populated db: %v", err)
+		}
+	})
+
+	t.Run("read-only database fails", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("running as root bypasses read-only permissions")
+		}
+		path := filepath.Join(t.TempDir(), "scans.db")
+		db, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+
+		if err := os.Chmod(path, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+		if err := selfCheck(path); err == nil {
+			t.Error("selfCheck succeeded on read-only database, want error")
+		}
+	})
+
+	t.Run("missing parent directory fails", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "missing", "scans.db")
+		if err := selfCheck(path); err == nil {
+			t.Error("selfCheck succeeded for missing directory, want error")
+		}
+	})
+
+	t.Run("corrupt database file fails", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		if err := os.WriteFile(path, []byte("not a sqlite database"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := selfCheck(path); err == nil {
+			t.Error("selfCheck succeeded on corrupt file, want error")
+		}
+	})
+}
