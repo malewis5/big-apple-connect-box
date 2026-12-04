@@ -110,6 +110,12 @@ type EnrollResponse struct {
 // EnrollStatus defines model for EnrollStatus.
 type EnrollStatus string
 
+// ErrorResponse defines model for ErrorResponse.
+type ErrorResponse struct {
+	Error       string `json:"error"`
+	RetryAfterS *int   `json:"retry_after_s,omitempty"`
+}
+
 // HealthSnapshot defines model for HealthSnapshot.
 type HealthSnapshot struct {
 	CpuTempMillic     *int   `json:"cpu_temp_millic"`

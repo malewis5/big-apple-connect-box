@@ -24,6 +24,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EnrollResponse"
+        default:
+          description: Protocol, authentication, or enrollment error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/checkin:
     post:
       operationId: checkinDevice
@@ -40,6 +46,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CheckinResponse"
+        default:
+          description: Protocol, authentication, replay, or device status error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     Slot:
@@ -64,6 +76,16 @@ components:
     DirectiveAction:
       type: string
       enum: ["none", "update", "rollback"]
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        retry_after_s:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
     EnrollRequest:
       type: object
       additionalProperties: false
@@ -77,6 +99,7 @@ components:
         build:
           type: integer
           minimum: 1
+          maximum: 2147483647
         version:
           type: string
     EnrollResponse:
@@ -92,6 +115,7 @@ components:
         retry_after_s:
           type: integer
           minimum: 1
+          maximum: 2147483647
     HealthSnapshot:
       type: object
       additionalProperties: false
@@ -169,6 +193,7 @@ components:
         build:
           type: integer
           minimum: 1
+          maximum: 2147483647
         version:
           type: string
         active_slot:
@@ -178,6 +203,7 @@ components:
         committed_floor:
           type: integer
           minimum: 0
+          maximum: 2147483647
         update_state:
           $ref: "#/components/schemas/UpdateState"
         attempt_id:
@@ -185,6 +211,7 @@ components:
         spare_build:
           type: integer
           minimum: 1
+          maximum: 2147483647
         health:
           $ref: "#/components/schemas/HealthSnapshot"
         units:

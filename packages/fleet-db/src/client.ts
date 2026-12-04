@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
@@ -13,18 +14,24 @@ export function createNeonDb(databaseUrl: string) {
   return drizzle({ client: pool, schema });
 }
 
+function moduleDir(): string {
+  return dirname(fileURLToPath(import.meta.url));
+}
+
 export function resolveDrizzleMigrationsDir(): string {
+  const base = moduleDir();
   for (const rel of ["../../drizzle", "../drizzle"]) {
-    const dir = fileURLToPath(new URL(rel, import.meta.url));
-    if (existsSync(dir)) return dir;
+    const dir = resolve(base, rel);
+    if (existsSync(/*turbopackIgnore: true*/ dir)) return dir;
   }
   throw new Error("Could not locate @bac/fleet-db drizzle migrations directory");
 }
 
 export function resolveRolesSqlPath(): string {
+  const base = moduleDir();
   for (const rel of ["../../sql/roles.sql", "../sql/roles.sql"]) {
-    const file = fileURLToPath(new URL(rel, import.meta.url));
-    if (existsSync(file)) return file;
+    const file = resolve(base, rel);
+    if (existsSync(/*turbopackIgnore: true*/ file)) return file;
   }
   throw new Error("Could not locate @bac/fleet-db sql/roles.sql");
 }
