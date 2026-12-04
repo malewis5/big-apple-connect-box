@@ -6,11 +6,11 @@ Status: M0 / F3 policy and operator runbook (lean `step` CLI edition). Companion
 
 Rugix Ctrl verifies DER-encoded CMS signatures (`rugix-bundler signatures`) against X.509 roots in `/etc/rugix/ctrl.toml`. Rugix checks `notBefore` / `notAfter` against the device clock and does **not** check CRLs or OCSP.
 
-- **Two independent offline ECDSA P-256 Root CAs (10-year lifetime, `pathlen:0`):**
+- **Two independent offline ECDSA P-256 Root CAs (`notAfter` ~10 years from issuance, `notBefore` backdated to 2020-01-01; `pathlen:0`):**
   - `os/box/root.crt` (Primary) — issues online CI signer certs.
   - `os/box/root-backup.crt` (Cold Backup) — never used unless the primary root or online signer is lost/compromised.
   - Both are baked into `/etc/rugix/` on every `box-pi4` image (`[signatures] roots = ["/etc/rugix/root.crt", "/etc/rugix/root-backup.crt"]`, plus `algorithms = ["ecdsa-p256"]` on Rugix Ctrl >= 1.5.1).
-- **One online CI Signer cert (ECDSA P-256, 3-year lifetime, rotated every 2 years):**
+- **One online CI Signer cert (ECDSA P-256, `notAfter` ~3 years from issuance, rotated every 2 years):**
   - Issued directly by `root.crt` with `CA:FALSE`, `keyUsage: digitalSignature`, and `extKeyUsage: codeSigning`.
   - `notBefore` backdated to `2020-01-01T00:00:00Z` so unsynced Pi 4 clocks never reject valid bundles.
   - Stored in GitHub environment `fleet-signing` (`main` branch only): `OTA_SIGNER_KEY_PEM` (secret) and `OTA_SIGNER_CERT_PEM` (variable).
@@ -39,7 +39,7 @@ Use a `root-ca.tpl` template enforcing `pathlen:0`:
 Create both roots and convert their private keys to PKCS#8 encrypted PEM (PBKDF2 600k iterations, replacing `step certificate create`'s legacy MD5 PEM encryption):
 
 ```sh
-# Primary offline root (10 years)
+# Primary offline root (notAfter ~10 years from issuance; notBefore backdated)
 step certificate create "Big Apple Connect OTA Root CA" root.crt root-legacy.key \
   --template root-ca.tpl --kty EC --crv P-256 \
   --not-before 2020-01-01T00:00:00Z --not-after 2036-12-31T23:59:59Z
@@ -100,7 +100,7 @@ Rotate the 3-year signer every **2 years** (12-month overlap; `apps/fleet` alert
 
 | Incident | Immediate action | Recovery |
 |---|---|---|
-| Online signer key (`OTA_SIGNER_KEY_PEM`) compromised | Flip `ota-paused = true` in Vercel Flags; delete `OTA_SIGNER_KEY_PEM`; audit CI runs & Blob. | **Bumping `floor` alone does NOT revoke a stolen signer** (Rugix has no CRL/OCSP). Activate `root-backup.key`, issue a recovery signer under `root-backup.crt`, ship recovery build `R` removing `/etc/rugix/root.crt` and baking a new cold backup root, mark all `< R` releases `bad`, then ship a follow-up release setting `floor = R`. |
+| Online signer key (`OTA_SIGNER_KEY_PEM`) compromised | Flip `ota-paused = true` in Vercel Flags; delete `OTA_SIGNER_KEY_PEM`; audit CI runs & Blob. | **Bumping `floor` alone does NOT revoke a stolen signer** (Rugix has no CRL/OCSP). Activate `root-backup.key`, issue a recovery signer under `root-backup.crt`, ship recovery build `R` removing `/etc/rugix/root.crt` and baking a new cold backup root, mark all `< R` releases `bad`, then ship a follow-up release setting `floor = R`. The floor bump is not time-critical: boxes on `R` no longer trust `root.crt`, so the urgent step is getting every box onto `R`; CI only accepts `floor = R` once `R` is `good`, so let `R` finish its `stable` rollout before marking it `good`. |
 | Primary root lost (not compromised) | No immediate outage while current signer is valid. | Activate `root-backup.key`, issue a new signer + fresh cold backup root, and ship an OTA replacing the lost `root.crt`. |
 | Primary root compromised | Flip `ota-paused = true`; treat `root.crt` as revoked. | Same failover as compromised signer above, dropping `root.crt` immediately and marking all `< R` releases `bad`. |
 

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/p1/tick/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "fleet-p1-tick": {
+      "schedule": "*/15 * * * *",
+      "function": "api/p1/tick"
+    }
+  }
+}

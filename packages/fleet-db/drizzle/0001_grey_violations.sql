@@ -1,0 +1,1 @@
+ALTER TABLE "releases" ADD COLUMN "bundle_pruned_at" timestamp with time zone;

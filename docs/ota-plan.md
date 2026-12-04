@@ -1,6 +1,6 @@
 # OTA updates and fleet control plane (lean plan)
 
-Status: `F1` (#52), `B1` (#53), `C1` (#54), `C2` (#55), `C3` (#57), `C4` (#58), hygiene (#59), and `apps/ci` split + smoke (#61, #62) merged on `main`. All three cloud apps are live (`https://checkin.bigappleconnect.com`, `https://fleet.bigappleconnect.com`, `https://ci.bigappleconnect.com`) with `S5`, `S6`, `S7`, and `S8` verified live (`S1` private Blob `206`/`If-Match` and first real DB release registration still open). Next without Pi 4 hardware: protocol/shared-constants freeze (including `image_file_sha256` + `bundle_pruned_at` migration), `P1` (Vercel Schedules private function), laptop-runnable half of `C5` (also verifies `S1`), offline `F3` CA ceremony, and `P2`; once Pi 4 is on the bench: `B2`–`B4` and Pi-specific `C5`/`P1` verification.
+Status: `F1` (#52), `B1` (#53), `C1` (#54), `C2` (#55), `C3` (#57), `C4` (#58), hygiene (#59), `apps/ci` split + smoke (#61, #62), and CI gating (#63) merged on `main`. All three cloud apps are live (`https://checkin.bigappleconnect.com`, `https://fleet.bigappleconnect.com`, `https://ci.bigappleconnect.com`) with `S5`, `S6`, `S7`, and `S8` verified live (`S1` private Blob `206`/`If-Match` and first real DB release registration still open). Next without Pi 4 hardware: `P1` (Vercel Schedules private function, #64), laptop-runnable half of `C5` (also verifies `S1`), offline `F3` CA ceremony, and `P2`; once Pi 4 is on the bench: `B2`–`B4` and Pi-specific `C5`/`P1` verification.
 
 Boxes we hand out sit in people's homes with nobody to maintain them. We need
 two things, kept as small and standard as possible for one maintainer and tens
@@ -90,7 +90,7 @@ apps/web/                 public site (privacy copy updates only)
 apps/box/                 measuring program (PR #53 / B1)
 apps/fleet-agent/         small Go daemon (own Go module, zero SQLite deps)
 apps/checkin/             public Next.js device API (2 route handlers)
-apps/ci/                  private Next.js CI publish API (2 route handlers, Trusted Sources)
+apps/ci/                  private Next.js CI publish API (2 route handlers, Trusted Sources, #62)
 apps/fleet/               protected Next.js admin dashboard + 15m rollout Schedule (zero Trusted Sources)
 os/box/                   Rugix Bakery image definition
 packages/fleet-db/        6-table Drizzle schema, drizzle-kit migrations, static roles.sql
@@ -103,7 +103,7 @@ packages/fleet-protocol/  openapi.yaml, generated Go/TS types, thin jose/go-jose
 |---|---|---|
 | Vercel account, `apps/fleet`, Postgres, or Blob | Offer any CI-signed release; pause/stall updates; read box health | Install unsigned/untrusted code; read `scans.db` |
 | `apps/ci` | Upload private Blob artifacts, register releases, auto-start `canary` rollout (until scoped to a least-privilege `bac_ci` role) | Reach `apps/fleet` dashboard/Server Actions (isolated Vercel project); forge offline roots; read `scans.db` |
-| `apps/checkin` | Update runtime fields/attempts for enrolled boxes (including steering `P1` auto-advance/auto-bad via `update_attempts`); see box IPs in transit | Self-approve boxes, swap keys, change channels/pins/holds, install code, read `scans.db` |
+| `apps/checkin` | Update runtime fields/attempts for enrolled boxes; forge `update_attempts` (free `INSERT`/`UPDATE`) to steer `P1` auto-bad, stage advance, and rollout completion — i.e. indirectly set `channels.current_build` to a human-started, CI-signed release (`good` stays manual-only); see box IPs in transit | Self-approve boxes, swap keys, write channels/pins/holds directly, install code, read `scans.db` |
 | GitHub Actions (`main` / `fleet-signing`) | Build, sign, and publish an image | Hide a build from the public repo/attestation log; forge offline roots |
 | One box's key | Send false health for that box; halt an active rollout | Spoof another box; install code anywhere |
 | Online signer key (`OTA_SIGNER_KEY_PEM`) | Sign an arbitrary build (requires backup root failover — see `docs/ota-signing-policy.md`) | Deliver without also compromising the control plane |
@@ -205,7 +205,9 @@ Required image settings from spikes:
    hold, or halted rollout — drop the staged attempt instead of rebooting into
    it). If the offered build matches the locally recorded verified spare-slot
    build and satisfies `/var/lib/bac-ota/floor`, skip download and run
-   `rugix-ctrl system reboot --spare`.
+   `rugix-ctrl system reboot --spare`. Decided: `reboot_window_utc` stays fixed
+   UTC, so the local NYC window shifts by an hour across DST; pick a UTC window
+   that stays overnight in both EST and EDT (no local window or timezone).
 4. **Trial & verify:** Boot root unit writes `/run/bac/trial` and arms a 45-min
    fallback reboot timer. `fleet-agent` starts at boot (gating only outbound
    HTTPS on `/run/systemd/timesync/synchronized`) and polls a shared local-gate
@@ -347,6 +349,12 @@ On each `POST /v1/checkin` (after verifying `devices.status = 'active'`):
    - `target.status === 'bad'`, `target.signer_expires_at <= now() + 24h`,
      device previously `rolled_back` from `target.build`, or
      `target.build < device.committed_floor`.
+   - Decided (implemented in `offer.ts` `blocksReoffer`): a `rolled_back` for
+     any reason other than network-only (`checkin_failed_on_new`,
+     `checkin_unreachable_max_retries`) blocks that build forever. A network-only
+     rollback blocks it only within the same rollout (or pin), so starting a new
+     rollout of the build retries the box without looping it through repeated
+     30-minute trials (which would skip speed tests).
 4. Set `directive.action = target.build < device.active_build ? 'rollback' : 'update'`,
    create/reuse open `update_attempts` row, and return directive + `2h15m`
    signed Blob `GET` URL.
@@ -371,6 +379,17 @@ One idempotent private function on `apps/fleet` runs every 15 minutes:
     whenever the stage selects new eligible devices (if a percentage stage
     adds no new eligible devices beyond those already committed on the release,
     advance immediately without stalling).
+  - Decided: `good` is security-relevant (CI accepts `floor` only if it
+    references a `good` release) and must not be derivable from
+    `update_attempts` that `apps/checkin` can forge. `P1` advances stages,
+    completes the rollout, and sets `channels.current_build`; `good` stays a
+    manual Releases-page action (as it is today in `apps/fleet`).
+  - Open item: percentage-stage membership is recomputed per check-in from the
+    current active, unheld, unpinned boxes, so hold/pin/retire/channel moves
+    shift the cohort and can orphan `offered` attempts. Recommended (lean):
+    judge each stage by its `update_attempts` rows for the rollout, and expire
+    `offered` attempts whose box has left the cohort; snapshot eligible boxes at
+    stage start only if churn proves a problem.
   - `canary` auto-starts a single `[{ "pct": 100 }]` rollout when CI registers
     a release (superseding an active `canary` rollout, while leaving a `paused`
     or `halted` canary rollout intact for human review); `stable` is started
@@ -381,7 +400,10 @@ One idempotent private function on `apps/fleet` runs every 15 minutes:
   rollout, signer expiring within 60 days (latest + kept `stable` releases), or
   no build in 14 days.
 - **Blob retention:** Keep the last 3 `stable` releases plus the last 10 other
-  builds; delete older Blob bundles.
+  builds; delete older Blob bundles. Never prune either channel's
+  `current_build`, any `pinned_build`, or a live rollout's `release_build`.
+  Needs a new `releases.bundle_pruned_at` column (not in `schema.ts` yet) that
+  the offer logic treats as unofferable.
 
 ### Dashboard (`apps/fleet`, 3 pages)
 
@@ -455,9 +477,9 @@ Before the first managed box leaves the bench, update `README.md`,
 | M2 | C1 | `packages/fleet-db`: 6 Drizzle tables + `drizzle-kit` migrations + column-scoped `roles.sql` + PGlite tests | Merged (#54) |
 | M2 | C2 | `packages/fleet-protocol`: OpenAPI 3.0.3 + pinned `oapi-codegen` (Go) + Zod (TS) + `jose`/`go-jose` JWS + 1 golden fixture | Merged (#55) |
 | M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | Merged (#57) & live at `https://checkin.bigappleconnect.com` (Neon `bac_checkin`, Blob OIDC, Flags, Firewall S7 live-verified) |
-| M2 | C4 | `apps/fleet` (human admin dashboard, zero Trusted Sources) + `apps/ci` (machine-only CI Blob/register API with Trusted Sources, `canary` auto-rollout) | Merged (#58, #61, #62) & live at `https://fleet.bigappleconnect.com` and `https://ci.bigappleconnect.com` (`S5`/`S8` verified live; `S1` & first real DB registration still open) |
+| M2 | C4 | `apps/fleet` (human admin dashboard, zero Trusted Sources) + `apps/ci` (machine-only CI Blob/register API with Trusted Sources, `canary` auto-rollout) | Merged (#58, #61, #62, #63) & live at `https://fleet.bigappleconnect.com` and `https://ci.bigappleconnect.com` (`S5`/`S8` verified live; `S1` & first real DB registration still open) |
 | M2 | C5 | `apps/fleet-agent`: enroll, serialized check-in, reboot re-confirm, download/lock/spare-slot handling (S3), trial/commit/rollback, `vcgencmd` (S11) | Zero SQLite deps; hardware-independent half can run against live `checkin` before Pi 4 arrives (also verifies `S1`) |
-| M3 | P1 | 15-minute rollout/alert/cleanup Schedule (`schedule/v1beta` private function): `stable` stage advance/halt, open-attempt expiry, `bundle_pruned_at` + `image_file_sha256` migration, Resend alerts, spare-slot rollback | Pure PGlite-tested evaluator + private Schedule route (`canary` auto-rollout already shipped in C4; verify Schedules on `fleet` first) |
+| M3 | P1 | 15-minute rollout/alert/cleanup Schedule (`schedule/v1beta` private function): `stable` stage advance/halt, open-attempt expiry, `bundle_pruned_at` (column + offer check + retention exclusions), Resend alerts, spare-slot rollback | Pure PGlite-tested evaluator + private Schedule route (`canary` auto-rollout already shipped in C4; manual `good`, reason-aware `rolled_back` skip, stage cohort drift implemented) |
 | M3 | P2 | Privacy copy updates (`apps/web`, `README`, `SECURITY`, `apps/box/README`) + public `stable` release list | Required before any box leaves the bench |
 
 ### Bench verification matrix (gate for B4 / C5 / P1)
@@ -471,6 +493,11 @@ Before the first managed box leaves the bench, update `README.md`,
 - Power cut during download or trial -> recovers cleanly; failed download clears spare-slot record; 3 failed trials -> `rolled_back` (`trial_aborted_max_retries`).
 - Hung boot / crashed agent -> watchdog or 45-min timer reverts to old slot.
 - Release below `floor` -> rejected before writing to spare slot.
+- Time sync (NTP) blocked during trial while HTTPS works -> behaves as unreachable, no false `committed`.
+- Rollback rollout (`allow_downgrade`) -> `rollback` directive installs the older signed build and commits.
+- Pre-reboot re-confirm returns `none` -> staged attempt dropped, no reboot.
+- Spare slot already holds the offered verified build -> `reboot --spare` with no download.
+- Full data partition -> clear hard-failure reason; decide whether it should count toward auto-`bad`.
 
 ## Spike findings (`F2`, recorded 2026-12-04)
 

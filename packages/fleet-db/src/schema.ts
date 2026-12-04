@@ -48,6 +48,7 @@ export const releases = pgTable(
     attestationUrl: text("attestation_url"),
     floor: integer("floor").notNull().default(0),
     status: text("status").$type<ReleaseStatus>().notNull().default("built"),
+    bundlePrunedAt: timestamp("bundle_pruned_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

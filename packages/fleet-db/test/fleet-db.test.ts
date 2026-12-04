@@ -145,6 +145,17 @@ describe("@bac/fleet-db", () => {
       await client.exec(rolesSql);
 
       await db.insert(releases).values(SAMPLE_RELEASE);
+      const [insertedRelease] = await db
+        .select({ bundlePrunedAt: releases.bundlePrunedAt })
+        .from(releases)
+        .where(eq(releases.build, 10));
+      assert.equal(insertedRelease?.bundlePrunedAt, null);
+
+      const prunedAt = new Date("2026-12-01T00:00:00Z");
+      await db
+        .update(releases)
+        .set({ bundlePrunedAt: prunedAt })
+        .where(eq(releases.build, 10));
       await db
         .update(channels)
         .set({ enrollmentOpenUntil: new Date(Date.now() + 600_000) })
@@ -153,6 +164,12 @@ describe("@bac/fleet-db", () => {
 
       await client.exec("SET ROLE bac_checkin");
       try {
+        // Allowed: read releases including bundle_pruned_at.
+        const releaseRow = await client.query<{ bundle_pruned_at: Date | null }>(
+          "SELECT bundle_pruned_at FROM public.releases WHERE build = 10",
+        );
+        assert.equal(releaseRow.rows[0]?.bundle_pruned_at?.toISOString(), prunedAt.toISOString());
+
         // Allowed: atomically claim enrollment window.
         const claimed = await client.query<{ name: string }>(
           "UPDATE public.channels SET enrollment_open_until = NULL WHERE name = 'canary' AND enrollment_open_until > now() RETURNING name",
@@ -208,6 +225,9 @@ describe("@bac/fleet-db", () => {
         await assert.rejects(client.query("DELETE FROM public.update_attempts WHERE id = 'at_ok'"));
         await assert.rejects(client.query("SELECT * FROM public.alert_state"));
         await assert.rejects(client.query("UPDATE public.releases SET status = 'bad' WHERE build = 10"));
+        await assert.rejects(
+          client.query("UPDATE public.releases SET bundle_pruned_at = now() WHERE build = 10"),
+        );
       } finally {
         await client.exec("RESET ROLE");
       }
