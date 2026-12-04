@@ -4,7 +4,9 @@ export const CONTENT_TYPE_JOSE = "application/jose";
 export const MAX_BODY_BYTES = 16 * 1024;
 export const CLOCK_SKEW_MS = 5 * 60 * 1000;
 export const MIN_CHECKIN_INTERVAL_S = 60;
+export const DEFAULT_CHECKIN_INTERVAL_S = 900;
 export const MAX_CHECKIN_INTERVAL_S = 3600;
+export const MAX_INT32 = 2_147_483_647;
 export const PATH_ENROLL = "/v1/enroll";
 export const PATH_CHECKIN = "/v1/checkin";
 
@@ -40,7 +42,7 @@ export const enrollRequestSchema = z
   .object({
     public_key: z.string().regex(pubKeyB64Re, "canonical base64 of 32-byte Ed25519 key"),
     board: z.string().regex(boardRe),
-    build: z.number().int().min(1),
+    build: z.number().int().min(1).max(MAX_INT32),
     version: nonEmptyLine(128).optional(),
   })
   .strict();
@@ -49,7 +51,7 @@ export const enrollResponseSchema = z.object({
   device_id: z.string().regex(deviceIdRe),
   fingerprint: z.string().regex(fingerprintRe),
   status: enrollStatusSchema,
-  retry_after_s: z.number().int().min(1).optional(),
+  retry_after_s: z.number().int().min(1).max(MAX_INT32).optional(),
 });
 
 export const healthSnapshotSchema = z
@@ -76,7 +78,7 @@ export const attemptEventSchema = z
     attempt_id: nonEmptyLine(64),
     state: attemptEventStateSchema,
     timestamp_ms: z.number().int().min(0),
-    build: z.number().int().min(1),
+    build: z.number().int().min(1).max(MAX_INT32),
     reason: z.string().regex(reasonRe).optional(),
   })
   .strict();
@@ -84,14 +86,14 @@ export const attemptEventSchema = z
 export const checkinRequestSchema = z
   .object({
     board: z.string().regex(boardRe),
-    build: z.number().int().min(1),
+    build: z.number().int().min(1).max(MAX_INT32),
     version: nonEmptyLine(128),
     active_slot: slotSchema,
     slot_committed: z.boolean(),
-    committed_floor: z.number().int().min(0),
+    committed_floor: z.number().int().min(0).max(MAX_INT32),
     update_state: updateStateSchema,
     attempt_id: nonEmptyLine(64).optional(),
-    spare_build: z.number().int().min(1).optional(),
+    spare_build: z.number().int().min(1).max(MAX_INT32).optional(),
     health: healthSnapshotSchema,
     units: z.array(unitStatusSchema).max(32),
     attempt_event: attemptEventSchema.optional(),
@@ -104,7 +106,7 @@ export const rebootWindowUtcSchema = z.object({
 });
 
 export const releaseOfferSchema = z.object({
-  build: z.number().int().min(1),
+  build: z.number().int().min(1).max(MAX_INT32),
   version: nonEmptyLine(128),
   url: z.url().refine((u) => u.startsWith("https://"), "must be https://"),
   size_bytes: z.number().int().min(1),
@@ -123,6 +125,7 @@ export const checkinResponseSchema = z.object({
 });
 
 export function clampCheckinIntervalS(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_CHECKIN_INTERVAL_S;
   const n = Math.trunc(value);
   if (n < MIN_CHECKIN_INTERVAL_S) return MIN_CHECKIN_INTERVAL_S;
   if (n > MAX_CHECKIN_INTERVAL_S) return MAX_CHECKIN_INTERVAL_S;

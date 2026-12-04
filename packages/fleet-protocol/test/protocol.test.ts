@@ -169,14 +169,33 @@ describe("@bac/fleet-protocol", () => {
       (err: unknown) => err instanceof ProtocolError && err.code === "INVALID_SCHEMA",
     );
 
-    // Clamp & response schema smoke check.
+    // Clamp & response schema smoke check (including non-finite inputs).
     assert.equal(clampCheckinIntervalS(10), 60);
     assert.equal(clampCheckinIntervalS(9999), 3600);
+    assert.equal(clampCheckinIntervalS(Number.NaN), 900);
+    assert.equal(clampCheckinIntervalS(Number.POSITIVE_INFINITY), 900);
     assert.ok(
       checkinResponseSchema.parse({
         checkin_interval_s: 900,
         directive: { action: "none" },
       }),
+    );
+
+    // Int32 upper-bound check on build / committed_floor.
+    const hugeFloor = await signRequestJws({
+      seed,
+      publicKey: pubRaw,
+      path: PATH_CHECKIN,
+      iatMs: golden.iat_ms + 200,
+      payload: { ...golden.checkin, committed_floor: 3_000_000_000 },
+    });
+    await assert.rejects(
+      verifyCheckinJws(hugeFloor, {
+        publicKey: golden.public_key_b64,
+        lastCheckinTsMs: golden.iat_ms,
+        nowMs: golden.iat_ms + 200,
+      }),
+      (err: unknown) => err instanceof ProtocolError && err.code === "INVALID_SCHEMA",
     );
   });
 });

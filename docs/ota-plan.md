@@ -1,6 +1,6 @@
 # OTA updates and fleet control plane (lean plan)
 
-Status: M0 on `feat/ota-m0` (PR #52 open; `F1` done, `F2` doc/source spikes recorded, `F3` policy in `docs/ota-signing-policy.md`).
+Status: M0–M2 foundation merged on `main` (`F1` #52, `B1` #53, `C1` #54, `C2` #55); `C3` (`apps/checkin`) in progress on `feat/ota-c3`. Next up after `C3`: `C4` (`apps/fleet`) and `B2` (`os/box/` once Pi 4 is on the bench).
 
 Boxes we hand out sit in people's homes with nobody to maintain them. We need
 two things, kept as small and standard as possible for one maintainer and tens
@@ -164,7 +164,7 @@ Required image settings from spikes:
   `packages.tsv`, `NOTICES` (including `LICENCE.broadcom`), and archived
   matching GPL/LGPL source packages for >=3 years + printed source offer.
 
-### Measuring program contract (`apps/box`, PR #53 open)
+### Measuring program contract (`apps/box`, merged in #53)
 
 - `big-apple-connect-box version` prints build version.
 - `big-apple-connect-box self-check` opens `scans.db`, runs additive migrations
@@ -326,9 +326,9 @@ On each `POST /v1/checkin` (after verifying `devices.status = 'active'`):
 2. Determine candidate target and whether downgrades are allowed:
    - `device.pinned_build` set -> target = `pinned_build`, `allow_downgrade = true`.
    - Else active rollout on `device.channel` (`status = 'active'`) and device is
-     in `stages[current_stage]` (matches `{ device_id }` or falls within the top
-     `ceil(N * pct / 100)` eligible active devices in the channel ranked by
-     `hash(device.id, rollout.id)`) ->
+     in cumulative stages `0..current_stage` (matches `{ device_id }` or falls
+     within the top `ceil(N * pct / 100)` eligible active devices in the
+     channel ranked by `hash(device.id, rollout.id)`) ->
      target = `rollout.release_build`, `allow_downgrade = rollout.allow_downgrade`.
    - Else -> target = `channel.current_build`, `allow_downgrade = false`.
 3. Skip (`none`) if:
@@ -434,16 +434,16 @@ Before the first managed box leaves the bench, update `README.md`,
 
 | Milestone | Ticket | Deliverable | Notes / Status |
 |---|---|---|---|
-| M0 | F1 | Clean branch `feat/ota-m0` + lean plan | PR #52 open |
+| M0 | F1 | Clean branch `feat/ota-m0` + lean plan | Merged (#52) |
 | M0 | F2 | Pre-build spikes (`S1`–`S11`) | Doc/source spikes recorded below; live/bench checks in M1/C3–C5 |
-| M0 | F3 | Signing CA + `step` CLI runbook (`docs/ota-signing-policy.md`) | Policy written; run offline ceremony + GitHub `fleet-signing` setup |
-| M1 | B1 | `apps/box`: `version`, `self-check`, `--save-ok`, flag checks, schema tests | PR #53 open (keep as-is) |
+| M0 | F3 | Signing CA + `step` CLI runbook (`docs/ota-signing-policy.md`) | Policy merged (#52); remaining: offline CA ceremony + GitHub `fleet-signing` env |
+| M1 | B1 | `apps/box`: `version`, `self-check`, `--save-ok`, flag checks, schema tests | Merged (#53) |
 | M1 | B2 | `os/box/`: Rugix Bakery Pi 4 image (no SSH in `box-pi4`), watchdog, floor unit, `rugix-ctrl-daemon`, SBOM/notices | Bench-verify `tryboot`, delta install, watchdog (S2/S4/S10) |
 | M1 | B3 | `box-image.yml`: bake + sign + attest job (`box-pi4` only) | Never builds/signs `box-pi4-bench` |
 | M1 | B4 | Bench runbook: manual update, rollback, unsigned bundle refused, watchdog fallback, floor rejection | End-to-end bench gate before M2 |
-| M2 | C1 | `packages/fleet-db`: 6 Drizzle tables + `drizzle-kit` migrations + column-scoped `roles.sql` + PGlite tests | Replace PR #54 (~300 LOC target) |
-| M2 | C2 | `packages/fleet-protocol`: OpenAPI 3.0.3 + pinned `oapi-codegen` (Go) + Zod (TS) + `jose`/`go-jose` JWS + 1 golden fixture | Replace PR #55 (~200 LOC hand-written target) |
-| M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | Tests + live Go WAF smoke test |
+| M2 | C1 | `packages/fleet-db`: 6 Drizzle tables + `drizzle-kit` migrations + column-scoped `roles.sql` + PGlite tests | Merged (#54) |
+| M2 | C2 | `packages/fleet-protocol`: OpenAPI 3.0.3 + pinned `oapi-codegen` (Go) + Zod (TS) + `jose`/`go-jose` JWS + 1 golden fixture | Merged (#55) |
+| M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | In progress (`feat/ota-c3`) — PGlite tests under `bac_checkin` + live Go WAF smoke test |
 | M2 | C4 | `apps/fleet`: Deployment Protection, 3-page dashboard, CI Blob/register routes (S1/S5/S8) | Live smoke test for private Blob `206` + OIDC + >100 MB upload |
 | M2 | C5 | `apps/fleet-agent`: enroll, serialized check-in, download/lock/spare-slot handling (S3), trial/commit/rollback, `vcgencmd` (S11) | Zero SQLite deps; full bench fault matrix |
 | M3 | P1 | 15-minute rollout/alert/cleanup Schedule + `canary` auto-rollout + `stable` staged promotion + spare-slot rollback | Verified end-to-end on bench boxes |

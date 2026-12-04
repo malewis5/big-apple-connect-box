@@ -94,6 +94,16 @@ function parseHeaders(compact: string, expectedPath: string, nowMs: number) {
   return { kid: header.kid, iatMs: header.iat_ms, path: header.path };
 }
 
+/**
+ * Validates the unverified JWS protected header (alg, kid, path, and clock skew)
+ * and returns `kid` so the server can look up the device public key before running
+ * `verifyCheckinJws`.
+ */
+export function peekCheckinKid(compact: string, options: { nowMs?: number } = {}): string {
+  assertBodySize(compact);
+  return parseHeaders(compact, PATH_CHECKIN, options.nowMs ?? Date.now()).kid;
+}
+
 function parsePayloadJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
