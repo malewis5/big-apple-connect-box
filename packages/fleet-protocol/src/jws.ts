@@ -170,9 +170,6 @@ export async function verifyCheckinJws(
   if (deviceId !== kid) {
     throw new ProtocolError("KID_MISMATCH", "JWS kid does not match stored device public key");
   }
-  if (iatMs <= params.lastCheckinTsMs) {
-    throw new ProtocolError("REPLAY", "JWS iat_ms must be strictly greater than last_checkin_ts_ms");
-  }
 
   let verifiedPayload: Uint8Array;
   try {
@@ -182,6 +179,10 @@ export async function verifyCheckinJws(
     verifiedPayload = res.payload;
   } catch {
     throw new ProtocolError("INVALID_SIGNATURE", "EdDSA JWS signature verification failed");
+  }
+
+  if (iatMs <= params.lastCheckinTsMs) {
+    throw new ProtocolError("REPLAY", "JWS iat_ms must be strictly greater than last_checkin_ts_ms");
   }
 
   const parsed = checkinRequestSchema.safeParse(parsePayloadJson(verifiedPayload));

@@ -55,12 +55,12 @@ describe("@bac/fleet-protocol", () => {
   });
 
   it("rejects tampered JWS, wrong path, clock skew, replay, kid mismatch, and oversized bodies", async () => {
-    // Tampered signature
+    // Tampered signature must fail signature verification before revealing replay state
     const tampered = `${golden.checkin_jws.slice(0, -4)}AAAA`;
     await assert.rejects(
       verifyCheckinJws(tampered, {
         publicKey: golden.public_key_b64,
-        lastCheckinTsMs: 0,
+        lastCheckinTsMs: golden.iat_ms + 1000,
         nowMs: golden.iat_ms,
       }),
       (err: unknown) => err instanceof ProtocolError && err.code === "INVALID_SIGNATURE",
