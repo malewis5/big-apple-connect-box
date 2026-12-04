@@ -1,0 +1,15 @@
+# Rugix Ctrl (>= 1.5.1) configuration for Big Apple Connect boxes.
+# Upstream schema: crates/apps/rugix-ctrl/schemas/config.sidex
+#
+# Note: Daemon admission policy (`dangerously-insecure = false`) is enforced
+# in /etc/rugix/daemon.toml (crates/apps/rugix-ctrl/schemas/daemon.sidex).
+
+[install]
+auto-index = true
+
+[signatures]
+roots = ["/etc/rugix/root.crt", "/etc/rugix/root-backup.crt"]
+algorithms = ["ecdsa-p256"]
+
+[compatibility]
+require-bundle-components = true
