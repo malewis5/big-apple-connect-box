@@ -40,6 +40,8 @@ updates:
         versions: [">=7"]
       - dependency-name: eslint
         versions: [">=10"]
+      - dependency-name: "@eslint/js"
+        versions: [">=10"]
 
   # The measuring program.
   - package-ecosystem: gomod

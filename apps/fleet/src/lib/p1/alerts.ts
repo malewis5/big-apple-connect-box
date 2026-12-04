@@ -239,6 +239,12 @@ export async function evaluateAlerts(
   if (latestRelease) {
     checkedReleases.set(latestRelease.build, latestRelease);
   }
+  if (stableChannel?.currentBuild != null) {
+    const currentStable = allReleases.find((r) => r.build === stableChannel.currentBuild);
+    if (currentStable) {
+      checkedReleases.set(currentStable.build, currentStable);
+    }
+  }
   const stableHistoryBuilds = new Set<number>(
     completedStableRollouts.map((r) => r.releaseBuild),
   );
