@@ -1,61 +1,40 @@
-import { neon, Pool } from "@neondatabase/serverless";
-import type { ExtractTablesWithRelations } from "drizzle-orm";
-import {
-  drizzle as drizzleNeonHttp,
-  type NeonHttpDatabase,
-} from "drizzle-orm/neon-http";
-import {
-  drizzle as drizzleNeonServerless,
-  type NeonDatabase,
-} from "drizzle-orm/neon-serverless";
-import type {
-  PgDatabase,
-  PgQueryResultHKT,
-  PgTransaction,
-} from "drizzle-orm/pg-core";
-import { schema } from "./schema.js";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Pool } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-serverless";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { channels, schema } from "./schema.js";
 
-export type FleetSchema = typeof schema;
-export type FleetSchemaRelations = ExtractTablesWithRelations<FleetSchema>;
-export type FleetNeonHttpDb = NeonHttpDatabase<FleetSchema>;
-export type FleetNeonPoolDb = NeonDatabase<FleetSchema>;
+export type FleetDb = ReturnType<typeof createNeonDb>;
+export type AnyFleetDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-/**
- * Any PostgreSQL Drizzle database or active transaction over the fleet schema
- * (Neon HTTP, Neon Pool, PGlite from `@bac/fleet-db/testing`, or a `PgTransaction`).
- */
-export type FleetDb<
-  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT,
-> = PgDatabase<TQueryResult, FleetSchema, FleetSchemaRelations>;
-
-/**
- * Active Drizzle transaction over the fleet schema.
- */
-export type FleetTransaction<
-  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT,
-> = PgTransaction<TQueryResult, FleetSchema, FleetSchemaRelations>;
-
-/**
- * Transactional Drizzle database or active transaction over the fleet schema.
- * Statically excludes stateless `NeonHttpDatabase` (which exposes `batch()` and
- * does not support interactive multi-statement transactions).
- */
-export type FleetTransactionalDb<
-  TQueryResult extends PgQueryResultHKT = PgQueryResultHKT,
-> = PgDatabase<TQueryResult, FleetSchema, FleetSchemaRelations> & {
-  batch?: never;
-};
-
-export function createNeonHttpDb(connectionString: string): FleetNeonHttpDb {
-  const sqlClient = neon(connectionString);
-  return drizzleNeonHttp(sqlClient, { schema });
+export function createNeonDb(databaseUrl: string) {
+  const pool = new Pool({ connectionString: databaseUrl });
+  return drizzle({ client: pool, schema });
 }
 
-export function createNeonPoolDb(connectionString: string): {
-  db: FleetNeonPoolDb;
-  pool: Pool;
-} {
-  const pool = new Pool({ connectionString });
-  const db = drizzleNeonServerless(pool, { schema });
-  return { db, pool };
+export function resolveDrizzleMigrationsDir(): string {
+  for (const rel of ["../../drizzle", "../drizzle"]) {
+    const dir = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync(dir)) return dir;
+  }
+  throw new Error("Could not locate @bac/fleet-db drizzle migrations directory");
+}
+
+export function resolveRolesSqlPath(): string {
+  for (const rel of ["../../sql/roles.sql", "../sql/roles.sql"]) {
+    const file = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync(file)) return file;
+  }
+  throw new Error("Could not locate @bac/fleet-db sql/roles.sql");
+}
+
+export async function seedDefaultChannels(db: AnyFleetDb): Promise<void> {
+  await db
+    .insert(channels)
+    .values([
+      { name: "canary", rebootWindowUtc: null },
+      { name: "stable", rebootWindowUtc: { start: "07:00", end: "10:00" } },
+    ])
+    .onConflictDoNothing();
 }
