@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.0...v0.1.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** bump the go group across 1 directory with 2 updates ([#48](https://github.com/malewis5/big-apple-connect-box/issues/48)) ([edd24ea](https://github.com/malewis5/big-apple-connect-box/commit/edd24eaab24991c1e3cb102894be60bfc2af6381))
+* **deps:** update Go and web dependencies ([#51](https://github.com/malewis5/big-apple-connect-box/issues/51)) ([13acdcb](https://github.com/malewis5/big-apple-connect-box/commit/13acdcb42c7c55b18146431749dbe84676514fda))
+
 ## [0.1.0](https://github.com/malewis5/big-apple-connect-box/compare/v0.0.4...v0.1.0) (2026-12-03)
 
 
