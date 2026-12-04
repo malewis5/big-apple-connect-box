@@ -15,8 +15,6 @@ import {
   auditLog,
   channels,
   checkins,
-  createPgliteDb,
-  createPgliteExecutor,
   deviceEvents,
   deviceRuntime,
   devices,
@@ -33,8 +31,11 @@ import {
   runMigrations,
   splitSqlStatements,
   updateAttempts,
+  type HealthSnapshot,
   type SqlExecutor,
 } from "../src/index.js";
+import * as mainBarrel from "../src/index.js";
+import { createPgliteDb, createPgliteExecutor } from "../src/testing.js";
 
 const COMMIT_SHA_1 = "a".repeat(40);
 const COMMIT_SHA_2 = "b".repeat(40);
@@ -172,20 +173,72 @@ describe("migrations", () => {
     }
   });
 
-  it("works statement-by-statement without exec() (Neon HTTP compatibility)", async () => {
+  it("rejects stateless query-only executors and supports withTransaction-only executors with advisory lock", async () => {
     const pglite = new PGlite();
     const queryOnlyExecutor: SqlExecutor = {
       query: (sqlText, params) =>
         pglite.query(sqlText, params ? [...params] : undefined),
     };
 
-    try {
-      const migResult = await runMigrations(queryOnlyExecutor);
-      assert.deepEqual(migResult.applied, ["0001_initial_schema.sql"]);
+    const executedStatements: string[] = [];
+    const poolLikeExecutor: SqlExecutor = {
+      query: (sqlText, params) =>
+        pglite.query(sqlText, params ? [...params] : undefined),
+      withTransaction: async (fn) => {
+        const txExecutor: SqlExecutor = {
+          query: (sqlText, params) => {
+            executedStatements.push(sqlText.trim());
+            return pglite.query(sqlText, params ? [...params] : undefined);
+          },
+        };
+        await pglite.query("BEGIN");
+        try {
+          const result = await fn(txExecutor);
+          await pglite.query("COMMIT");
+          return result;
+        } catch (error) {
+          await pglite.query("ROLLBACK");
+          throw error;
+        }
+      },
+    };
 
-      await applyRoleSetup(queryOnlyExecutor);
+    try {
+      // Main barrel must NOT export PGlite helpers
+      assert.equal("createPgliteDb" in mainBarrel, false);
+      assert.equal("createPgliteExecutor" in mainBarrel, false);
+
+      // Stateless query-only executor (e.g., Neon HTTP) must be rejected
+      await assert.rejects(
+        () => runMigrations(queryOnlyExecutor),
+        /transactional or single-session SqlExecutor/i,
+      );
+      await assert.rejects(
+        () => applyRoleSetup(queryOnlyExecutor),
+        /transactional or single-session SqlExecutor/i,
+      );
+
+      // Pool-like withTransaction executor runs statement-by-statement with advisory lock
+      const migResult = await runMigrations(poolLikeExecutor);
+      assert.deepEqual(migResult.applied, ["0001_initial_schema.sql"]);
+      assert.ok(
+        executedStatements[0]?.includes("pg_advisory_xact_lock"),
+        `Expected pg_advisory_xact_lock as first statement in tx, got: ${executedStatements[0]}`,
+      );
+      const lockIdx = executedStatements.findIndex((s) =>
+        s.includes("pg_advisory_xact_lock"),
+      );
+      const selectAppliedIdx = executedStatements.findIndex((s) =>
+        s.includes(`SELECT id, checksum FROM ${MIGRATIONS_TABLE}`),
+      );
+      assert.ok(
+        lockIdx >= 0 && selectAppliedIdx > lockIdx,
+        "Expected applied migrations to be read inside transaction after taking advisory lock",
+      );
+
+      await applyRoleSetup(poolLikeExecutor);
       // Re-running role setup statement-by-statement is also idempotent.
-      await applyRoleSetup(queryOnlyExecutor);
+      await applyRoleSetup(poolLikeExecutor);
 
       const roles = await pglite.query<{ rolname: string }>(
         `SELECT rolname FROM pg_roles WHERE rolname IN ($1, $2) ORDER BY rolname`,
@@ -351,9 +404,9 @@ describe("schema constraints and invariants", () => {
         signerExpiresAt: new Date("2029-12-01T00:00:00.000Z"),
         floor: 120,
       });
-      assert.equal(first.created, true);
+      assert.equal(first.status, "created");
 
-      // Idempotent re-registration returns existing release
+      // Idempotent re-registration with identical artifact hashes returns existing release
       const duplicate = await registerReleaseIdempotent(db, {
         id: "rel_pi4_142_retry",
         board: "pi4",
@@ -368,8 +421,60 @@ describe("schema constraints and invariants", () => {
         signerExpiresAt: new Date("2029-12-01T00:00:00.000Z"),
         floor: 120,
       });
-      assert.equal(duplicate.created, false);
+      assert.equal(duplicate.status, "existing");
       assert.equal(duplicate.release.id, "rel_pi4_142");
+
+      // Conflicting commit_sha / bundle_file_sha256 / bundle_header_hash returns conflict
+      const conflictCommit = await registerReleaseIdempotent(db, {
+        id: "rel_pi4_142_conflict_commit",
+        board: "pi4",
+        build: 142,
+        version: "v0.1.0+b142",
+        commitSha: COMMIT_SHA_2,
+        bundlePath: "bundles/pi4/142-aaaa.rugixb",
+        bundleSizeBytes: 400_000_000,
+        bundleFileSha256: FILE_SHA_1,
+        bundleHeaderHash: HEADER_HASH_1,
+        signer: "signer-2026",
+        signerExpiresAt: new Date("2029-12-01T00:00:00.000Z"),
+        floor: 120,
+      });
+      assert.equal(conflictCommit.status, "conflict");
+      assert.equal(conflictCommit.existing.id, "rel_pi4_142");
+
+      const conflictFileSha = await registerReleaseIdempotent(db, {
+        id: "rel_pi4_142_conflict_sha",
+        board: "pi4",
+        build: 142,
+        version: "v0.1.0+b142",
+        commitSha: COMMIT_SHA_1,
+        bundlePath: "bundles/pi4/142-aaaa.rugixb",
+        bundleSizeBytes: 400_000_000,
+        bundleFileSha256: FILE_SHA_2,
+        bundleHeaderHash: HEADER_HASH_1,
+        signer: "signer-2026",
+        signerExpiresAt: new Date("2029-12-01T00:00:00.000Z"),
+        floor: 120,
+      });
+      assert.equal(conflictFileSha.status, "conflict");
+      assert.equal(conflictFileSha.existing.id, "rel_pi4_142");
+
+      const conflictHeaderHash = await registerReleaseIdempotent(db, {
+        id: "rel_pi4_142_conflict_header",
+        board: "pi4",
+        build: 142,
+        version: "v0.1.0+b142",
+        commitSha: COMMIT_SHA_1,
+        bundlePath: "bundles/pi4/142-aaaa.rugixb",
+        bundleSizeBytes: 400_000_000,
+        bundleFileSha256: FILE_SHA_1,
+        bundleHeaderHash: HEADER_HASH_2,
+        signer: "signer-2026",
+        signerExpiresAt: new Date("2029-12-01T00:00:00.000Z"),
+        floor: 120,
+      });
+      assert.equal(conflictHeaderHash.status, "conflict");
+      assert.equal(conflictHeaderHash.existing.id, "rel_pi4_142");
 
       // Direct duplicate (board, build) insert rejected
       await assertPgError(
@@ -415,7 +520,23 @@ describe("schema constraints and invariants", () => {
         "releases invalid bundle_file_sha256",
       );
 
-      // Re-sign fails if bundle_header_hash mismatches
+      const resignNow = new Date("2028-01-01T00:00:00.000Z");
+
+      // Re-sign returns not_found for unknown release
+      const missingResign = await resignRelease(db, {
+        board: "pi4",
+        build: 9999,
+        expectedBundleHeaderHash: HEADER_HASH_1,
+        bundlePath: "bundles/pi4/9999-resigned.rugixb",
+        bundleSizeBytes: 400_001_024,
+        bundleFileSha256: FILE_SHA_2,
+        signer: "signer-2028",
+        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
+      });
+      assert.equal(missingResign.status, "not_found");
+
+      // Re-sign fails with header_hash_mismatch if bundle_header_hash mismatches
       const badResign = await resignRelease(db, {
         board: "pi4",
         build: 142,
@@ -425,11 +546,12 @@ describe("schema constraints and invariants", () => {
         bundleFileSha256: FILE_SHA_2,
         signer: "signer-2028",
         signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
       });
-      assert.equal(badResign, null);
+      assert.equal(badResign.status, "header_hash_mismatch");
 
-      // Re-sign succeeds when bundle_header_hash matches; commit_sha stays intact
-      const goodResign = await resignRelease(db, {
+      // Re-sign rejects expired signerExpiresAt <= now
+      const expiredSignerResign = await resignRelease(db, {
         board: "pi4",
         build: 142,
         expectedBundleHeaderHash: HEADER_HASH_1,
@@ -437,13 +559,85 @@ describe("schema constraints and invariants", () => {
         bundleSizeBytes: 400_001_024,
         bundleFileSha256: FILE_SHA_2,
         signer: "signer-2028",
-        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        signerExpiresAt: resignNow,
+        now: resignNow,
       });
-      assert.ok(goodResign);
-      assert.equal(goodResign.bundleFileSha256, FILE_SHA_2);
-      assert.equal(goodResign.bundleHeaderHash, HEADER_HASH_1);
-      assert.equal(goodResign.commitSha, COMMIT_SHA_1);
-      assert.equal(goodResign.signer, "signer-2028");
+      assert.equal(expiredSignerResign.status, "not_resignable");
+      assert.equal(expiredSignerResign.reason, "signer_expired");
+
+      // Re-sign rejects mismatched previousBundleFileSha256 (compare-and-set)
+      const prevShaMismatch = await resignRelease(db, {
+        board: "pi4",
+        build: 142,
+        expectedBundleHeaderHash: HEADER_HASH_1,
+        previousBundleFileSha256: FILE_SHA_2,
+        bundlePath: "bundles/pi4/142-resigned.rugixb",
+        bundleSizeBytes: 400_001_024,
+        bundleFileSha256: FILE_SHA_2,
+        signer: "signer-2028",
+        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
+      });
+      assert.equal(prevShaMismatch.status, "not_resignable");
+      assert.equal(prevShaMismatch.reason, "previous_sha_mismatch");
+
+      // Re-sign succeeds when bundle_header_hash & previousBundleFileSha256 match
+      const goodResign = await resignRelease(db, {
+        board: "pi4",
+        build: 142,
+        expectedBundleHeaderHash: HEADER_HASH_1,
+        previousBundleFileSha256: FILE_SHA_1,
+        bundlePath: "bundles/pi4/142-resigned.rugixb",
+        bundleSizeBytes: 400_001_024,
+        bundleFileSha256: FILE_SHA_2,
+        signer: "signer-2028",
+        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
+      });
+      assert.equal(goodResign.status, "updated");
+      assert.equal(goodResign.release.bundleFileSha256, FILE_SHA_2);
+      assert.equal(goodResign.release.bundleHeaderHash, HEADER_HASH_1);
+      assert.equal(goodResign.release.commitSha, COMMIT_SHA_1);
+      assert.equal(goodResign.release.signer, "signer-2028");
+
+      // Re-sign rejects releases marked bad or with deleted bundles
+      await seedRelease(db, {
+        id: "rel_pi4_160",
+        build: 160,
+        status: "bad",
+      });
+      const badStatusResign = await resignRelease(db, {
+        board: "pi4",
+        build: 160,
+        expectedBundleHeaderHash: HEADER_HASH_1,
+        bundlePath: "bundles/pi4/160-resigned.rugixb",
+        bundleSizeBytes: 400_001_024,
+        bundleFileSha256: FILE_SHA_2,
+        signer: "signer-2028",
+        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
+      });
+      assert.equal(badStatusResign.status, "not_resignable");
+      assert.equal(badStatusResign.reason, "marked_bad");
+
+      await seedRelease(db, {
+        id: "rel_pi4_161",
+        build: 161,
+        bundleDeletedAt: new Date("2027-06-01T00:00:00.000Z"),
+      });
+      const deletedBundleResign = await resignRelease(db, {
+        board: "pi4",
+        build: 161,
+        expectedBundleHeaderHash: HEADER_HASH_1,
+        bundlePath: "bundles/pi4/161-resigned.rugixb",
+        bundleSizeBytes: 400_001_024,
+        bundleFileSha256: FILE_SHA_2,
+        signer: "signer-2028",
+        signerExpiresAt: new Date("2031-12-01T00:00:00.000Z"),
+        now: resignNow,
+      });
+      assert.equal(deletedBundleResign.status, "not_resignable");
+      assert.equal(deletedBundleResign.reason, "bundle_deleted");
     } finally {
       await pglite.close();
     }
@@ -478,6 +672,29 @@ describe("schema constraints and invariants", () => {
         "23514",
         "channels invalid reboot_window_start_utc",
       );
+
+      // channels.current_release_id uses ON DELETE RESTRICT
+      const relChannelRef = await seedRelease(db, {
+        id: "rel_pi4_144",
+        build: 144,
+        commitSha: COMMIT_SHA_2,
+        bundleFileSha256: FILE_SHA_2,
+        bundleHeaderHash: HEADER_HASH_2,
+      });
+      await db
+        .update(channels)
+        .set({ currentReleaseId: relChannelRef.id })
+        .where(eq(channels.name, "canary"));
+      await assertPgError(
+        () => db.delete(releases).where(eq(releases.id, relChannelRef.id)),
+        "23001",
+        "channels.current_release_id ON DELETE RESTRICT",
+      );
+      await db
+        .update(channels)
+        .set({ currentReleaseId: null })
+        .where(eq(channels.name, "canary"));
+      await db.delete(releases).where(eq(releases.id, relChannelRef.id));
 
       // Device pinning enforces composite FK (board, pinned_build) -> releases(board, build)
       await assertPgError(
@@ -570,47 +787,139 @@ describe("schema constraints and invariants", () => {
         "update_attempts invalid state",
       );
 
-      // Atomic monotonic last_checkin_ts_ms and non-decreasing committed_floor
+      // Atomic monotonic last_checkin_ts_ms, active-device gating, composite attempt FK, and non-decreasing committed_floor
+      const dev2 = await seedDevice(db, { id: "dev_2" });
+      await db.insert(updateAttempts).values({
+        id: "at_dev2_only",
+        deviceId: dev2.id,
+        releaseId: rel142.id,
+        state: "offered",
+      });
+
+      const snapshot: HealthSnapshot = {
+        uptime_s: 600,
+        data_free_bytes: 8_000_000_000,
+        data_total_bytes: 16_000_000_000,
+        mem_available_bytes: 2_000_000_000,
+        mem_total_bytes: 4_000_000_000,
+        cpu_temp_millic: 48_500,
+        throttled_flags: 0,
+        units: [
+          {
+            name: "bac-display.service",
+            active_state: "active",
+            sub_state: "running",
+            last_ran_at_ms: 1_700_000_000_000,
+            program_failed: false,
+          },
+        ],
+      };
+
+      // Unknown device is rejected with device_not_active
+      const rUnknown = await recordCheckinRuntimeAtomically(db, {
+        deviceId: "dev_missing",
+        requestTsMs: 1_700_000_001_000,
+        activeBuild: 142,
+      });
+      assert.deepEqual(rUnknown, {
+        accepted: false,
+        reason: "device_not_active",
+      });
+
+      // Unknown currentAttemptId resolves cleanly to null (no raw 23503)
       const r1 = await recordCheckinRuntimeAtomically(db, {
         deviceId: dev1.id,
         requestTsMs: 1_700_000_001_000,
         activeBuild: 142,
         activeSlot: "A",
         committedFloor: 120,
-        healthSnapshot: { uptimeSeconds: 600, cpuTempMilliC: 48_500 },
+        currentAttemptId: "at_does_not_exist",
+        healthSnapshot: snapshot,
       });
       assert.equal(r1.accepted, true);
       assert.equal(r1.runtime.lastCheckinTsMs, 1_700_000_001_000);
+      assert.equal(r1.runtime.currentAttemptId, null);
+      assert.equal(r1.runtime.healthSnapshot.uptime_s, 600);
 
-      // Equal timestamp (replay) rejected
+      // Cross-device currentAttemptId also resolves cleanly to null (no raw 23503)
+      const rCrossAttempt = await recordCheckinRuntimeAtomically(db, {
+        deviceId: dev1.id,
+        requestTsMs: 1_700_000_001_500,
+        activeBuild: 142,
+        activeSlot: "A",
+        committedFloor: 120,
+        currentAttemptId: "at_dev2_only",
+      });
+      assert.equal(rCrossAttempt.accepted, true);
+      assert.equal(rCrossAttempt.runtime.currentAttemptId, null);
+
+      // Direct SQL attempting cross-device current_attempt_id is blocked by composite FK (23503)
+      await assertPgError(
+        () =>
+          pglite.query(
+            `UPDATE device_runtime SET current_attempt_id = 'at_dev2_only' WHERE device_id = 'dev_1'`,
+          ),
+        "23503",
+        "device_runtime composite FK (current_attempt_id, device_id)",
+      );
+
+      // Equal timestamp (replay) rejected with stale_timestamp
       const rReplay = await recordCheckinRuntimeAtomically(db, {
         deviceId: dev1.id,
-        requestTsMs: 1_700_000_001_000,
+        requestTsMs: 1_700_000_001_500,
         activeBuild: 142,
         committedFloor: 120,
       });
-      assert.equal(rReplay.accepted, false);
+      assert.deepEqual(rReplay, { accepted: false, reason: "stale_timestamp" });
 
-      // Older timestamp rejected
+      // Older timestamp rejected with stale_timestamp
       const rOlder = await recordCheckinRuntimeAtomically(db, {
         deviceId: dev1.id,
         requestTsMs: 1_700_000_000_500,
         activeBuild: 142,
         committedFloor: 120,
       });
-      assert.equal(rOlder.accepted, false);
+      assert.deepEqual(rOlder, { accepted: false, reason: "stale_timestamp" });
 
-      // Newer timestamp accepted, and committedFloor never regresses
+      // Newer timestamp with valid same-device attempt accepted, and committedFloor never regresses
       const rNewer = await recordCheckinRuntimeAtomically(db, {
         deviceId: dev1.id,
         requestTsMs: 1_700_000_002_000,
         activeBuild: 143,
         activeSlot: "B",
         committedFloor: 100,
+        currentAttemptId: "at_offered",
       });
       assert.equal(rNewer.accepted, true);
       assert.equal(rNewer.runtime.committedFloor, 120);
       assert.equal(rNewer.runtime.activeSlot, "B");
+      assert.equal(rNewer.runtime.currentAttemptId, "at_offered");
+
+      // Deleting the referenced update_attempt nulls ONLY current_attempt_id (ON DELETE SET NULL (current_attempt_id))
+      await db
+        .delete(updateAttempts)
+        .where(eq(updateAttempts.id, "at_offered"));
+      const [afterAttemptDelete] = await db
+        .select()
+        .from(deviceRuntime)
+        .where(eq(deviceRuntime.deviceId, dev1.id));
+      assert.ok(afterAttemptDelete);
+      assert.equal(afterAttemptDelete.currentAttemptId, null);
+
+      // Retired device is rejected with device_not_active and runtime is not mutated
+      await db
+        .update(devices)
+        .set({ status: "retired", retiredAt: new Date() })
+        .where(eq(devices.id, dev2.id));
+      const rRetired = await recordCheckinRuntimeAtomically(db, {
+        deviceId: dev2.id,
+        requestTsMs: 1_700_000_003_000,
+        activeBuild: 143,
+      });
+      assert.deepEqual(rRetired, {
+        accepted: false,
+        reason: "device_not_active",
+      });
 
       const [storedRuntime] = await db
         .select()
@@ -702,7 +1011,7 @@ describe("SQL roles and least-privilege table grants", () => {
     assert.throws(() => renderRoleSetupSql({ checkinPassword: "" }));
   });
 
-  it("supports provisionAdminRole: false with password-quoted checkin role (Neon owner workflow)", async () => {
+  it("supports provisionAdminRole: false with password-quoted checkin role under a non-superuser CREATEROLE Neon owner", async () => {
     const { pglite, executor } = await setupMigratedDb();
     try {
       const sqlText = renderRoleSetupSql({
@@ -711,20 +1020,93 @@ describe("SQL roles and least-privilege table grants", () => {
         checkinPassword: "p'ass\"word",
       });
       assert.doesNotMatch(sqlText, /bac_fleet_admin/);
-      assert.match(sqlText, /PASSWORD 'p''ass"word'/);
-
-      await applyRoleSetup(executor, {
-        provisionAdminRole: false,
-        checkinRole: "bac_checkin_neon",
-        checkinPassword: "p'ass\"word",
-      });
-
-      const roles = await pglite.query<{ rolname: string }>(
-        `SELECT rolname FROM pg_roles WHERE rolname IN ('bac_checkin_neon', 'bac_fleet_admin')`,
+      assert.match(
+        sqlText,
+        /ALTER ROLE "bac_checkin_neon" WITH LOGIN PASSWORD 'p''ass"word';/,
       );
-      assert.deepEqual(
-        roles.rows.map((r) => r.rolname),
-        ["bac_checkin_neon"],
+      assert.doesNotMatch(
+        sqlText,
+        /ALTER ROLE[^\n]*(NOSUPERUSER|NOREPLICATION)/,
+      );
+
+      // Simulate Neon's non-superuser database owner role (CREATEROLE, NOT SUPERUSER)
+      await pglite.exec(`
+        CREATE ROLE neondb_owner LOGIN NOSUPERUSER NOCREATEDB CREATEROLE;
+        GRANT USAGE, CREATE ON SCHEMA public TO neondb_owner;
+        ALTER TABLE enrollment_windows OWNER TO neondb_owner;
+        ALTER TABLE pending_enrollments OWNER TO neondb_owner;
+        ALTER TABLE releases OWNER TO neondb_owner;
+        ALTER TABLE channels OWNER TO neondb_owner;
+        ALTER TABLE devices OWNER TO neondb_owner;
+        ALTER TABLE rollouts OWNER TO neondb_owner;
+        ALTER TABLE update_attempts OWNER TO neondb_owner;
+        ALTER TABLE device_runtime OWNER TO neondb_owner;
+        ALTER TABLE device_events OWNER TO neondb_owner;
+        ALTER TABLE checkins OWNER TO neondb_owner;
+        ALTER TABLE alerts OWNER TO neondb_owner;
+        ALTER TABLE audit_log OWNER TO neondb_owner;
+        ALTER TABLE ${MIGRATIONS_TABLE} OWNER TO neondb_owner;
+      `);
+
+      await pglite.query(`SET ROLE neondb_owner`);
+      try {
+        // First run creates role + sets password + applies grants
+        await applyRoleSetup(executor, {
+          provisionAdminRole: false,
+          checkinRole: "bac_checkin_neon",
+          checkinPassword: "p'ass\"word",
+        });
+
+        // Second run updates password via ALTER ROLE + re-applies grants cleanly
+        await applyRoleSetup(executor, {
+          provisionAdminRole: false,
+          checkinRole: "bac_checkin_neon",
+          checkinPassword: "rotated'password-2",
+        });
+      } finally {
+        await pglite.query(`RESET ROLE`);
+      }
+
+      const roles = await pglite.query<{
+        rolname: string;
+        rolsuper: boolean;
+        rolcreatedb: boolean;
+        rolcreaterole: boolean;
+        rolinherit: boolean;
+        rolreplication: boolean;
+        rolcanlogin: boolean;
+      }>(
+        `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolcanlogin
+         FROM pg_roles
+         WHERE rolname IN ('bac_checkin_neon', 'bac_fleet_admin')`,
+      );
+      assert.equal(roles.rows.length, 1);
+      const created = roles.rows[0]!;
+      assert.equal(created.rolname, "bac_checkin_neon");
+      assert.equal(created.rolsuper, false);
+      assert.equal(created.rolcreatedb, false);
+      assert.equal(created.rolcreaterole, false);
+      assert.equal(created.rolinherit, false);
+      assert.equal(created.rolreplication, false);
+      assert.equal(created.rolcanlogin, true);
+
+      // Existing overly-privileged role is rejected and rolls back transaction atomically
+      await pglite.query(`CREATE ROLE bac_privileged LOGIN CREATEDB`);
+      await assert.rejects(
+        () =>
+          applyRoleSetup(executor, {
+            adminRole: "bac_admin_should_rollback",
+            checkinRole: "bac_privileged",
+          }),
+        /unexpected privileged attributes/,
+      );
+      const rolledBackAdmin = await pglite.query<{ rolname: string }>(
+        `SELECT rolname FROM pg_roles WHERE rolname = 'bac_admin_should_rollback'`,
+      );
+      assert.equal(
+        rolledBackAdmin.rows.length,
+        0,
+        "Expected failed applyRoleSetup transaction to roll back admin role creation",
       );
     } finally {
       await pglite.close();
@@ -784,7 +1166,9 @@ describe("SQL roles and least-privilege table grants", () => {
       });
       assert.equal(rExpired.status, "no_open_window");
 
-      // Claim ew_1 at t5, then open ew_2 so a second box can enroll while ew_1 hasn't expired yet
+      // Claim ew_1 (expires at 12:10) at t5, then open ew_2 (expires EARLIER at 12:08)
+      // so we verify the single-statement INSERT...SELECT skips the newer claimed window
+      // and selects the unclaimed window cleanly.
       const rClaim1 = await enrollDeviceAtomically(db, {
         id: "pe_a",
         deviceId: "dev_a",
@@ -899,6 +1283,97 @@ describe("SQL roles and least-privilege table grants", () => {
       });
       assert.equal(retryRejectedDevice.status, "created");
       assert.equal(retryRejectedDevice.enrollment.windowId, "ew_3");
+
+      // Approving with an already-taken label returns typed label_taken (not 23505) and keeps row pending
+      const labelTaken = await approvePendingEnrollmentAtomically(db, {
+        pendingEnrollmentId: "pe_b_retry",
+        label: "BX-A",
+        approvedBy: "usr_admin",
+        now: t5,
+      });
+      assert.deepEqual(labelTaken, { status: "label_taken" });
+
+      // Caller can pass an active Drizzle transaction tx to write audit_log atomically,
+      // and a label_taken result does NOT abort the outer transaction
+      const txResult = await db.transaction(async (tx) => {
+        const collision = await approvePendingEnrollmentAtomically(tx, {
+          pendingEnrollmentId: "pe_b_retry",
+          label: "BX-A",
+          approvedBy: "usr_admin",
+          now: t5,
+        });
+        assert.deepEqual(collision, { status: "label_taken" });
+
+        const ok = await approvePendingEnrollmentAtomically(tx, {
+          pendingEnrollmentId: "pe_b_retry",
+          label: "BX-B",
+          approvedBy: "usr_admin",
+          now: t5,
+        });
+        assert.equal(ok.status, "approved");
+
+        await tx.insert(auditLog).values({
+          actorId: "usr_admin",
+          action: "device.approve",
+          targetType: "device",
+          targetId: ok.device.id,
+          beforeState: { pendingEnrollmentId: "pe_b_retry" },
+          afterState: { label: ok.device.label },
+        });
+        return ok;
+      });
+      assert.equal(txResult.status, "approved");
+      assert.equal(txResult.device.label, "BX-B");
+
+      // If an outer transaction rolls back after rejection/approval, the enrollment stays pending
+      await db.insert(enrollmentWindows).values({
+        id: "ew_4",
+        openedBy: "usr_admin",
+        createdAt: new Date(Date.now() - 60_000),
+        expiresAt: new Date(Date.now() + 600_000),
+      });
+      // Default DB now() (omitting input.now) works cleanly
+      const rDefaultNow = await enrollDeviceAtomically(db, {
+        id: "pe_c",
+        deviceId: "dev_c",
+        publicKey: "pub_c",
+        board: "pi4",
+        initialBuild: 142,
+      });
+      assert.equal(rDefaultNow.status, "created");
+      assert.equal(rDefaultNow.enrollment.windowId, "ew_4");
+
+      await assert.rejects(
+        () =>
+          db.transaction(async (tx) => {
+            const rej = await rejectPendingEnrollmentAtomically(tx, {
+              pendingEnrollmentId: "pe_c",
+              rejectedBy: "usr_admin",
+            });
+            assert.equal(rej.status, "rejected");
+            throw new Error("simulated audit failure");
+          }),
+        /simulated audit failure/,
+      );
+      const [stillPending] = await db
+        .select()
+        .from(pendingEnrollments)
+        .where(eq(pendingEnrollments.id, "pe_c"));
+      assert.equal(stillPending?.status, "pending");
+
+      // Approving a pending enrollment whose device already exists returns typed already_enrolled
+      await seedDevice(db, {
+        id: "dev_c",
+        publicKey: "pub_c",
+        label: "BX-C-PREEXISTING",
+      });
+      const alreadyEnrolled = await approvePendingEnrollmentAtomically(db, {
+        pendingEnrollmentId: "pe_c",
+        label: "BX-C-NEW",
+        approvedBy: "usr_admin",
+      });
+      assert.equal(alreadyEnrolled.status, "already_enrolled");
+      assert.equal(alreadyEnrolled.device.id, "dev_c");
     } finally {
       await pglite.close();
     }
@@ -911,15 +1386,17 @@ describe("SQL roles and least-privilege table grants", () => {
       // Idempotent second application
       await applyRoleSetup(executor);
 
-      // Verify neither role is superuser / createdb / createrole
+      // Verify neither role is superuser / createdb / createrole / inherit / replication
       const roleMeta = await pglite.query<{
         rolname: string;
         rolsuper: boolean;
         rolcreatedb: boolean;
         rolcreaterole: boolean;
+        rolinherit: boolean;
+        rolreplication: boolean;
         rolcanlogin: boolean;
       }>(
-        `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin
+        `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolcanlogin
          FROM pg_roles
          WHERE rolname IN ($1, $2)
          ORDER BY rolname`,
@@ -933,6 +1410,12 @@ describe("SQL roles and least-privilege table grants", () => {
           r.rolcreaterole,
           false,
           `${r.rolname} must not have createrole`,
+        );
+        assert.equal(r.rolinherit, false, `${r.rolname} must not have inherit`);
+        assert.equal(
+          r.rolreplication,
+          false,
+          `${r.rolname} must not have replication`,
         );
         assert.equal(r.rolcanlogin, true, `${r.rolname} must allow login`);
       }
@@ -1276,6 +1759,23 @@ describe("SQL roles and least-privilege table grants", () => {
           beforeState: null,
           afterState: { label: "BX-002" },
         });
+
+        // audit_log is append-only for bac_fleet_admin (UPDATE and DELETE must fail with 42501)
+        await assertPgError(
+          () =>
+            pglite.query(
+              `UPDATE audit_log SET action = 'tampered' WHERE target_id = 'dev_box_2'`,
+            ),
+          "42501",
+          "admin UPDATE audit_log",
+        );
+        await assertPgError(
+          () =>
+            pglite.query(`DELETE FROM audit_log WHERE target_id = 'dev_box_2'`),
+          "42501",
+          "admin DELETE audit_log",
+        );
+
         await db
           .update(alerts)
           .set({ status: "resolved", resolvedAt: new Date() })

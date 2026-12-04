@@ -74,7 +74,7 @@ CREATE INDEX idx_releases_signer_expires_at
 
 CREATE TABLE channels (
   name TEXT PRIMARY KEY CHECK (name IN ('canary', 'stable')),
-  current_release_id TEXT REFERENCES releases (id) ON DELETE SET NULL,
+  current_release_id TEXT REFERENCES releases (id) ON DELETE RESTRICT,
   reboot_window_start_utc TEXT NOT NULL CHECK (reboot_window_start_utc ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
   reboot_window_end_utc TEXT NOT NULL CHECK (reboot_window_end_utc ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -156,7 +156,8 @@ CREATE TABLE update_attempts (
   trial_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ,
   expires_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT update_attempts_id_device_unique UNIQUE (id, device_id)
 );
 
 CREATE INDEX idx_update_attempts_device_release_state
@@ -176,11 +177,15 @@ CREATE TABLE device_runtime (
   active_slot TEXT CHECK (active_slot IS NULL OR active_slot IN ('A', 'B')),
   committed_floor INTEGER NOT NULL DEFAULT 0 CHECK (committed_floor >= 0),
   update_state TEXT,
-  current_attempt_id TEXT REFERENCES update_attempts (id) ON DELETE SET NULL,
+  current_attempt_id TEXT,
   health_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_checkin_ts_ms BIGINT NOT NULL DEFAULT 0 CHECK (last_checkin_ts_ms >= 0),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT device_runtime_current_attempt_device_fkey
+    FOREIGN KEY (current_attempt_id, device_id)
+    REFERENCES update_attempts (id, device_id)
+    ON DELETE SET NULL (current_attempt_id)
 );
 
 CREATE INDEX idx_device_runtime_last_seen_at

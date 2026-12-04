@@ -29,6 +29,10 @@ export interface MigrationRunResult {
 
 export const MIGRATIONS_TABLE = "_fleet_db_migrations";
 
+// Stable int4 pair for pg_advisory_xact_lock serializing fleet-db migrations ("bacf" / "migr").
+export const MIGRATIONS_LOCK_KEY_1 = 0x62616366;
+export const MIGRATIONS_LOCK_KEY_2 = 0x6d696772;
+
 export function resolveMigrationsDir(customDir?: string): string {
   if (customDir) {
     return customDir;
@@ -212,12 +216,24 @@ export async function executeSqlScript(
   }
 }
 
-async function runInTransaction<T>(
+/**
+ * Executes `fn` inside a single PostgreSQL transaction. Requires a
+ * transactional or single-session executor (`withTransaction` or `exec`);
+ * stateless HTTP query executors are rejected because they cannot safely run
+ * multi-statement transactional DDL.
+ */
+export async function runInTransaction<T>(
   executor: SqlExecutor,
   fn: (tx: SqlExecutor) => Promise<T>,
 ): Promise<T> {
   if (executor.withTransaction) {
     return executor.withTransaction(fn);
+  }
+
+  if (!executor.exec) {
+    throw new Error(
+      "A transactional or single-session SqlExecutor (implementing withTransaction or exec) is required; stateless HTTP executors cannot run transactional DDL.",
+    );
   }
 
   await executor.query("BEGIN");
@@ -239,64 +255,52 @@ export async function runMigrations(
   executor: SqlExecutor,
   options?: { migrationsDir?: string },
 ): Promise<MigrationRunResult> {
-  await executor.query(`
-    CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
-      id TEXT PRIMARY KEY,
-      checksum TEXT NOT NULL,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `);
-
-  const existing = await executor.query<{ id: string; checksum: string }>(
-    `SELECT id, checksum FROM ${MIGRATIONS_TABLE} ORDER BY id ASC`,
-  );
-  const existingMap = new Map(existing.rows.map((r) => [r.id, r.checksum]));
-
   const migrations = loadMigrations(options?.migrationsDir);
-  const applied: string[] = [];
-  const skipped: string[] = [];
 
-  for (const migration of migrations) {
-    const recordedChecksum = existingMap.get(migration.id);
-    if (recordedChecksum !== undefined) {
-      if (recordedChecksum !== migration.checksum) {
-        throw new Error(
-          `Migration checksum mismatch for ${migration.id}: database has ${recordedChecksum}, file has ${migration.checksum}`,
-        );
+  return runInTransaction(executor, async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1, $2)", [
+      MIGRATIONS_LOCK_KEY_1,
+      MIGRATIONS_LOCK_KEY_2,
+    ]);
+
+    await tx.query(`
+      CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
+        id TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+
+    const existing = await tx.query<{ id: string; checksum: string }>(
+      `SELECT id, checksum FROM ${MIGRATIONS_TABLE} ORDER BY id ASC`,
+    );
+    const existingMap = new Map(existing.rows.map((r) => [r.id, r.checksum]));
+
+    const applied: string[] = [];
+    const skipped: string[] = [];
+
+    for (const migration of migrations) {
+      const recordedChecksum = existingMap.get(migration.id);
+      if (recordedChecksum !== undefined) {
+        if (recordedChecksum !== migration.checksum) {
+          throw new Error(
+            `Migration checksum mismatch for ${migration.id}: database has ${recordedChecksum}, file has ${migration.checksum}`,
+          );
+        }
+        skipped.push(migration.id);
+        continue;
       }
-      skipped.push(migration.id);
-      continue;
-    }
 
-    await runInTransaction(executor, async (tx) => {
       await executeSqlScript(tx, migration.sql);
       await tx.query(
         `INSERT INTO ${MIGRATIONS_TABLE} (id, checksum) VALUES ($1, $2)`,
         [migration.id, migration.checksum],
       );
-    });
-    applied.push(migration.id);
-  }
+      applied.push(migration.id);
+    }
 
-  return { applied, skipped };
-}
-
-export interface PgliteLike {
-  query<Row = Record<string, unknown>>(
-    sql: string,
-    params?: unknown[],
-  ): Promise<{ rows: Row[] }>;
-  exec(sql: string): Promise<unknown>;
-}
-
-export function createPgliteExecutor(client: PgliteLike): SqlExecutor {
-  return {
-    query: <Row = Record<string, unknown>>(
-      sql: string,
-      params?: readonly unknown[],
-    ) => client.query<Row>(sql, params ? [...params] : undefined),
-    exec: (sql: string) => client.exec(sql),
-  };
+    return { applied, skipped };
+  });
 }
 
 export interface PgClientLike {

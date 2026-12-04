@@ -84,25 +84,22 @@ export interface RolloutStage {
 }
 
 export interface UnitHealthSnapshot {
-  lastRunAt?: string | null;
-  activeState?: string;
-  subState?: string;
-  failed?: boolean;
-  exitCode?: number | null;
+  name: string;
+  active_state: string;
+  sub_state?: string | null;
+  last_ran_at_ms: number | null;
+  program_failed: boolean;
 }
 
 export interface HealthSnapshot {
-  uptimeSeconds?: number;
-  dataFreeBytes?: number;
-  dataTotalBytes?: number;
-  memAvailableBytes?: number;
-  cpuTempMilliC?: number;
-  throttledHex?: string;
-  underVoltageNow?: boolean;
-  underVoltageSinceBoot?: boolean;
-  throttledNow?: boolean;
-  units?: Record<string, UnitHealthSnapshot>;
-  [key: string]: unknown;
+  uptime_s: number;
+  data_free_bytes: number;
+  data_total_bytes?: number | null;
+  mem_available_bytes: number;
+  mem_total_bytes?: number | null;
+  cpu_temp_millic: number | null;
+  throttled_flags: number | null;
+  units?: UnitHealthSnapshot[];
 }
 
 export const enrollmentWindows = pgTable(
@@ -154,6 +151,10 @@ export const pendingEnrollments = pgTable(
   },
   (table) => [
     check("pending_enrollments_initial_build_pos", sql`${table.initialBuild} > 0`),
+    check(
+      "pending_enrollments_status_valid",
+      sql`${table.status} IN ('pending', 'approved', 'rejected')`,
+    ),
     check(
       "pending_enrollments_resolution_consistent",
       sql`(${table.status} = 'pending' AND ${table.resolvedAt} IS NULL AND ${table.resolvedBy} IS NULL) OR (${table.status} <> 'pending' AND ${table.resolvedAt} IS NOT NULL AND ${table.resolvedBy} IS NOT NULL)`,
@@ -236,7 +237,7 @@ export const channels = pgTable(
   {
     name: text("name", { enum: CHANNEL_NAMES }).primaryKey(),
     currentReleaseId: text("current_release_id").references(() => releases.id, {
-      onDelete: "set null",
+      onDelete: "restrict",
     }),
     rebootWindowStartUtc: text("reboot_window_start_utc").notNull(),
     rebootWindowEndUtc: text("reboot_window_end_utc").notNull(),
@@ -369,6 +370,7 @@ export const updateAttempts = pgTable(
       .defaultNow(),
   },
   (table) => [
+    unique("update_attempts_id_device_unique").on(table.id, table.deviceId),
     check(
       "update_attempts_state_valid",
       sql`${table.state} IN ('offered', 'downloading', 'staged', 'trial', 'committed', 'rolled_back', 'inconclusive', 'failed', 'expired')`,
@@ -400,10 +402,7 @@ export const deviceRuntime = pgTable(
     activeSlot: text("active_slot", { enum: ACTIVE_SLOTS }),
     committedFloor: integer("committed_floor").notNull().default(0),
     updateState: text("update_state"),
-    currentAttemptId: text("current_attempt_id").references(
-      () => updateAttempts.id,
-      { onDelete: "set null" },
-    ),
+    currentAttemptId: text("current_attempt_id"),
     healthSnapshot: jsonb("health_snapshot")
       .$type<HealthSnapshot>()
       .notNull()
@@ -419,6 +418,11 @@ export const deviceRuntime = pgTable(
       .defaultNow(),
   },
   (table) => [
+    foreignKey({
+      columns: [table.currentAttemptId, table.deviceId],
+      foreignColumns: [updateAttempts.id, updateAttempts.deviceId],
+      name: "device_runtime_current_attempt_device_fkey",
+    }).onDelete("set null"),
     check(
       "device_runtime_active_build_pos",
       sql`${table.activeBuild} IS NULL OR ${table.activeBuild} > 0`,
