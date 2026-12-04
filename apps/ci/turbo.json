@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "lint": {
+      "dependsOn": ["^build"],
+      "tags": ["lint"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "tags": ["test"]
+    }
+  }
+}

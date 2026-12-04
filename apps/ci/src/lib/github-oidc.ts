@@ -23,7 +23,7 @@ export interface GitHubOidcPolicy {
 
 // Hard-coded trust root (not overridable via env vars).
 export const PRODUCTION_OIDC_POLICY: GitHubOidcPolicy = {
-  audience: "https://fleet.bigappleconnect.com",
+  audience: "https://ci.bigappleconnect.com",
   repositoryId: "1455771623",
   ref: "refs/heads/main",
   workflowRef:

@@ -1,4 +1,4 @@
-import { BlobNotFoundError, head, issueSignedToken, presignUrl } from "@vercel/blob";
+import { issueSignedToken, presignUrl } from "@vercel/blob";
 import { createVercelAdapter } from "@flags-sdk/vercel";
 import { flag } from "flags/next";
 import { createNeonDb, type FleetDb } from "@bac/fleet-db";
@@ -42,31 +42,6 @@ export async function readOtaPausedBanner(): Promise<OtaBannerState> {
   } catch (err) {
     console.error("Failed to read ota-paused flag from checkin project:", err);
     return "unknown";
-  }
-}
-
-export async function issueCiUploadToken(params: {
-  pathname: string;
-  validUntil: number;
-  maximumSizeInBytes: number;
-}) {
-  return issueSignedToken({
-    pathname: params.pathname,
-    operations: ["put"],
-    validUntil: params.validUntil,
-    maximumSizeInBytes: params.maximumSizeInBytes,
-  });
-}
-
-export async function headPrivateBlob(pathname: string): Promise<{ size: number } | null> {
-  try {
-    const meta = await head(pathname);
-    return { size: meta.size };
-  } catch (err) {
-    if (err instanceof BlobNotFoundError) {
-      return null;
-    }
-    throw err;
   }
 }
 
