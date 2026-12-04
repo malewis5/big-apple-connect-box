@@ -15,6 +15,31 @@ import type { CheckinRequest, Directive } from "@bac/fleet-protocol";
 const SIGNER_EXPIRY_BUFFER_MS = 24 * 60 * 60 * 1000;
 export const OPEN_ATTEMPT_STATES = ["offered", "downloading", "staged", "trial"] as const;
 
+/**
+ * Rollback reasons caused by connectivity rather than a broken build. These
+ * halt a rollout for review instead of permanently excluding the box.
+ */
+export const NETWORK_ROLLBACK_REASONS: ReadonlySet<string> = new Set([
+  "checkin_failed_on_new",
+  "checkin_unreachable_max_retries",
+]);
+
+/**
+ * A prior `rolled_back` attempt blocks re-offering the same build forever,
+ * unless its reason is network-only: then it blocks only within the same
+ * rollout (or pin, when both rollout ids are null), so starting a new rollout
+ * retries the box without looping it through repeated trials.
+ */
+export function blocksReoffer(
+  rollback: { reason: string | null; rolloutId: string | null },
+  currentRolloutId: string | null,
+): boolean {
+  if (rollback.reason === null || !NETWORK_ROLLBACK_REASONS.has(rollback.reason)) {
+    return true;
+  }
+  return rollback.rolloutId === currentRolloutId;
+}
+
 export type SignBundleUrl = (pathname: string, nowMs: number) => Promise<string>;
 
 export interface DeviceOfferContext {
@@ -151,8 +176,8 @@ export async function selectOffer(
     return { action: "none" };
   }
 
-  const [priorRollback] = await db
-    .select({ id: updateAttempts.id })
+  const priorRollbacks = await db
+    .select({ reason: updateAttempts.reason, rolloutId: updateAttempts.rolloutId })
     .from(updateAttempts)
     .where(
       and(
@@ -160,10 +185,9 @@ export async function selectOffer(
         eq(updateAttempts.releaseBuild, release.build),
         eq(updateAttempts.state, "rolled_back"),
       ),
-    )
-    .limit(1);
+    );
 
-  if (priorRollback) {
+  if (priorRollbacks.some((rb) => blocksReoffer(rb, rolloutId))) {
     return { action: "none" };
   }
 

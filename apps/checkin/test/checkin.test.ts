@@ -25,7 +25,7 @@ import {
   signRequestJws,
 } from "@bac/fleet-protocol";
 import { handleCheckin, handleEnroll, type CheckinDeps } from "../src/lib/handlers";
-import { isDeviceInRolloutStage } from "../src/lib/offer";
+import { blocksReoffer, isDeviceInRolloutStage } from "../src/lib/offer";
 
 function makeDeviceKey(seedByte: number) {
   const seed = new Uint8Array(32).fill(seedByte);
@@ -617,6 +617,104 @@ describe("apps/checkin (under SET ROLE bac_checkin)", () => {
       assert.equal(oldRow?.state, "expired");
       assert.equal(newRow?.rolloutId, "ro_second");
       assert.equal(newRow?.state, "offered");
+    } finally {
+      await env.client.close();
+    }
+  });
+
+  it("blocksReoffer: local failures block forever, network-only rollbacks block only within the same rollout", () => {
+    assert.equal(blocksReoffer({ reason: "local_check_failed", rolloutId: "ro_a" }, "ro_b"), true);
+    assert.equal(blocksReoffer({ reason: "trial_aborted_max_retries", rolloutId: null }, "ro_b"), true);
+    assert.equal(blocksReoffer({ reason: null, rolloutId: "ro_a" }, "ro_b"), true);
+    assert.equal(blocksReoffer({ reason: "some_future_reason", rolloutId: "ro_a" }, "ro_b"), true);
+    assert.equal(blocksReoffer({ reason: "checkin_failed_on_new", rolloutId: "ro_a" }, "ro_a"), true);
+    assert.equal(blocksReoffer({ reason: "checkin_failed_on_new", rolloutId: null }, null), true);
+    assert.equal(blocksReoffer({ reason: "checkin_failed_on_new", rolloutId: "ro_a" }, "ro_b"), false);
+    assert.equal(
+      blocksReoffer({ reason: "checkin_unreachable_max_retries", rolloutId: "ro_a" }, null),
+      false,
+    );
+  });
+
+  it("re-offers a build after a network-only rollback only in a new rollout, never after a local failure", async () => {
+    const env = await setupEnv();
+    try {
+      const box = makeDeviceKey(41);
+      let iat = env.nowMs();
+      const checkin = async (overrides: Record<string, unknown> = {}) => {
+        iat += 1000;
+        const res = await handleCheckin(
+          makeJoseReq(
+            PATH_CHECKIN,
+            await signRequestJws({
+              seed: box.seed,
+              publicKey: box.pubRaw,
+              path: PATH_CHECKIN,
+              iatMs: iat,
+              payload: sampleCheckinPayload({ build: 10, ...overrides }),
+            }),
+          ),
+          env.deps,
+        );
+        assert.equal(res.status, 200);
+        return ((await res.json()) as {
+          directive: { action: string; attempt_id?: string; release?: { build: number } };
+        }).directive;
+      };
+      const rollBack = (attemptId: string, reason: string) =>
+        checkin({
+          attempt_event: {
+            attempt_id: attemptId,
+            state: "rolled_back",
+            timestamp_ms: iat,
+            build: 11,
+            reason,
+          },
+        });
+      const startRollout = (id: string, abortId?: string) =>
+        env.asAdmin(async () => {
+          if (abortId) {
+            await env.db.update(rollouts).set({ status: "aborted" }).where(eq(rollouts.id, abortId));
+          }
+          await env.db.insert(rollouts).values({
+            id,
+            channel: "stable",
+            releaseBuild: 11,
+            stages: [{ pct: 100 }],
+            status: "active",
+          });
+        });
+
+      await env.asAdmin(async () => {
+        await env.db.insert(releases).values([sampleRelease(10), sampleRelease(11)]);
+        await env.db.update(channels).set({ currentBuild: 10 }).where(eq(channels.name, "stable"));
+        await env.db.insert(devices).values({
+          id: box.deviceId,
+          publicKey: box.publicKeyB64,
+          status: "active",
+          channel: "stable",
+        });
+      });
+      await startRollout("ro_net1");
+
+      const first = await checkin();
+      assert.equal(first.release?.build, 11);
+
+      // Network-only rollback: no re-offer within the same rollout (no trial loop).
+      assert.equal((await rollBack(first.attempt_id!, "checkin_failed_on_new")).action, "none");
+      assert.equal((await checkin()).action, "none");
+
+      // A new rollout of the same build retries the box.
+      await startRollout("ro_net2", "ro_net1");
+      const retry = await checkin();
+      assert.equal(retry.action, "update");
+      assert.equal(retry.release?.build, 11);
+      assert.notEqual(retry.attempt_id, first.attempt_id);
+
+      // A local failure blocks the build permanently, even in yet another rollout.
+      assert.equal((await rollBack(retry.attempt_id!, "local_check_failed")).action, "none");
+      await startRollout("ro_net3", "ro_net2");
+      assert.equal((await checkin()).action, "none");
     } finally {
       await env.client.close();
     }
