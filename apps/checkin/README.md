@@ -11,7 +11,7 @@ All non-200 responses use `{ "error": string, "retry_after_s"?: number }` (`403`
 
 - **Database (`S6`):** Set `DATABASE_URL` (Sensitive) to the pooled Neon connection string for the SQL-provisioned `bac_checkin` role (`packages/fleet-db/sql/roles.sql`), never the database owner.
 - **Blob (`S1`/`S3`):** Link the private Vercel Blob store to this project so `@vercel/blob` authenticates via Vercel OIDC (no static read-write token).
-- **Flags:** Connect `ota-paused` and `checkin-interval-s` via Vercel Flags (or set `FLEET_FLAGS_PROJECT_ID` to share flags from `apps/fleet` over OIDC). `ota-paused` fails closed (`true`) if flag evaluation errors.
+- **Flags:** `ota-paused` and `checkin-interval-s` live on `big-apple-connect-checkin` (single source of truth). `ota-paused` fails closed (`true`) if flag evaluation errors. `apps/fleet` reads `ota-paused` from this project via Vercel Flags Project Connections (`CHECKIN_FLAGS_PROJECT_ID`).
 
 ## Vercel Firewall Rules (`S7`)
 

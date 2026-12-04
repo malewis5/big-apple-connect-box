@@ -1,6 +1,6 @@
 # OTA updates and fleet control plane (lean plan)
 
-Status: M0–M2 foundation merged on `main` (`F1` #52, `B1` #53, `C1` #54, `C2` #55); `C3` (`apps/checkin`) in progress on `feat/ota-c3`. Next up after `C3`: `C4` (`apps/fleet`) and `B2` (`os/box/` once Pi 4 is on the bench).
+Status: M0–M2 core merged and live on `main` (`F1` #52, `B1` #53, `C1` #54, `C2` #55, `C3` #57 live at `https://checkin.bigappleconnect.com`); `C4` (`apps/fleet`) in progress on `feat/ota-c4`. Next up after `C4`: `P1` (15m Schedule), `C5` (`apps/fleet-agent`), and `B2` (`os/box/` once Pi 4 is on the bench).
 
 Boxes we hand out sit in people's homes with nobody to maintain them. We need
 two things, kept as small and standard as possible for one maintainer and tens
@@ -364,7 +364,9 @@ One idempotent private function on `apps/fleet` runs every 15 minutes:
     adds no new eligible devices beyond those already committed on the release,
     advance immediately without stalling).
   - `canary` auto-starts a single `[{ "pct": 100 }]` rollout when CI registers
-    a release; `stable` is started manually after `canary` soaks (default:
+    a release (superseding an active `canary` rollout, while leaving a `paused`
+    or `halted` canary rollout intact for human review); `stable` is started
+    manually after `canary` soaks (default:
     `[{ "device_id": "<canary-box>" }, { "pct": 10 }, { "pct": 50 }, { "pct": 100 }]`).
 - **Alerts (Resend + `alert_state`):** Email once on transition to active (and
   once on recovery) for: box offline >24h, low disk, under-voltage, halted
@@ -443,8 +445,8 @@ Before the first managed box leaves the bench, update `README.md`,
 | M1 | B4 | Bench runbook: manual update, rollback, unsigned bundle refused, watchdog fallback, floor rejection | End-to-end bench gate before M2 |
 | M2 | C1 | `packages/fleet-db`: 6 Drizzle tables + `drizzle-kit` migrations + column-scoped `roles.sql` + PGlite tests | Merged (#54) |
 | M2 | C2 | `packages/fleet-protocol`: OpenAPI 3.0.3 + pinned `oapi-codegen` (Go) + Zod (TS) + `jose`/`go-jose` JWS + 1 golden fixture | Merged (#55) |
-| M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | In progress (`feat/ota-c3`) — PGlite tests under `bac_checkin` + live Go WAF smoke test |
-| M2 | C4 | `apps/fleet`: Deployment Protection, 3-page dashboard, CI Blob/register routes (S1/S5/S8) | Live smoke test for private Blob `206` + OIDC + >100 MB upload |
+| M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | Merged (#57) & live at `https://checkin.bigappleconnect.com` (Neon `bac_checkin`, Blob OIDC, Flags, Firewall S7 live-verified) |
+| M2 | C4 | `apps/fleet`: Deployment Protection, `proxy.ts` CI-token admin guard, 3-page dashboard, CI Blob/register routes | In progress (`feat/ota-c4`); live `S1`/`S5`/`S8` smoke checks run once `box-image.yml` (`B3`) exists or via dedicated smoke test |
 | M2 | C5 | `apps/fleet-agent`: enroll, serialized check-in, download/lock/spare-slot handling (S3), trial/commit/rollback, `vcgencmd` (S11) | Zero SQLite deps; full bench fault matrix |
 | M3 | P1 | 15-minute rollout/alert/cleanup Schedule + `canary` auto-rollout + `stable` staged promotion + spare-slot rollback | Verified end-to-end on bench boxes |
 | M3 | P2 | Privacy copy updates (`apps/web`, `README`, `SECURITY`, `apps/box/README`) + public `stable` release list | Required before any box leaves the bench |
@@ -470,8 +472,8 @@ Before the first managed box leaves the bench, update `README.md`,
 | S3 | `rugix-ctrl-daemon` policy & download cancel? | Refuses override flags when `dangerously-insecure = false`; no cancel RPC. Adopt `2h15m` signed URL + 2h timeout + `flock` wait on `/run/rugix/update-lock` before clearing flag. | Verify lock release on bench in C5. |
 | S4 | Pi 4 watchdog fallback on hung trial? | `tryboot` is one-shot; `bcm2835_wdt` max heartbeat 15.999 s. Adopt `kernel_watchdog_timeout=120`, `panic=10 bcm2835_wdt.nowayout=1`, `RuntimeWatchdogSec=14s`, `RebootWatchdogSec=30s`. | Fault-inject kernel/initramfs/systemd hangs on Pi 4 in B2/B4. |
 | S5 | Vercel Trusted Sources + GitHub OIDC? | Pin `aud`, `repository`, `ref`, `workflow_ref`, `environment`, `to.slugs: ["production"]` (not `sub`). Send fresh token per call in both `x-vercel-trusted-oidc-idp-token` and `Authorization: Bearer`; route verifies `iss`, custom `aud`, `repository_id`, `ref`, `workflow_ref`, `environment`. | Live OIDC smoke test in C4. |
-| S6 | Neon Marketplace roles / OIDC? | Neon Vercel OIDC not shipped yet; Console/API roles get `neon_superuser`. Use static SQL `CREATE ROLE` + column-scoped grants for `bac_checkin` stored as Sensitive `DATABASE_URL`. | Revisit when Neon ships OIDC. |
-| S7 | Vercel Firewall blocking Go client? | Keep `apps/checkin` Bot Protection Off, Attack Mode Off, rate limits returning `429`/`deny` (never `challenge`), explicit `User-Agent`. | Live Go client check after C3 deploy. |
+| S6 | Neon Marketplace roles / OIDC? | Neon Vercel OIDC not shipped yet; Console/API roles get `neon_superuser`. Use static SQL `CREATE ROLE` + column-scoped grants for `bac_checkin` stored as Sensitive `DATABASE_URL`. | Provisioned (`big-apple-connect-fleet`) & live-verified as `bac_checkin` (2026-12-04); revisit when Neon ships OIDC. |
+| S7 | Vercel Firewall blocking Go client? | Keep `apps/checkin` Bot Protection Off, Attack Mode Off, rate limits returning `429`/`deny` (never `challenge`), explicit `User-Agent`. | Verified live (2026-12-04) via Go `net/http` against `https://checkin.bigappleconnect.com` (`GET`/other -> `403`, `POST /v1/*` -> JSON `400`/`403`, zero challenge). |
 | S8 | >100 MB multipart presigned upload to private Blob? | Confirmed in `@vercel/blob >= 2.4.0` (`uploadPresigned` + `handleUploadPresigned` over OIDC; attach `BLOB_WEBHOOK_PUBLIC_KEY`, omit `onUploadCompleted`, validate exact `pathname`, `allowOverwrite: false`). | Live >100 MB upload test in C4. |
 | S9 | Raspberry Pi OS distribution compliance? | Requires `core/sbom`, `packages.tsv`, `NOTICES` (`LICENCE.broadcom`), self-hosted exact matching GPL/LGPL sources for >=3 years, and written offer with shipped boxes. | Included in B2/B3. |
 | S10 | Pre-install floor check in Rugix? | Signed `components/bac-os.toml` + `/run/rugix/components/bac-floor.toml` + `require-bundle-components = true` blocks below-floor installs before writing spare slot. Keep root `pre-commit` backup. | Verify rejection on bench in B4. |
