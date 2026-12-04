@@ -1,0 +1,9 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/main/schemas/rugix-bakery-recipe.schema.json
+
+description = "Generate S9 compliance documentation (packages.tsv, NOTICES, LICENCE.broadcom, and GPL/LGPL written source offer)."
+priority = -500
+
+[parameters]
+repo_url = { default = "https://github.com/malewis5/big-apple-connect-box", description = "Upstream project source repository URL." }
+source_offer_url = { default = "https://bigappleconnect.com/open-source", description = "Public URL where exact matching GPL/LGPL source archives are hosted for at least 3 years." }
+source_offer_contact = { default = "https://github.com/malewis5/big-apple-connect-box/issues", description = "Contact URL for written GPL/LGPL corresponding source requests." }
