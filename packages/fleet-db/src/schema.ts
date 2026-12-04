@@ -14,6 +14,14 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+export const PENDING_ENROLLMENT_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+] as const;
+export type PendingEnrollmentStatus =
+  (typeof PENDING_ENROLLMENT_STATUSES)[number];
+
 export const DEVICE_STATUSES = ["active", "retired"] as const;
 export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 
@@ -131,16 +139,31 @@ export const pendingEnrollments = pgTable(
       .notNull()
       .unique()
       .references(() => enrollmentWindows.id, { onDelete: "restrict" }),
-    deviceId: text("device_id").notNull().unique(),
-    publicKey: text("public_key").notNull().unique(),
+    deviceId: text("device_id").notNull(),
+    publicKey: text("public_key").notNull(),
     board: text("board").notNull(),
     initialBuild: integer("initial_build").notNull(),
+    status: text("status", { enum: PENDING_ENROLLMENT_STATUSES })
+      .notNull()
+      .default("pending"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: text("resolved_by"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     check("pending_enrollments_initial_build_pos", sql`${table.initialBuild} > 0`),
+    check(
+      "pending_enrollments_resolution_consistent",
+      sql`(${table.status} = 'pending' AND ${table.resolvedAt} IS NULL AND ${table.resolvedBy} IS NULL) OR (${table.status} <> 'pending' AND ${table.resolvedAt} IS NOT NULL AND ${table.resolvedBy} IS NOT NULL)`,
+    ),
+    uniqueIndex("idx_pending_enrollments_pending_device")
+      .on(table.deviceId)
+      .where(sql`${table.status} = 'pending'`),
+    uniqueIndex("idx_pending_enrollments_pending_public_key")
+      .on(table.publicKey)
+      .where(sql`${table.status} = 'pending'`),
   ],
 );
 

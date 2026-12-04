@@ -189,6 +189,11 @@ export function renderRoleSetupSql(options: RoleSetupOptions = {}): string {
   const allTablesList = ALL_DOMAIN_TABLES.map((t) =>
     qualTable(schemaName, t),
   ).join(", ");
+  const adminDeletableTablesList = ALL_DOMAIN_TABLES.filter(
+    (t) => t !== "pending_enrollments",
+  )
+    .map((t) => qualTable(schemaName, t))
+    .join(", ");
   const selectOnlyList = CHECKIN_ROLE_GRANTS.selectOnly
     .map((t) => qualTable(schemaName, t))
     .join(", ");
@@ -214,10 +219,12 @@ export function renderRoleSetupSql(options: RoleSetupOptions = {}): string {
   if (provisionAdminRole) {
     blocks.push(
       `-- Provision apps/fleet admin role (${adminRole})`,
+      `-- pending_enrollments omits DELETE so approving/rejecting always transitions status and never frees UNIQUE(window_id).`,
       renderEnsureRoleBlock(adminRole, options.adminPassword),
       `GRANT USAGE ON SCHEMA ${quoteIdent(schemaName)} TO ${quoteIdent(adminRole)};`,
       `REVOKE ALL ON TABLE ${allTablesList} FROM ${quoteIdent(adminRole)};`,
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ${allTablesList} TO ${quoteIdent(adminRole)};`,
+      `GRANT SELECT, INSERT, UPDATE ON TABLE ${allTablesList} TO ${quoteIdent(adminRole)};`,
+      `GRANT DELETE ON TABLE ${adminDeletableTablesList} TO ${quoteIdent(adminRole)};`,
       renderGrantIdentitySequencesBlock(schemaName, adminRole, IDENTITY_TABLES),
       `DO $$`,
       `BEGIN`,

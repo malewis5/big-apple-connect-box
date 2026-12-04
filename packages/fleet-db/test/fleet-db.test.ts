@@ -10,6 +10,7 @@ import {
   MIGRATIONS_TABLE,
   alerts,
   applyRoleSetup,
+  approvePendingEnrollmentAtomically,
   assertValidPgIdentifier,
   auditLog,
   channels,
@@ -24,6 +25,7 @@ import {
   pendingEnrollments,
   recordCheckinRuntimeAtomically,
   registerReleaseIdempotent,
+  rejectPendingEnrollmentAtomically,
   releases,
   renderRoleSetupSql,
   resignRelease,
@@ -809,6 +811,94 @@ describe("SQL roles and least-privilege table grants", () => {
       });
       assert.equal(rClaim2.status, "created");
       assert.equal(rClaim2.enrollment.windowId, "ew_2");
+
+      // Approving pe_a closes ew_1 and keeps the pending_enrollments row so ew_1 can never be reused.
+      const approved = await approvePendingEnrollmentAtomically(db, {
+        pendingEnrollmentId: "pe_a",
+        label: "BX-A",
+        approvedBy: "usr_admin",
+        now: t5,
+      });
+      assert.equal(approved.status, "approved");
+      assert.equal(approved.enrollment.status, "approved");
+      assert.equal(approved.device.id, "dev_a");
+
+      // Re-approving an already resolved enrollment returns not_pending.
+      const reApprove = await approvePendingEnrollmentAtomically(db, {
+        pendingEnrollmentId: "pe_a",
+        label: "BX-A-2",
+        approvedBy: "usr_admin",
+        now: t5,
+      });
+      assert.equal(reApprove.status, "not_pending");
+
+      // Already-approved device attempting to enroll again returns already_enrolled.
+      const reEnrollApproved = await enrollDeviceAtomically(db, {
+        id: "pe_a_again",
+        deviceId: "dev_a",
+        publicKey: "pub_a",
+        board: "pi4",
+        initialBuild: 142,
+        now: t5,
+      });
+      assert.equal(reEnrollApproved.status, "already_enrolled");
+
+      // Even if someone left ew_1 open (closed_at IS NULL), another box cannot reuse ew_1
+      // because pe_a remains in pending_enrollments with UNIQUE(window_id).
+      await db
+        .update(enrollmentWindows)
+        .set({ closedAt: null })
+        .where(eq(enrollmentWindows.id, "ew_1"));
+      const rogueOnApprovedWindow = await enrollDeviceAtomically(db, {
+        id: "pe_rogue_1",
+        deviceId: "dev_rogue_1",
+        publicKey: "pub_rogue_1",
+        board: "pi4",
+        initialBuild: 142,
+        now: t5,
+      });
+      assert.equal(rogueOnApprovedWindow.status, "window_already_claimed");
+
+      // Rejecting pe_b closes ew_2 and keeps the row so ew_2 cannot be reused by another box.
+      const rejected = await rejectPendingEnrollmentAtomically(db, {
+        pendingEnrollmentId: "pe_b",
+        rejectedBy: "usr_admin",
+        now: t5,
+      });
+      assert.equal(rejected.status, "rejected");
+      assert.equal(rejected.enrollment.status, "rejected");
+
+      await db
+        .update(enrollmentWindows)
+        .set({ closedAt: null })
+        .where(eq(enrollmentWindows.id, "ew_2"));
+      const rogueOnRejectedWindow = await enrollDeviceAtomically(db, {
+        id: "pe_rogue_2",
+        deviceId: "dev_rogue_2",
+        publicKey: "pub_rogue_2",
+        board: "pi4",
+        initialBuild: 142,
+        now: t5,
+      });
+      assert.equal(rogueOnRejectedWindow.status, "window_already_claimed");
+
+      // However, the rejected box CAN re-enroll cleanly when a brand-new window is opened.
+      await db.insert(enrollmentWindows).values({
+        id: "ew_3",
+        openedBy: "usr_admin",
+        createdAt: new Date("2026-12-04T12:04:00.000Z"),
+        expiresAt: new Date("2026-12-04T12:14:00.000Z"),
+      });
+      const retryRejectedDevice = await enrollDeviceAtomically(db, {
+        id: "pe_b_retry",
+        deviceId: "dev_b",
+        publicKey: "pub_b",
+        board: "pi4",
+        initialBuild: 142,
+        now: t5,
+      });
+      assert.equal(retryRejectedDevice.status, "created");
+      assert.equal(retryRejectedDevice.enrollment.windowId, "ew_3");
     } finally {
       await pglite.close();
     }
@@ -1152,23 +1242,32 @@ describe("SQL roles and least-privilege table grants", () => {
         await pglite.query(`RESET ROLE`);
       }
 
-      // Switch to apps/fleet admin role and verify full CRUD works
+      // Switch to apps/fleet admin role and verify CRUD + non-deletable pending_enrollments
       await pglite.query(`SET ROLE ${DEFAULT_ADMIN_ROLE}`);
       try {
         const auditRows = await db.select().from(auditLog);
         assert.equal(auditRows.length, 1);
 
-        // Promote pending enrollment -> devices + delete pending row + write audit log
-        await db.insert(devices).values({
-          id: "dev_box_2",
-          publicKey: "ed25519:pub:dev_box_2",
-          board: "pi4",
+        // Admin cannot DELETE pending_enrollments (prevents freeing UNIQUE(window_id))
+        await assertPgError(
+          () =>
+            pglite.query(
+              `DELETE FROM pending_enrollments WHERE id = 'pe_box_2'`,
+            ),
+          "42501",
+          "admin DELETE pending_enrollments",
+        );
+
+        // Promote pending enrollment via atomic status transition + close window + write audit log
+        const approved = await approvePendingEnrollmentAtomically(db, {
+          pendingEnrollmentId: "pe_box_2",
           label: "BX-002",
           approvedBy: "usr_admin",
+          now: new Date("2026-12-04T12:03:00.000Z"),
         });
-        await db
-          .delete(pendingEnrollments)
-          .where(eq(pendingEnrollments.id, "pe_box_2"));
+        assert.equal(approved.status, "approved");
+        assert.equal(approved.device.id, "dev_box_2");
+
         await db.insert(auditLog).values({
           actorId: "usr_admin",
           action: "device.approve",

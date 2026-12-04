@@ -1,11 +1,14 @@
 import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
-import type { FleetDb } from "./client.js";
+import type { FleetDb, FleetTransactionalDb } from "./client.js";
 import {
   deviceRuntime,
+  devices,
   enrollmentWindows,
   pendingEnrollments,
   releases,
   type ActiveSlot,
+  type ChannelName,
+  type Device,
   type DeviceRuntime,
   type HealthSnapshot,
   type NewRelease,
@@ -25,13 +28,18 @@ export interface EnrollDeviceInput {
 export type EnrollDeviceResult =
   | { status: "created"; enrollment: PendingEnrollment }
   | { status: "existing"; enrollment: PendingEnrollment }
+  | { status: "already_enrolled"; device: Device }
   | { status: "no_open_window" }
   | { status: "window_already_claimed" };
 
 /**
  * Atomically enrolls a box into an open, unused enrollment window using only
- * `SELECT` on `enrollment_windows` and `SELECT`/`INSERT` on `pending_enrollments`
- * (compatible with `apps/checkin`'s least-privilege role).
+ * `SELECT` on `enrollment_windows` and `devices`, and `SELECT`/`INSERT` on
+ * `pending_enrollments` (compatible with `apps/checkin`'s least-privilege role).
+ *
+ * `pending_enrollments` rows are never deleted on approval or rejection
+ * (their `status` transitions instead and `window_id` remains unconditionally
+ * `UNIQUE`), so a claimed window can never be reused by a second box.
  */
 export async function enrollDeviceAtomically(
   db: FleetDb,
@@ -39,10 +47,25 @@ export async function enrollDeviceAtomically(
 ): Promise<EnrollDeviceResult> {
   const now = input.now ?? new Date();
 
+  const existingDevice = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.id, input.deviceId))
+    .limit(1);
+
+  if (existingDevice[0]) {
+    return { status: "already_enrolled", device: existingDevice[0] };
+  }
+
   const existing = await db
     .select()
     .from(pendingEnrollments)
-    .where(eq(pendingEnrollments.deviceId, input.deviceId))
+    .where(
+      and(
+        eq(pendingEnrollments.deviceId, input.deviceId),
+        eq(pendingEnrollments.status, "pending"),
+      ),
+    )
     .limit(1);
 
   if (existing[0]) {
@@ -92,6 +115,7 @@ export async function enrollDeviceAtomically(
       publicKey: input.publicKey,
       board: input.board,
       initialBuild: input.initialBuild,
+      status: "pending",
     })
     .onConflictDoNothing()
     .returning();
@@ -104,7 +128,12 @@ export async function enrollDeviceAtomically(
   const retryExisting = await db
     .select()
     .from(pendingEnrollments)
-    .where(eq(pendingEnrollments.deviceId, input.deviceId))
+    .where(
+      and(
+        eq(pendingEnrollments.deviceId, input.deviceId),
+        eq(pendingEnrollments.status, "pending"),
+      ),
+    )
     .limit(1);
 
   if (retryExisting[0]) {
@@ -112,6 +141,135 @@ export async function enrollDeviceAtomically(
   }
 
   return { status: "window_already_claimed" };
+}
+
+export interface ApprovePendingEnrollmentInput {
+  pendingEnrollmentId: string;
+  label: string;
+  approvedBy: string;
+  channel?: ChannelName;
+  now?: Date;
+}
+
+export type ApprovePendingEnrollmentResult =
+  | { status: "approved"; enrollment: PendingEnrollment; device: Device }
+  | { status: "not_pending" };
+
+/**
+ * Atomically approves a pending enrollment: marks the row `approved` (never
+ * deleting it, so `UNIQUE(window_id)` stays occupied), closes the associated
+ * enrollment window, and promotes the box into `devices`.
+ */
+export async function approvePendingEnrollmentAtomically(
+  db: FleetTransactionalDb,
+  input: ApprovePendingEnrollmentInput,
+): Promise<ApprovePendingEnrollmentResult> {
+  const now = input.now ?? new Date();
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(pendingEnrollments)
+      .set({
+        status: "approved",
+        resolvedAt: now,
+        resolvedBy: input.approvedBy,
+      })
+      .where(
+        and(
+          eq(pendingEnrollments.id, input.pendingEnrollmentId),
+          eq(pendingEnrollments.status, "pending"),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      return { status: "not_pending" as const };
+    }
+
+    await tx
+      .update(enrollmentWindows)
+      .set({
+        closedAt: sql`COALESCE(${enrollmentWindows.closedAt}, GREATEST(${enrollmentWindows.createdAt}, ${now}))`,
+      })
+      .where(eq(enrollmentWindows.id, updated.windowId));
+
+    const [device] = await tx
+      .insert(devices)
+      .values({
+        id: updated.deviceId,
+        publicKey: updated.publicKey,
+        board: updated.board,
+        label: input.label,
+        channel: input.channel ?? "stable",
+        approvedBy: input.approvedBy,
+      })
+      .returning();
+
+    if (!device) {
+      throw new Error(
+        `Failed to insert approved device ${updated.deviceId} from pending enrollment ${updated.id}`,
+      );
+    }
+
+    return {
+      status: "approved" as const,
+      enrollment: updated,
+      device,
+    };
+  });
+}
+
+export interface RejectPendingEnrollmentInput {
+  pendingEnrollmentId: string;
+  rejectedBy: string;
+  now?: Date;
+}
+
+export type RejectPendingEnrollmentResult =
+  | { status: "rejected"; enrollment: PendingEnrollment }
+  | { status: "not_pending" };
+
+/**
+ * Atomically rejects a pending enrollment: marks the row `rejected` (never
+ * deleting it, so `UNIQUE(window_id)` stays occupied) and closes the associated
+ * enrollment window so no other box can reuse it.
+ */
+export async function rejectPendingEnrollmentAtomically(
+  db: FleetTransactionalDb,
+  input: RejectPendingEnrollmentInput,
+): Promise<RejectPendingEnrollmentResult> {
+  const now = input.now ?? new Date();
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(pendingEnrollments)
+      .set({
+        status: "rejected",
+        resolvedAt: now,
+        resolvedBy: input.rejectedBy,
+      })
+      .where(
+        and(
+          eq(pendingEnrollments.id, input.pendingEnrollmentId),
+          eq(pendingEnrollments.status, "pending"),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      return { status: "not_pending" as const };
+    }
+
+    await tx
+      .update(enrollmentWindows)
+      .set({
+        closedAt: sql`COALESCE(${enrollmentWindows.closedAt}, GREATEST(${enrollmentWindows.createdAt}, ${now}))`,
+      })
+      .where(eq(enrollmentWindows.id, updated.windowId));
+
+    return {
+      status: "rejected" as const,
+      enrollment: updated,
+    };
+  });
 }
 
 export interface RecordCheckinRuntimeInput {

@@ -18,12 +18,27 @@ CREATE INDEX idx_enrollment_windows_open
 CREATE TABLE pending_enrollments (
   id TEXT PRIMARY KEY,
   window_id TEXT NOT NULL UNIQUE REFERENCES enrollment_windows (id) ON DELETE RESTRICT,
-  device_id TEXT NOT NULL UNIQUE,
-  public_key TEXT NOT NULL UNIQUE,
+  device_id TEXT NOT NULL,
+  public_key TEXT NOT NULL,
   board TEXT NOT NULL,
   initial_build INTEGER NOT NULL CHECK (initial_build > 0),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  resolved_at TIMESTAMPTZ,
+  resolved_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT pending_enrollments_resolution_consistent CHECK (
+    (status = 'pending' AND resolved_at IS NULL AND resolved_by IS NULL)
+    OR (status <> 'pending' AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL)
+  )
 );
+
+CREATE UNIQUE INDEX idx_pending_enrollments_pending_device
+  ON pending_enrollments (device_id)
+  WHERE status = 'pending';
+
+CREATE UNIQUE INDEX idx_pending_enrollments_pending_public_key
+  ON pending_enrollments (public_key)
+  WHERE status = 'pending';
 
 CREATE TABLE releases (
   id TEXT PRIMARY KEY,

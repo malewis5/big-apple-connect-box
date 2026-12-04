@@ -14,6 +14,7 @@ export type FleetSchema = typeof schema;
 export type FleetNeonHttpDb = NeonHttpDatabase<FleetSchema>;
 export type FleetNeonPoolDb = NeonDatabase<FleetSchema>;
 export type FleetPgliteDb = PgliteDatabase<FleetSchema>;
+export type FleetTransactionalDb = FleetNeonPoolDb | FleetPgliteDb;
 export type FleetDb = FleetNeonHttpDb | FleetNeonPoolDb | FleetPgliteDb;
 
 export function createNeonHttpDb(connectionString: string): FleetNeonHttpDb {
