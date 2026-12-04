@@ -21,8 +21,8 @@ export const ED25519_PUBLIC_KEY_BYTES = 32;
 export const ED25519_SIGNATURE_BYTES = 64;
 
 export const DEVICE_ID_HEX_LENGTH = 64;
-export const MAX_UNITS_PER_CHECKIN = 32;
-export const MAX_EVENTS_PER_CHECKIN = 64;
+export const MAX_UNITS_PER_CHECKIN = 16;
+export const MAX_EVENTS_PER_CHECKIN = 32;
 export const MAX_BUILD_NUMBER = 2_147_483_647;
 export const MAX_UINT32 = 4_294_967_295;
 export const MIN_CPU_TEMP_MILLIC = -50_000;

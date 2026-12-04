@@ -16,11 +16,15 @@ var (
 	deviceIDRe    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	fingerprintRe = regexp.MustCompile(`^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$`)
 	methodRe      = regexp.MustCompile(`^[A-Z]+$`)
-	pathRe        = regexp.MustCompile(`^/[^\s?#]*$`)
+	pathRe        = regexp.MustCompile(`^/[\x21-\x7e]*$`)
 	timestampRe   = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 	stdBase6432Re = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 	stdBase6464Re = regexp.MustCompile(`^[A-Za-z0-9+/]{86}==$`)
 )
+
+func isValidRequestPath(path string) bool {
+	return pathRe.MatchString(path) && !strings.ContainsAny(path, "?#")
+}
 
 type Keypair struct {
 	Seed            []byte
@@ -234,8 +238,14 @@ func ValidateTimestampWindow(timestampMs, nowMs int64, lastAcceptedTimestampMs *
 	if nowMs < 0 || nowMs > MaxSafeInt {
 		return newProtocolError(ErrCodeInvalidTimestamp, "nowMs must be a non-negative safe integer")
 	}
-	if maxClockSkewMs <= 0 {
+	if maxClockSkewMs < 0 || maxClockSkewMs > MaxSafeInt {
+		return newProtocolError(ErrCodeInvalidTimestamp, "maxClockSkewMs must be a non-negative safe integer")
+	}
+	if maxClockSkewMs == 0 {
 		maxClockSkewMs = MaxClockSkewMs
+	}
+	if lastAcceptedTimestampMs != nil && (*lastAcceptedTimestampMs < 0 || *lastAcceptedTimestampMs > MaxSafeInt) {
+		return newProtocolError(ErrCodeInvalidTimestamp, "lastAcceptedTimestampMs must be a non-negative safe integer")
 	}
 	diff := nowMs - timestampMs
 	if diff < 0 {
@@ -262,7 +272,10 @@ func ValidateTimestampWindow(timestampMs, nowMs int64, lastAcceptedTimestampMs *
 }
 
 func ValidateBodySize(body []byte, maxBodyBytes int) error {
-	if maxBodyBytes <= 0 {
+	if maxBodyBytes < 0 {
+		return newProtocolError(ErrCodeBodyTooLarge, "maxBodyBytes must be a positive integer")
+	}
+	if maxBodyBytes == 0 {
 		maxBodyBytes = MaxBodyBytes
 	}
 	if len(body) > maxBodyBytes {
@@ -280,10 +293,10 @@ func BuildCanonicalSigningString(method, path, deviceID string, timestampMs int6
 	if !methodRe.MatchString(method) {
 		return "", newProtocolError(ErrCodeInvalidMethod, "HTTP method must be uppercase ASCII letters")
 	}
-	if !pathRe.MatchString(path) {
+	if !isValidRequestPath(path) {
 		return "", newProtocolError(
 			ErrCodeInvalidPath,
-			"request path must start with '/' and contain no whitespace, query string, or fragment",
+			"request path must start with '/' and contain only printable ASCII with no whitespace, query string, or fragment",
 		)
 	}
 	if !IsValidDeviceID(deviceID) {
@@ -371,20 +384,25 @@ func getSingleHeader(headers http.Header, name string) (string, bool) {
 }
 
 func VerifySignedRequest(params VerifySignedRequestParams) (*VerifiedSignedRequest, error) {
-	maxBody := params.MaxBodyBytes
-	if maxBody <= 0 {
-		maxBody = MaxBodyBytes
-	}
-	if err := ValidateBodySize(params.Body, maxBody); err != nil {
+	if err := ValidateBodySize(params.Body, params.MaxBodyBytes); err != nil {
 		return nil, err
+	}
+	if params.NowMs < 0 || params.NowMs > MaxSafeInt {
+		return nil, newProtocolError(ErrCodeInvalidTimestamp, "nowMs must be a non-negative safe integer")
+	}
+	if params.MaxClockSkewMs < 0 || params.MaxClockSkewMs > MaxSafeInt {
+		return nil, newProtocolError(ErrCodeInvalidTimestamp, "maxClockSkewMs must be a non-negative safe integer")
+	}
+	if params.LastAcceptedTimestampMs != nil && (*params.LastAcceptedTimestampMs < 0 || *params.LastAcceptedTimestampMs > MaxSafeInt) {
+		return nil, newProtocolError(ErrCodeInvalidTimestamp, "lastAcceptedTimestampMs must be a non-negative safe integer")
 	}
 	if !methodRe.MatchString(params.Method) {
 		return nil, newProtocolError(ErrCodeInvalidMethod, "HTTP method must be uppercase ASCII letters")
 	}
-	if !pathRe.MatchString(params.Path) {
+	if !isValidRequestPath(params.Path) {
 		return nil, newProtocolError(
 			ErrCodeInvalidPath,
-			"request path must start with '/' and contain no whitespace, query string, or fragment",
+			"request path must start with '/' and contain only printable ASCII with no whitespace, query string, or fragment",
 		)
 	}
 
@@ -445,7 +463,10 @@ func VerifySignedRequest(params VerifySignedRequestParams) (*VerifiedSignedReque
 		)
 	}
 
-	if err := ValidateTimestampWindow(timestampMs, params.NowMs, params.LastAcceptedTimestampMs, params.MaxClockSkewMs); err != nil {
+	// Validate clock-skew window before signature check, but enforce monotonic
+	// timestamp ONLY AFTER the Ed25519 signature verifies so unauthenticated
+	// callers cannot probe a device's last accepted timestamp via error codes.
+	if err := ValidateTimestampWindow(timestampMs, params.NowMs, nil, params.MaxClockSkewMs); err != nil {
 		return nil, err
 	}
 
@@ -455,6 +476,15 @@ func VerifySignedRequest(params VerifySignedRequestParams) (*VerifiedSignedReque
 	}
 	if !VerifyCanonicalSignature(canonical, sigBytes, pub) {
 		return nil, newProtocolError(ErrCodeInvalidSignature, "Ed25519 signature verification failed")
+	}
+
+	if params.LastAcceptedTimestampMs != nil && timestampMs <= *params.LastAcceptedTimestampMs {
+		return nil, newProtocolError(
+			ErrCodeTimestampNotMonotonic,
+			"timestamp %d must be strictly greater than last accepted timestamp %d",
+			timestampMs,
+			*params.LastAcceptedTimestampMs,
+		)
 	}
 
 	fp, err := FormatDeviceFingerprint(deviceID)

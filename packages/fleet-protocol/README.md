@@ -29,19 +29,19 @@ Enforcement rules:
 
 - **Body size cap:** `16384` bytes (`16 KiB`).
 - **Clock skew window:** `|now_ms - timestamp_ms| <= 300000` (`±5` minutes).
-- **Monotonicity (`POST /v1/checkin`):** `timestamp_ms > last_accepted_timestamp_ms`.
+- **Monotonicity (`POST /v1/checkin`):** `timestamp_ms > last_accepted_timestamp_ms` (checked strictly after Ed25519 signature verification so unauthenticated callers cannot probe a device's last accepted timestamp).
 - **Key binding:** `X-BAC-Device` must match `SHA-256(public_key)`. On `POST /v1/enroll`, `public_key` comes from the JSON body; on `POST /v1/checkin`, it comes from the stored active device record.
 
 ## Routes and Schemas
 
 - `POST /v1/enroll`: `EnrollRequest` (`public_key`, `board`, `build`, optional `version`) -> `EnrollResponse` (`device_id`, `fingerprint`, `status`, optional `retry_after_s`).
-- `POST /v1/checkin`: `CheckinRequest` (release/slot/floor/update state, `health` snapshot with CPU temp in millidegrees C and Raspberry Pi `get_throttled` bitmask, systemd `units` status, and `events` with per-event IDs) -> `CheckinResponse` (`checkin_interval_s` and discriminated `directive` with `action`: `"none"`, `"update"`, or `"rollback"` with `prefer_spare_slot`).
+- `POST /v1/checkin`: `CheckinRequest` (release/slot/floor/update state, `health` snapshot with CPU temp in millidegrees C and Raspberry Pi `get_throttled` bitmask, systemd `units` status without `exit_status`, and `events` with per-event IDs and machine-code `reason` matching `^[a-z0-9_]{1,64}$`) -> `CheckinResponse` (`checkin_interval_s` and discriminated `directive` with `action`: `"none"`, `"update"`, or `"rollback"` with `prefer_spare_slot`).
 
-All schemas reject unknown fields strictly in both TypeScript (Zod) and Go (`encoding/json`).
+Request schemas reject unknown fields strictly in both TypeScript (Zod) and Go (`encoding/json`) to enforce the device privacy boundary. Response schemas are forward-compatible: unknown fields are ignored, and unrecognized `directive.action` strings degrade cleanly to `action: "none"`.
 
 ## Shared Test Vectors
 
-Both TypeScript (`test/vectors.test.ts`) and Go (`vectors_test.go`) execute against the exact same JSON vector files:
+Both TypeScript (`test/vectors.test.ts`) and Go (`vectors_test.go`) execute against the exact same JSON vector files, exported for downstream consumers via `@bac/fleet-protocol/vectors/*` (TypeScript) and `fleetprotocol.VectorsFS` (Go `embed.FS`):
 
 - `vectors/identity.json`: deterministic Ed25519 seeds (including RFC 8032 test vectors 1 & 2), public keys, device IDs, fingerprints, and invalid key/ID cases.
 - `vectors/signing.json`: valid `POST /v1/enroll` and `POST /v1/checkin` signatures (empty, non-empty, boundary skew, exact 16 KiB body) plus negative verification vectors for every failure code.

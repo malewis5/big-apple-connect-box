@@ -30,10 +30,31 @@ const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const DEVICE_ID_RE = /^[0-9a-f]{64}$/;
 const FINGERPRINT_RE = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
 const METHOD_RE = /^[A-Z]+$/;
-const PATH_RE = /^\/[^\s?#]*$/;
+const PATH_RE = /^\/[\x21-\x7e]*$/;
 const TIMESTAMP_RE = /^(0|[1-9][0-9]*)$/;
 const STD_BASE64_32_RE = /^[A-Za-z0-9+/]{43}=$/;
 const STD_BASE64_64_RE = /^[A-Za-z0-9+/]{86}==$/;
+
+function isValidRequestPath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    PATH_RE.test(path) &&
+    !path.includes("?") &&
+    !path.includes("#")
+  );
+}
+
+function assertNonNegativeSafeInt(value: unknown, field: string): asserts value is number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new ProtocolError("INVALID_TIMESTAMP", `${field} must be a non-negative safe integer`);
+  }
+}
+
+function assertPositiveBodyLimit(value: unknown): asserts value is number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+    throw new ProtocolError("BODY_TOO_LARGE", "maxBodyBytes must be a positive safe integer");
+  }
+}
 
 export interface Ed25519Keypair {
   seed: Uint8Array;
@@ -94,7 +115,10 @@ function toBytes(input: Uint8Array | string): Uint8Array {
   if (typeof input === "string") {
     return Buffer.from(input, "utf8");
   }
-  return input;
+  if (input instanceof Uint8Array) {
+    return input;
+  }
+  throw new ProtocolError("INVALID_SCHEMA", "request body must be a string or Uint8Array");
 }
 
 function privateKeyObjectFromSeed(seed: Uint8Array): KeyObject {
@@ -117,10 +141,10 @@ function publicKeyObjectFromRaw(raw: Uint8Array): KeyObject {
 }
 
 export function encodePublicKey(raw: Uint8Array): string {
-  if (raw.length !== ED25519_PUBLIC_KEY_BYTES) {
+  if (!(raw instanceof Uint8Array) || raw.length !== ED25519_PUBLIC_KEY_BYTES) {
     throw new ProtocolError(
       "INVALID_PUBLIC_KEY",
-      `Ed25519 public key must be ${ED25519_PUBLIC_KEY_BYTES} bytes, got ${raw.length}`,
+      `Ed25519 public key must be ${ED25519_PUBLIC_KEY_BYTES} bytes`,
     );
   }
   return Buffer.from(raw).toString("base64");
@@ -144,10 +168,10 @@ export function decodePublicKey(encoded: string): Uint8Array {
 }
 
 export function encodeSignature(raw: Uint8Array): string {
-  if (raw.length !== ED25519_SIGNATURE_BYTES) {
+  if (!(raw instanceof Uint8Array) || raw.length !== ED25519_SIGNATURE_BYTES) {
     throw new ProtocolError(
       "INVALID_SIGNATURE_ENCODING",
-      `Ed25519 signature must be ${ED25519_SIGNATURE_BYTES} bytes, got ${raw.length}`,
+      `Ed25519 signature must be ${ED25519_SIGNATURE_BYTES} bytes`,
     );
   }
   return Buffer.from(raw).toString("base64");
@@ -173,6 +197,12 @@ export function decodeSignature(encoded: string): Uint8Array {
 function normalizePublicKey(publicKey: Uint8Array | string): Uint8Array {
   if (typeof publicKey === "string") {
     return decodePublicKey(publicKey);
+  }
+  if (!(publicKey instanceof Uint8Array)) {
+    throw new ProtocolError(
+      "INVALID_PUBLIC_KEY",
+      "Ed25519 public key must be a 32-byte Uint8Array or canonical standard base64 string",
+    );
   }
   if (publicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
     throw new ProtocolError(
@@ -259,27 +289,25 @@ export function validateTimestampWindow(
     maxClockSkewMs?: number;
   },
 ): void {
-  if (!Number.isSafeInteger(timestampMs) || timestampMs < 0) {
-    throw new ProtocolError("INVALID_TIMESTAMP", "timestamp must be a non-negative safe integer");
+  assertNonNegativeSafeInt(timestampMs, "timestamp");
+  assertNonNegativeSafeInt(nowMs, "nowMs");
+  const maxSkew =
+    options?.maxClockSkewMs === undefined ? MAX_CLOCK_SKEW_MS : options.maxClockSkewMs;
+  assertNonNegativeSafeInt(maxSkew, "maxClockSkewMs");
+  const lastAccepted = options?.lastAcceptedTimestampMs;
+  if (lastAccepted !== undefined && lastAccepted !== null) {
+    assertNonNegativeSafeInt(lastAccepted, "lastAcceptedTimestampMs");
   }
-  if (!Number.isSafeInteger(nowMs) || nowMs < 0) {
-    throw new ProtocolError("INVALID_TIMESTAMP", "nowMs must be a non-negative safe integer");
-  }
-  const maxSkew = options?.maxClockSkewMs ?? MAX_CLOCK_SKEW_MS;
   if (Math.abs(nowMs - timestampMs) > maxSkew) {
     throw new ProtocolError(
       "TIMESTAMP_OUT_OF_WINDOW",
       `timestamp ${timestampMs} is outside ±${maxSkew}ms window of ${nowMs}`,
     );
   }
-  if (
-    options?.lastAcceptedTimestampMs !== undefined &&
-    options.lastAcceptedTimestampMs !== null &&
-    timestampMs <= options.lastAcceptedTimestampMs
-  ) {
+  if (lastAccepted !== undefined && lastAccepted !== null && timestampMs <= lastAccepted) {
     throw new ProtocolError(
       "TIMESTAMP_NOT_MONOTONIC",
-      `timestamp ${timestampMs} must be strictly greater than last accepted timestamp ${options.lastAcceptedTimestampMs}`,
+      `timestamp ${timestampMs} must be strictly greater than last accepted timestamp ${lastAccepted}`,
     );
   }
 }
@@ -288,6 +316,7 @@ export function validateBodySize(
   body: Uint8Array | string,
   maxBodyBytes: number = MAX_BODY_BYTES,
 ): Uint8Array {
+  assertPositiveBodyLimit(maxBodyBytes);
   const bytes = toBytes(body);
   if (bytes.byteLength > maxBodyBytes) {
     throw new ProtocolError(
@@ -310,10 +339,10 @@ export function buildCanonicalSigningString(params: CanonicalSigningParams): str
   if (typeof params.method !== "string" || !METHOD_RE.test(params.method)) {
     throw new ProtocolError("INVALID_METHOD", "HTTP method must be uppercase ASCII letters");
   }
-  if (typeof params.path !== "string" || !PATH_RE.test(params.path)) {
+  if (!isValidRequestPath(params.path)) {
     throw new ProtocolError(
       "INVALID_PATH",
-      "request path must start with '/' and contain no whitespace, query string, or fragment",
+      "request path must start with '/' and contain only printable ASCII with no whitespace, query string, or fragment",
     );
   }
   if (!isValidDeviceId(params.deviceId)) {
@@ -354,7 +383,7 @@ export function verifyCanonicalSignature(
     typeof signature === "string"
       ? decodeSignature(signature)
       : (() => {
-          if (signature.length !== ED25519_SIGNATURE_BYTES) {
+          if (!(signature instanceof Uint8Array) || signature.length !== ED25519_SIGNATURE_BYTES) {
             throw new ProtocolError(
               "INVALID_SIGNATURE_ENCODING",
               `Ed25519 signature must be ${ED25519_SIGNATURE_BYTES} bytes`,
@@ -374,7 +403,8 @@ export function signRequest(params: {
   seed: Uint8Array;
   maxBodyBytes?: number;
 }): SignedRequestResult {
-  const bodyBytes = validateBodySize(params.body, params.maxBodyBytes ?? MAX_BODY_BYTES);
+  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
+  const bodyBytes = validateBodySize(params.body, maxBodyBytes);
   const kp = keypairFromSeed(params.seed);
   const canonical = buildCanonicalSigningString({
     method: params.method,
@@ -402,32 +432,61 @@ export function signRequest(params: {
 }
 
 export function getHeaderValue(headers: HeaderInput, name: string): string | undefined {
+  if (!headers || typeof headers !== "object") {
+    return undefined;
+  }
   if (typeof Headers !== "undefined" && headers instanceof Headers) {
     const val = headers.get(name);
     return val === null ? undefined : val;
   }
   const target = name.toLowerCase();
+  let found: string | undefined;
+  let count = 0;
   for (const [k, v] of Object.entries(headers)) {
     if (k.toLowerCase() === target) {
       if (Array.isArray(v)) {
-        return v.length === 1 ? v[0] : undefined;
+        for (const item of v) {
+          if (typeof item !== "string") {
+            return undefined;
+          }
+          found = item;
+          count++;
+        }
+      } else if (typeof v === "string") {
+        found = v;
+        count++;
+      } else if (v !== undefined) {
+        return undefined;
       }
-      return v;
     }
   }
-  return undefined;
+  return count === 1 ? found : undefined;
 }
 
 export function verifySignedRequest(params: VerifySignedRequestParams): VerifiedSignedRequest {
-  const bodyBytes = validateBodySize(params.body, params.maxBodyBytes ?? MAX_BODY_BYTES);
+  if (!params || typeof params !== "object") {
+    throw new ProtocolError("INVALID_SCHEMA", "verification params must be an object");
+  }
+
+  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
+  const bodyBytes = validateBodySize(params.body, maxBodyBytes);
+
+  assertNonNegativeSafeInt(params.nowMs, "nowMs");
+  const maxClockSkewMs =
+    params.maxClockSkewMs === undefined ? MAX_CLOCK_SKEW_MS : params.maxClockSkewMs;
+  assertNonNegativeSafeInt(maxClockSkewMs, "maxClockSkewMs");
+  const lastAcceptedTimestampMs = params.lastAcceptedTimestampMs;
+  if (lastAcceptedTimestampMs !== undefined && lastAcceptedTimestampMs !== null) {
+    assertNonNegativeSafeInt(lastAcceptedTimestampMs, "lastAcceptedTimestampMs");
+  }
 
   if (typeof params.method !== "string" || !METHOD_RE.test(params.method)) {
     throw new ProtocolError("INVALID_METHOD", "HTTP method must be uppercase ASCII letters");
   }
-  if (typeof params.path !== "string" || !PATH_RE.test(params.path)) {
+  if (!isValidRequestPath(params.path)) {
     throw new ProtocolError(
       "INVALID_PATH",
-      "request path must start with '/' and contain no whitespace, query string, or fragment",
+      "request path must start with '/' and contain only printable ASCII with no whitespace, query string, or fragment",
     );
   }
 
@@ -460,10 +519,10 @@ export function verifySignedRequest(params: VerifySignedRequestParams): Verified
     );
   }
 
-  validateTimestampWindow(timestampMs, params.nowMs, {
-    lastAcceptedTimestampMs: params.lastAcceptedTimestampMs,
-    maxClockSkewMs: params.maxClockSkewMs,
-  });
+  // Validate clock-skew window before signature check, but check monotonicity
+  // ONLY AFTER the Ed25519 signature verifies so unauthenticated callers cannot
+  // probe a device's last accepted timestamp via distinct error codes.
+  validateTimestampWindow(timestampMs, params.nowMs, { maxClockSkewMs });
 
   const canonical = buildCanonicalSigningString({
     method: params.method,
@@ -476,6 +535,17 @@ export function verifySignedRequest(params: VerifySignedRequestParams): Verified
   const ok = verifyCanonicalSignature(canonical, signatureBytes, publicKeyBytes);
   if (!ok) {
     throw new ProtocolError("INVALID_SIGNATURE", "Ed25519 signature verification failed");
+  }
+
+  if (
+    lastAcceptedTimestampMs !== undefined &&
+    lastAcceptedTimestampMs !== null &&
+    timestampMs <= lastAcceptedTimestampMs
+  ) {
+    throw new ProtocolError(
+      "TIMESTAMP_NOT_MONOTONIC",
+      `timestamp ${timestampMs} must be strictly greater than last accepted timestamp ${lastAcceptedTimestampMs}`,
+    );
   }
 
   return {

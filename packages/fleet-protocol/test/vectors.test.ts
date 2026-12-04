@@ -8,6 +8,9 @@ import {
   HEADER_DEVICE,
   HEADER_SIGNATURE,
   HEADER_TIMESTAMP,
+  MAX_BODY_BYTES,
+  MAX_EVENTS_PER_CHECKIN,
+  MAX_UNITS_PER_CHECKIN,
   PATH_CHECKIN,
   PATH_ENROLL,
   ProtocolError,
@@ -103,7 +106,7 @@ interface SigningVectors {
 }
 
 interface SchemaVectorGroup {
-  valid: Array<{ name: string; json: string }>;
+  valid: Array<{ name: string; json: string; expected_action?: string }>;
   invalid: Array<{ name: string; json: string; expected_error: ProtocolErrorCode }>;
 }
 
@@ -319,6 +322,9 @@ describe("vectors/schemas.json", () => {
     it(`valid checkin_response: ${tc.name}`, () => {
       const parsed = parseCheckinResponseJson(tc.json);
       assert.ok(parsed.checkin_interval_s >= 60);
+      if (tc.expected_action !== undefined) {
+        assert.equal(parsed.directive.action, tc.expected_action);
+      }
     });
   }
   for (const tc of vectors.checkin_response.invalid) {
@@ -469,5 +475,227 @@ describe("helpers and round-trip checks", () => {
       status: "pending",
     });
     assert.equal(badFp.success, false);
+  });
+
+  it("ignores unknown response fields and degrades unrecognized directive actions to none", () => {
+    const enroll = parseEnrollResponseJson(
+      JSON.stringify({
+        device_id: "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        fingerprint: "21FE-31DF-A154-A261",
+        status: "active",
+        extra_future_field: "ignored",
+      }),
+    );
+    assert.equal("extra_future_field" in enroll, false);
+
+    const checkin = parseCheckinResponseJson(
+      JSON.stringify({
+        checkin_interval_s: 900,
+        server_version: "2.0",
+        directive: {
+          action: "collect_diagnostics",
+          target: "journal",
+        },
+      }),
+    );
+    assert.equal("server_version" in checkin, false);
+    assert.deepEqual(checkin.directive, { action: "none" });
+  });
+
+  it("fits a worst-case valid CheckinRequest inside MAX_BODY_BYTES and enforces tightened array caps", () => {
+    const maxUnit = {
+      name: "u".repeat(128),
+      active_state: "a".repeat(32),
+      sub_state: "s".repeat(32),
+      last_ran_at_ms: Number.MAX_SAFE_INTEGER,
+      program_failed: true,
+    };
+    const maxEvent = {
+      id: "e".repeat(64),
+      attempt_id: "a".repeat(64),
+      state: "inconclusive" as const,
+      timestamp_ms: Number.MAX_SAFE_INTEGER,
+      build: 2_147_483_647,
+      reason: "r".repeat(64),
+    };
+    const worstCase = {
+      board: "b".repeat(64),
+      build: 2_147_483_647,
+      version: "v".repeat(128),
+      active_slot: "B" as const,
+      slot_committed: true,
+      committed_floor: 2_147_483_647,
+      update_state: "inconclusive" as const,
+      attempt_id: "a".repeat(64),
+      spare_build: 2_147_483_647,
+      health: {
+        uptime_s: Number.MAX_SAFE_INTEGER,
+        data_free_bytes: Number.MAX_SAFE_INTEGER,
+        data_total_bytes: Number.MAX_SAFE_INTEGER,
+        mem_available_bytes: Number.MAX_SAFE_INTEGER,
+        mem_total_bytes: Number.MAX_SAFE_INTEGER,
+        cpu_temp_millic: 150_000,
+        throttled_flags: 4_294_967_295,
+      },
+      units: Array.from({ length: MAX_UNITS_PER_CHECKIN }, () => maxUnit),
+      events: Array.from({ length: MAX_EVENTS_PER_CHECKIN }, () => maxEvent),
+    };
+
+    const json = JSON.stringify(worstCase);
+    const bytes = Buffer.byteLength(json, "utf8");
+    assert.ok(
+      bytes <= MAX_BODY_BYTES,
+      `worst-case valid CheckinRequest is ${bytes} bytes, exceeding MAX_BODY_BYTES (${MAX_BODY_BYTES})`,
+    );
+    const parsed = parseCheckinRequestJson(json);
+    assert.equal(parsed.units.length, MAX_UNITS_PER_CHECKIN);
+    assert.equal(parsed.events.length, MAX_EVENTS_PER_CHECKIN);
+
+    assertProtocolError(
+      () =>
+        parseCheckinRequestJson(
+          JSON.stringify({
+            ...worstCase,
+            units: Array.from({ length: MAX_UNITS_PER_CHECKIN + 1 }, () => ({
+              name: "a.service",
+              active_state: "active",
+              last_ran_at_ms: null,
+              program_failed: false,
+            })),
+            events: [],
+          }),
+        ),
+      "INVALID_SCHEMA",
+    );
+
+    assertProtocolError(
+      () =>
+        parseCheckinRequestJson(
+          JSON.stringify({
+            ...worstCase,
+            units: [],
+            events: Array.from({ length: MAX_EVENTS_PER_CHECKIN + 1 }, () => ({
+              id: "ev_1",
+              attempt_id: "at_1",
+              state: "failed",
+              timestamp_ms: 1764854400000,
+              build: 1,
+            })),
+          }),
+        ),
+      "INVALID_SCHEMA",
+    );
+  });
+
+  it("rejects NaN, negative, non-integer, and infinite security options in verifySignedRequest", () => {
+    const kp = generateKeypair();
+    const nowMs = 1764854400000;
+    const body = "{}";
+    const signed = signRequest({
+      method: "POST",
+      path: PATH_CHECKIN,
+      body,
+      timestampMs: nowMs,
+      seed: kp.seed,
+    });
+
+    const base = {
+      method: "POST",
+      path: PATH_CHECKIN,
+      headers: signed.headers,
+      body,
+      publicKey: kp.publicKeyBase64,
+      nowMs,
+    };
+
+    for (const bad of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+      assertProtocolError(() => verifySignedRequest({ ...base, nowMs: bad }), "INVALID_TIMESTAMP");
+      assertProtocolError(
+        () => verifySignedRequest({ ...base, maxClockSkewMs: bad }),
+        "INVALID_TIMESTAMP",
+      );
+      assertProtocolError(
+        () => verifySignedRequest({ ...base, lastAcceptedTimestampMs: bad }),
+        "INVALID_TIMESTAMP",
+      );
+      assertProtocolError(
+        () => verifySignedRequest({ ...base, maxBodyBytes: bad }),
+        "BODY_TOO_LARGE",
+      );
+    }
+    assertProtocolError(() => verifySignedRequest({ ...base, maxBodyBytes: 0 }), "BODY_TOO_LARGE");
+  });
+
+  it("tryVerifySignedRequest returns ProtocolError results without throwing TypeError on missing inputs", () => {
+    const kp = generateKeypair();
+    const nowMs = 1764854400000;
+    const signed = signRequest({
+      method: "POST",
+      path: PATH_CHECKIN,
+      body: "{}",
+      timestampMs: nowMs,
+      seed: kp.seed,
+    });
+
+    const cases: Array<[string, unknown, ProtocolErrorCode]> = [
+      ["null params", null, "INVALID_SCHEMA"],
+      [
+        "missing body",
+        {
+          method: "POST",
+          path: PATH_CHECKIN,
+          headers: signed.headers,
+          body: undefined,
+          publicKey: kp.publicKeyBase64,
+          nowMs,
+        },
+        "INVALID_SCHEMA",
+      ],
+      [
+        "missing headers",
+        {
+          method: "POST",
+          path: PATH_CHECKIN,
+          headers: undefined,
+          body: "{}",
+          publicKey: kp.publicKeyBase64,
+          nowMs,
+        },
+        "INVALID_DEVICE_ID",
+      ],
+      [
+        "missing publicKey",
+        {
+          method: "POST",
+          path: PATH_CHECKIN,
+          headers: signed.headers,
+          body: "{}",
+          publicKey: undefined,
+          nowMs,
+        },
+        "INVALID_PUBLIC_KEY",
+      ],
+      [
+        "NaN maxClockSkewMs",
+        {
+          method: "POST",
+          path: PATH_CHECKIN,
+          headers: signed.headers,
+          body: "{}",
+          publicKey: kp.publicKeyBase64,
+          nowMs,
+          maxClockSkewMs: Number.NaN,
+        },
+        "INVALID_TIMESTAMP",
+      ],
+    ];
+
+    for (const [label, input, expectedCode] of cases) {
+      const res = tryVerifySignedRequest(input as Parameters<typeof tryVerifySignedRequest>[0]);
+      assert.equal(res.ok, false, `expected ok=false for ${label}`);
+      if (!res.ok) {
+        assert.equal(res.code, expectedCode, `unexpected code for ${label}: ${res.code}`);
+      }
+    }
   });
 });

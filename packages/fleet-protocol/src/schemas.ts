@@ -32,6 +32,8 @@ import {
 
 const BOARD_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const CLOCK_HHMM_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const EVENT_REASON_RE = /^[a-z0-9_]{1,64}$/;
+const PRINTABLE_ASCII_NO_WS_RE = /^[\x21-\x7e]+$/;
 
 const nonNegativeSafeInt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveSafeInt = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -67,6 +69,9 @@ const httpsUrlSchema = z
   .min(1)
   .max(2048)
   .refine((value) => {
+    if (value !== value.trim() || !PRINTABLE_ASCII_NO_WS_RE.test(value)) {
+      return false;
+    }
     try {
       const u = new URL(value);
       return u.protocol === "https:" && u.hostname.length > 0;
@@ -84,7 +89,7 @@ export const enrollRequestSchema = z.strictObject({
 export type EnrollRequest = z.infer<typeof enrollRequestSchema>;
 
 export const enrollResponseSchema = z
-  .strictObject({
+  .object({
     device_id: deviceIdSchema,
     fingerprint: fingerprintSchema,
     status: z.enum(ENROLL_STATUSES),
@@ -117,21 +122,24 @@ export type HealthSnapshot = z.infer<typeof healthSnapshotSchema>;
 
 export const unitStatusSchema = z.strictObject({
   name: nonEmptyText(128),
-  active_state: nonEmptyText(64),
-  sub_state: nonEmptyText(64).nullable().optional(),
+  active_state: nonEmptyText(32),
+  sub_state: nonEmptyText(32).nullable().optional(),
   last_ran_at_ms: nonNegativeSafeInt.nullable(),
   program_failed: z.boolean(),
-  exit_status: z.number().int().min(0).max(255).nullable().optional(),
 });
 export type UnitStatus = z.infer<typeof unitStatusSchema>;
 
 export const updateEventSchema = z.strictObject({
-  id: nonEmptyText(128),
-  attempt_id: nonEmptyText(128),
+  id: nonEmptyText(64),
+  attempt_id: nonEmptyText(64),
   state: z.enum(AGENT_EVENT_STATES),
   timestamp_ms: nonNegativeSafeInt,
   build: buildNumberSchema,
-  reason: nonEmptyText(256).nullable().optional(),
+  reason: z
+    .string()
+    .regex(EVENT_REASON_RE, "reason must match ^[a-z0-9_]{1,64}$")
+    .nullable()
+    .optional(),
 });
 export type UpdateEvent = z.infer<typeof updateEventSchema>;
 
@@ -143,7 +151,7 @@ export const checkinRequestSchema = z.strictObject({
   slot_committed: z.boolean(),
   committed_floor: buildNumberSchema,
   update_state: z.enum(UPDATE_STATES),
-  attempt_id: nonEmptyText(128).nullable().optional(),
+  attempt_id: nonEmptyText(64).nullable().optional(),
   spare_build: buildNumberSchema.nullable().optional(),
   health: healthSnapshotSchema,
   units: z.array(unitStatusSchema).max(MAX_UNITS_PER_CHECKIN),
@@ -151,13 +159,13 @@ export const checkinRequestSchema = z.strictObject({
 });
 export type CheckinRequest = z.infer<typeof checkinRequestSchema>;
 
-export const rebootWindowUtcSchema = z.strictObject({
+export const rebootWindowUtcSchema = z.object({
   start: z.string().regex(CLOCK_HHMM_RE, "start must be HH:MM (00:00-23:59)"),
   end: z.string().regex(CLOCK_HHMM_RE, "end must be HH:MM (00:00-23:59)"),
 });
 export type RebootWindowUtc = z.infer<typeof rebootWindowUtcSchema>;
 
-export const releaseOfferSchema = z.strictObject({
+export const releaseOfferSchema = z.object({
   build: buildNumberSchema,
   version: nonEmptyText(128),
   url: httpsUrlSchema,
@@ -165,36 +173,50 @@ export const releaseOfferSchema = z.strictObject({
 });
 export type ReleaseOffer = z.infer<typeof releaseOfferSchema>;
 
-export const noneDirectiveSchema = z.strictObject({
+export const noneDirectiveSchema = z.object({
   action: z.literal(DIRECTIVE_ACTIONS[0]),
 });
 export type NoneDirective = z.infer<typeof noneDirectiveSchema>;
 
-export const updateDirectiveSchema = z.strictObject({
+export const updateDirectiveSchema = z.object({
   action: z.literal(DIRECTIVE_ACTIONS[1]),
-  attempt_id: nonEmptyText(128),
+  attempt_id: nonEmptyText(64),
   release: releaseOfferSchema,
   reboot_window_utc: rebootWindowUtcSchema.nullable().optional(),
 });
 export type UpdateDirective = z.infer<typeof updateDirectiveSchema>;
 
-export const rollbackDirectiveSchema = z.strictObject({
+export const rollbackDirectiveSchema = z.object({
   action: z.literal(DIRECTIVE_ACTIONS[2]),
-  attempt_id: nonEmptyText(128),
+  attempt_id: nonEmptyText(64),
   release: releaseOfferSchema,
   reboot_window_utc: rebootWindowUtcSchema.nullable().optional(),
   prefer_spare_slot: z.boolean().optional(),
 });
 export type RollbackDirective = z.infer<typeof rollbackDirectiveSchema>;
 
-export const directiveSchema = z.discriminatedUnion("action", [
+const knownDirectiveSchema = z.discriminatedUnion("action", [
   noneDirectiveSchema,
   updateDirectiveSchema,
   rollbackDirectiveSchema,
 ]);
+
+const unknownDirectiveSchema = z
+  .object({
+    action: z
+      .string()
+      .refine(
+        (value) =>
+          value.trim().length > 0 && !(DIRECTIVE_ACTIONS as readonly string[]).includes(value),
+        "expected unrecognized non-empty directive action",
+      ),
+  })
+  .transform((): NoneDirective => ({ action: "none" }));
+
+export const directiveSchema = z.union([knownDirectiveSchema, unknownDirectiveSchema]);
 export type Directive = z.infer<typeof directiveSchema>;
 
-export const checkinResponseSchema = z.strictObject({
+export const checkinResponseSchema = z.object({
   checkin_interval_s: z.number().int().min(MIN_CHECKIN_INTERVAL_S).max(MAX_CHECKIN_INTERVAL_S),
   directive: directiveSchema,
 });
@@ -265,7 +287,7 @@ export function verifyEnrollRequest(params: {
   maxClockSkewMs?: number;
   maxBodyBytes?: number;
 }): VerifiedEnrollRequest {
-  const maxBodyBytes = params.maxBodyBytes ?? MAX_BODY_BYTES;
+  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
   const payload = parseEnrollRequestJson(params.body, maxBodyBytes);
   const verified = verifySignedRequest({
     method: params.method ?? "POST",
@@ -295,7 +317,7 @@ export function verifyCheckinRequest(params: {
   maxClockSkewMs?: number;
   maxBodyBytes?: number;
 }): VerifiedCheckinRequest {
-  const maxBodyBytes = params.maxBodyBytes ?? MAX_BODY_BYTES;
+  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
   const verified = verifySignedRequest({
     method: params.method ?? "POST",
     path: params.path ?? PATH_CHECKIN,

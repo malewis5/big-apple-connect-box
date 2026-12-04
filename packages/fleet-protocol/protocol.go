@@ -1,10 +1,17 @@
 package fleetprotocol
 
 import (
+	"embed"
 	"fmt"
 	"regexp"
 	"strings"
 )
+
+// VectorsFS embeds the canonical cross-language test vectors (vectors/*.json)
+// so downstream Go packages (such as apps/fleet-agent) can load them directly.
+//
+//go:embed vectors/*.json
+var VectorsFS embed.FS
 
 const (
 	ProtocolVersion = "bac-fleet-v1"
@@ -29,14 +36,14 @@ const (
 	Ed25519PublicKeyBytes = 32
 	Ed25519SignatureBytes = 64
 
-	DeviceIDHexLength  = 64
-	MaxUnitsPerCheckin = 32
-	MaxEventsPerCheckin = 64
-	MaxBuildNumber     = 2147483647
-	MaxUint32          = 4294967295
-	MaxSafeInt         = 9007199254740991
-	MinCPUTempMilliC   = -50000
-	MaxCPUTempMilliC   = 150000
+	DeviceIDHexLength   = 64
+	MaxUnitsPerCheckin  = 16
+	MaxEventsPerCheckin = 32
+	MaxBuildNumber      = 2147483647
+	MaxUint32           = 4294967295
+	MaxSafeInt          = 9007199254740991
+	MinCPUTempMilliC    = -50000
+	MaxCPUTempMilliC    = 150000
 )
 
 type Slot string

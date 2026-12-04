@@ -68,6 +68,10 @@
       {
         "name": "active_without_retry_after",
         "json": "{\"device_id\":\"39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f\",\"fingerprint\":\"39F7-13D0-A644-253F\",\"status\":\"active\"}"
+      },
+      {
+        "name": "forward_compat_unknown_fields_ignored",
+        "json": "{\"device_id\":\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\",\"fingerprint\":\"21FE-31DF-A154-A261\",\"status\":\"pending\",\"future_flag\":true,\"server_meta\":{\"region\":\"iad1\"}}"
       }
     ],
     "invalid": [
@@ -85,11 +89,6 @@
         "name": "retry_after_zero",
         "json": "{\"device_id\":\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\",\"fingerprint\":\"21FE-31DF-A154-A261\",\"status\":\"pending\",\"retry_after_s\":0}",
         "expected_error": "INVALID_SCHEMA"
-      },
-      {
-        "name": "unknown_field",
-        "json": "{\"device_id\":\"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\",\"fingerprint\":\"21FE-31DF-A154-A261\",\"status\":\"pending\",\"extra\":true}",
-        "expected_error": "INVALID_SCHEMA"
       }
     ]
   },
@@ -97,7 +96,7 @@
     "valid": [
       {
         "name": "idle_committed_with_units",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}"
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false}],\"events\":[]}"
       },
       {
         "name": "committed_with_events_and_throttled_flags",
@@ -105,7 +104,7 @@
       },
       {
         "name": "trial_with_nullable_sensors_and_rolled_back_event",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":false,\"committed_floor\":140,\"update_state\":\"rolled_back\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"health\":{\"uptime_s\":95,\"data_free_bytes\":12000000000,\"mem_available_bytes\":2900000000,\"cpu_temp_millic\":null,\"throttled_flags\":null},\"units\":[{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"failed\",\"last_ran_at_ms\":null,\"program_failed\":true,\"exit_status\":1}],\"events\":[{\"id\":\"ev_01jfk0xa\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"state\":\"rolled_back\",\"timestamp_ms\":1764854300000,\"build\":142,\"reason\":\"trial_aborted_max_retries\"}]}"
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":false,\"committed_floor\":140,\"update_state\":\"rolled_back\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"health\":{\"uptime_s\":95,\"data_free_bytes\":12000000000,\"mem_available_bytes\":2900000000,\"cpu_temp_millic\":null,\"throttled_flags\":null},\"units\":[{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"failed\",\"last_ran_at_ms\":null,\"program_failed\":true}],\"events\":[{\"id\":\"ev_01jfk0xa\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"state\":\"rolled_back\",\"timestamp_ms\":1764854300000,\"build\":142,\"reason\":\"trial_aborted_max_retries\"}]}"
       }
     ],
     "invalid": [
@@ -116,67 +115,82 @@
       },
       {
         "name": "missing_slot_committed_bool",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false}],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "missing_health_uptime_s",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false}],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "missing_health_cpu_temp_millic",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false}],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "invalid_active_slot_C",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"C\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"C\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "invalid_update_state",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"rebooting\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"rebooting\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "server_only_event_state_expired",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[{\"id\":\"ev_1\",\"attempt_id\":\"at_1\",\"state\":\"expired\",\"timestamp_ms\":1764854300000,\"build\":142}]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[{\"id\":\"ev_1\",\"attempt_id\":\"at_1\",\"state\":\"expired\",\"timestamp_ms\":1764854300000,\"build\":142}]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "unknown_root_field_scans_db",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[],\"scans_db_rows\":42}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[],\"scans_db_rows\":42}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "unknown_health_field_mac",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0,\"mac_address\":\"aa:bb:cc:dd:ee:ff\"},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0,\"mac_address\":\"aa:bb:cc:dd:ee:ff\"},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "negative_uptime",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":-1,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":-1,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "cpu_temp_out_of_range",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":200000,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":200000,\"throttled_flags\":0},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "throttled_flags_overflow_uint32",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":4294967296},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":4294967296},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
-        "name": "unit_exit_status_overflow",
-        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"failed\",\"last_ran_at_ms\":1764854000000,\"program_failed\":true,\"exit_status\":256}],\"events\":[]}",
+        "name": "unit_exit_status_rejected",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"failed\",\"last_ran_at_ms\":1764854000000,\"program_failed\":true,\"exit_status\":0}],\"events\":[]}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "event_reason_free_text_rejected",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"failed\",\"attempt_id\":\"at_1\",\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"mem_available_bytes\":3221225472,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[{\"id\":\"ev_1\",\"attempt_id\":\"at_1\",\"state\":\"failed\",\"timestamp_ms\":1764854300000,\"build\":142,\"reason\":\"dial tcp 192.168.1.1:443: i/o timeout\"}]}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "event_reason_uppercase_rejected",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"failed\",\"attempt_id\":\"at_1\",\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"mem_available_bytes\":3221225472,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[{\"id\":\"ev_1\",\"attempt_id\":\"at_1\",\"state\":\"failed\",\"timestamp_ms\":1764854300000,\"build\":142,\"reason\":\"DOWNLOAD_FAILED\"}]}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "event_reason_too_long",
+        "json": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"failed\",\"attempt_id\":\"at_1\",\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"mem_available_bytes\":3221225472,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[{\"id\":\"ev_1\",\"attempt_id\":\"at_1\",\"state\":\"failed\",\"timestamp_ms\":1764854300000,\"build\":142,\"reason\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
         "name": "case_mismatched_key_Board",
-        "json": "{\"Board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+        "json": "{\"Board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[],\"events\":[]}",
         "expected_error": "INVALID_SCHEMA"
       }
     ]
@@ -185,19 +199,38 @@
     "valid": [
       {
         "name": "directive_none",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"none\"}}"
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"none\"}}",
+        "expected_action": "none"
       },
       {
         "name": "directive_update_with_window",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"release\":{\"build\":142,\"version\":\"v0.0.4-17-g2d6b351+b142\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/142-2d6b351-a1b2c3d4.rugixb?sig=abc\",\"size_bytes\":412000000},\"reboot_window_utc\":{\"start\":\"07:00\",\"end\":\"10:00\"}}}"
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"release\":{\"build\":142,\"version\":\"v0.0.4-17-g2d6b351+b142\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/142-2d6b351-a1b2c3d4.rugixb?sig=abc\",\"size_bytes\":412000000},\"reboot_window_utc\":{\"start\":\"07:00\",\"end\":\"10:00\"}}}",
+        "expected_action": "update"
       },
       {
         "name": "directive_update_immediate_null_window",
-        "json": "{\"checkin_interval_s\":300,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"release\":{\"build\":143,\"version\":\"v0.0.4-18-g3e7c462+b143\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/143-3e7c462-b2c3d4e5.rugixb?sig=def\",\"size_bytes\":415000000},\"reboot_window_utc\":null}}"
+        "json": "{\"checkin_interval_s\":300,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w9\",\"release\":{\"build\":143,\"version\":\"v0.0.4-18-g3e7c462+b143\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/143-3e7c462-b2c3d4e5.rugixb?sig=def\",\"size_bytes\":415000000},\"reboot_window_utc\":null}}",
+        "expected_action": "update"
       },
       {
         "name": "directive_rollback_prefer_spare_slot",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"rollback\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7wa\",\"release\":{\"build\":140,\"version\":\"v0.0.4-15-g8f0a1b2+b140\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/140-8f0a1b2-99887766.rugixb?sig=ghi\",\"size_bytes\":410000000},\"reboot_window_utc\":{\"start\":\"07:00\",\"end\":\"10:00\"},\"prefer_spare_slot\":true}}"
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"rollback\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7wa\",\"release\":{\"build\":140,\"version\":\"v0.0.4-15-g8f0a1b2+b140\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/140-8f0a1b2-99887766.rugixb?sig=ghi\",\"size_bytes\":410000000},\"reboot_window_utc\":{\"start\":\"07:00\",\"end\":\"10:00\"},\"prefer_spare_slot\":true}}",
+        "expected_action": "rollback"
+      },
+      {
+        "name": "forward_compat_unknown_fields_ignored",
+        "json": "{\"checkin_interval_s\":900,\"server_time_ms\":1764854400000,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7wb\",\"priority\":\"normal\",\"release\":{\"build\":144,\"version\":\"v0.0.4-19-g4f8d573+b144\",\"url\":\"https://blob.vercel-storage.test/bundles/pi4/144.rugixb\",\"size_bytes\":416000000,\"sha256\":\"deadbeef\"},\"reboot_window_utc\":{\"start\":\"07:00\",\"end\":\"10:00\",\"tz\":\"UTC\"}}}",
+        "expected_action": "update"
+      },
+      {
+        "name": "forward_compat_none_with_extra_field",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"none\",\"future_hint\":\"standby\"}}",
+        "expected_action": "none"
+      },
+      {
+        "name": "forward_compat_unknown_directive_action_degrades_to_none",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"reboot\",\"delay_s\":30,\"reason\":\"maintenance\"}}",
+        "expected_action": "none"
       }
     ],
     "invalid": [
@@ -207,8 +240,18 @@
         "expected_error": "INVALID_SCHEMA"
       },
       {
-        "name": "none_with_extra_field",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"none\",\"attempt_id\":\"at_1\"}}",
+        "name": "missing_directive_action",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{}}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "empty_directive_action",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"\"}}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "non_string_directive_action",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":42}}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
@@ -222,18 +265,23 @@
         "expected_error": "INVALID_SCHEMA"
       },
       {
+        "name": "release_url_with_leading_whitespace",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_1\",\"release\":{\"build\":142,\"version\":\"v0.0.4+b142\",\"url\":\" https://blob.example.test/bundle.rugixb\",\"size_bytes\":412000000}}}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
+        "name": "release_url_with_embedded_space",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_1\",\"release\":{\"build\":142,\"version\":\"v0.0.4+b142\",\"url\":\"https://blob.example.test/my bundle.rugixb\",\"size_bytes\":412000000}}}",
+        "expected_error": "INVALID_SCHEMA"
+      },
+      {
         "name": "invalid_reboot_window_hour_25",
         "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_1\",\"release\":{\"build\":142,\"version\":\"v0.0.4+b142\",\"url\":\"https://blob.example.test/bundle.rugixb\",\"size_bytes\":412000000},\"reboot_window_utc\":{\"start\":\"25:00\",\"end\":\"10:00\"}}}",
         "expected_error": "INVALID_SCHEMA"
       },
       {
-        "name": "unknown_directive_action",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"reboot\"}}",
-        "expected_error": "INVALID_SCHEMA"
-      },
-      {
-        "name": "prefer_spare_slot_disallowed_on_update",
-        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"update\",\"attempt_id\":\"at_1\",\"release\":{\"build\":142,\"version\":\"v0.0.4+b142\",\"url\":\"https://blob.example.test/bundle.rugixb\",\"size_bytes\":412000000},\"prefer_spare_slot\":true}}",
+        "name": "rollback_invalid_prefer_spare_slot_type",
+        "json": "{\"checkin_interval_s\":900,\"directive\":{\"action\":\"rollback\",\"attempt_id\":\"at_1\",\"release\":{\"build\":140,\"version\":\"v0.0.4+b140\",\"url\":\"https://blob.example.test/bundle.rugixb\",\"size_bytes\":410000000},\"prefer_spare_slot\":\"yes\"}}",
         "expected_error": "INVALID_SCHEMA"
       }
     ]

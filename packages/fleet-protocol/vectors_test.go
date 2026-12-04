@@ -67,8 +67,9 @@ type signingVectorsFile struct {
 
 type schemaVectorGroup struct {
 	Valid []struct {
-		Name string `json:"name"`
-		JSON string `json:"json"`
+		Name           string          `json:"name"`
+		JSON           string          `json:"json"`
+		ExpectedAction DirectiveAction `json:"expected_action"`
 	} `json:"valid"`
 	Invalid []struct {
 		Name          string    `json:"name"`
@@ -374,6 +375,9 @@ func TestSchemaVectors(t *testing.T) {
 			if parsed.CheckinIntervalS < MinCheckinIntervalS {
 				t.Fatalf("unexpected interval %d", parsed.CheckinIntervalS)
 			}
+			if tc.ExpectedAction != "" && parsed.Directive.Action != tc.ExpectedAction {
+				t.Fatalf("directive.action = %q, want %q", parsed.Directive.Action, tc.ExpectedAction)
+			}
 		})
 	}
 	for _, tc := range vecs.CheckinResponse.Invalid {
@@ -446,6 +450,188 @@ func TestHelpersAndRoundTrip(t *testing.T) {
 		if !d.UnderVoltageNow || d.ARMFreqCappedNow || !d.CurrentlyThrottled || d.SoftTempLimitNow ||
 			!d.UnderVoltageOccurred || d.ARMFreqCappedOccurred || !d.ThrottlingOccurred || d.SoftTempLimitOccurred {
 			t.Fatalf("unexpected decoded flags: %+v", d)
+		}
+	})
+
+	t.Run("checkin_request_nil_slices_marshal_roundtrip", func(t *testing.T) {
+		req := CheckinRequest{
+			Board:          "pi4",
+			Build:          142,
+			Version:        "v0.1.0+b142",
+			ActiveSlot:     SlotA,
+			SlotCommitted:  true,
+			CommittedFloor: 140,
+			UpdateState:    UpdateStateIdle,
+			Health: HealthSnapshot{
+				UptimeS:           60,
+				DataFreeBytes:     1024,
+				MemAvailableBytes: 2048,
+			},
+			Units:  nil,
+			Events: nil,
+		}
+		for _, tc := range []struct {
+			name string
+			val  any
+		}{
+			{"value", req},
+			{"pointer", &req},
+		} {
+			raw, err := json.Marshal(tc.val)
+			if err != nil {
+				t.Fatalf("%s: json.Marshal: %v", tc.name, err)
+			}
+			s := string(raw)
+			if !strings.Contains(s, `"units":[]`) || !strings.Contains(s, `"events":[]`) {
+				t.Fatalf("%s: expected empty JSON arrays for nil slices, got %s", tc.name, s)
+			}
+			if strings.Contains(s, `"units":null`) || strings.Contains(s, `"events":null`) {
+				t.Fatalf("%s: nil slices serialized as null: %s", tc.name, s)
+			}
+			parsed, err := ParseCheckinRequestJSON(raw)
+			if err != nil {
+				t.Fatalf("%s: ParseCheckinRequestJSON failed: %v", tc.name, err)
+			}
+			if parsed.Units == nil || len(parsed.Units) != 0 || parsed.Events == nil || len(parsed.Events) != 0 {
+				t.Fatalf("%s: expected non-nil empty slices after parse, got units=%#v events=%#v", tc.name, parsed.Units, parsed.Events)
+			}
+		}
+	})
+
+	t.Run("worst_case_checkin_fits_max_body_bytes", func(t *testing.T) {
+		sub := strings.Repeat("s", 32)
+		lastRan := int64(MaxSafeInt)
+		reason := strings.Repeat("r", 64)
+		attempt := strings.Repeat("a", 64)
+		spare := MaxBuildNumber
+		total := int64(MaxSafeInt)
+		cpu := MaxCPUTempMilliC
+		throt := uint32(MaxUint32)
+
+		units := make([]UnitStatus, MaxUnitsPerCheckin)
+		for i := range units {
+			units[i] = UnitStatus{
+				Name:          strings.Repeat("u", 128),
+				ActiveState:   strings.Repeat("a", 32),
+				SubState:      &sub,
+				LastRanAtMs:   &lastRan,
+				ProgramFailed: true,
+			}
+		}
+		events := make([]UpdateEvent, MaxEventsPerCheckin)
+		for i := range events {
+			events[i] = UpdateEvent{
+				ID:          strings.Repeat("e", 64),
+				AttemptID:   attempt,
+				State:       AgentEventInconclusive,
+				TimestampMs: MaxSafeInt,
+				Build:       MaxBuildNumber,
+				Reason:      &reason,
+			}
+		}
+		req := CheckinRequest{
+			Board:          strings.Repeat("b", 64),
+			Build:          MaxBuildNumber,
+			Version:        strings.Repeat("v", 128),
+			ActiveSlot:     SlotB,
+			SlotCommitted:  true,
+			CommittedFloor: MaxBuildNumber,
+			UpdateState:    UpdateStateInconclusive,
+			AttemptID:      &attempt,
+			SpareBuild:     &spare,
+			Health: HealthSnapshot{
+				UptimeS:           MaxSafeInt,
+				DataFreeBytes:     MaxSafeInt,
+				DataTotalBytes:    &total,
+				MemAvailableBytes: MaxSafeInt,
+				MemTotalBytes:     &total,
+				CPUTempMilliC:     &cpu,
+				ThrottledFlags:    &throt,
+			},
+			Units:  units,
+			Events: events,
+		}
+		raw, err := json.Marshal(req)
+		if err != nil {
+			t.Fatalf("marshal worst-case CheckinRequest: %v", err)
+		}
+		if len(raw) > MaxBodyBytes {
+			t.Fatalf("worst-case valid CheckinRequest is %d bytes, exceeding MaxBodyBytes (%d)", len(raw), MaxBodyBytes)
+		}
+		parsed, err := ParseCheckinRequestJSON(raw)
+		if err != nil {
+			t.Fatalf("ParseCheckinRequestJSON failed on worst-case payload: %v", err)
+		}
+		if len(parsed.Units) != MaxUnitsPerCheckin || len(parsed.Events) != MaxEventsPerCheckin {
+			t.Fatalf("unexpected counts: units=%d events=%d", len(parsed.Units), len(parsed.Events))
+		}
+	})
+
+	t.Run("negative_security_options_rejected", func(t *testing.T) {
+		kp, err := GenerateKeypair()
+		if err != nil {
+			t.Fatalf("GenerateKeypair: %v", err)
+		}
+		nowMs := int64(1764854400000)
+		body := []byte("{}")
+		signed, err := SignRequest(http.MethodPost, PathCheckin, body, nowMs, kp.PrivateKey)
+		if err != nil {
+			t.Fatalf("SignRequest: %v", err)
+		}
+		neg := int64(-1)
+		_, err = VerifySignedRequest(VerifySignedRequestParams{
+			Method:          http.MethodPost,
+			Path:            PathCheckin,
+			Headers:         signed.Headers,
+			Body:            body,
+			PublicKeyBase64: kp.PublicKeyBase64,
+			NowMs:           -1,
+		})
+		assertProtocolErrorCode(t, err, ErrCodeInvalidTimestamp)
+
+		_, err = VerifySignedRequest(VerifySignedRequestParams{
+			Method:          http.MethodPost,
+			Path:            PathCheckin,
+			Headers:         signed.Headers,
+			Body:            body,
+			PublicKeyBase64: kp.PublicKeyBase64,
+			NowMs:           nowMs,
+			MaxClockSkewMs:  -1,
+		})
+		assertProtocolErrorCode(t, err, ErrCodeInvalidTimestamp)
+
+		_, err = VerifySignedRequest(VerifySignedRequestParams{
+			Method:                  http.MethodPost,
+			Path:                    PathCheckin,
+			Headers:                 signed.Headers,
+			Body:                    body,
+			PublicKeyBase64:         kp.PublicKeyBase64,
+			NowMs:                   nowMs,
+			LastAcceptedTimestampMs: &neg,
+		})
+		assertProtocolErrorCode(t, err, ErrCodeInvalidTimestamp)
+
+		_, err = VerifySignedRequest(VerifySignedRequestParams{
+			Method:          http.MethodPost,
+			Path:            PathCheckin,
+			Headers:         signed.Headers,
+			Body:            body,
+			PublicKeyBase64: kp.PublicKeyBase64,
+			NowMs:           nowMs,
+			MaxBodyBytes:    -1,
+		})
+		assertProtocolErrorCode(t, err, ErrCodeBodyTooLarge)
+	})
+
+	t.Run("embedded_vectors_fs", func(t *testing.T) {
+		for _, name := range []string{"vectors/identity.json", "vectors/signing.json", "vectors/schemas.json"} {
+			data, err := VectorsFS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("VectorsFS.ReadFile(%q): %v", name, err)
+			}
+			if !json.Valid(data) {
+				t.Fatalf("VectorsFS %q is not valid JSON", name)
+			}
 		}
 	})
 }

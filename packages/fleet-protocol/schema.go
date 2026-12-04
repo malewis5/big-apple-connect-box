@@ -12,8 +12,10 @@ import (
 )
 
 var (
-	boardRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	clockHHMMRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	boardRe              = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	clockHHMMRe          = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	eventReasonRe        = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+	printableASCIINoWSRe = regexp.MustCompile(`^[\x21-\x7e]+$`)
 )
 
 type EnrollRequest struct {
@@ -46,7 +48,6 @@ type UnitStatus struct {
 	SubState      *string `json:"sub_state,omitempty"`
 	LastRanAtMs   *int64  `json:"last_ran_at_ms"`
 	ProgramFailed bool    `json:"program_failed"`
-	ExitStatus    *int    `json:"exit_status,omitempty"`
 }
 
 type UpdateEvent struct {
@@ -71,6 +72,20 @@ type CheckinRequest struct {
 	Health         HealthSnapshot `json:"health"`
 	Units          []UnitStatus   `json:"units"`
 	Events         []UpdateEvent  `json:"events"`
+}
+
+// MarshalJSON ensures nil Units/Events slices serialize as [] instead of null
+// so Go-marshaled CheckinRequest values always satisfy the wire schema.
+func (r CheckinRequest) MarshalJSON() ([]byte, error) {
+	type checkinRequestAlias CheckinRequest
+	alias := checkinRequestAlias(r)
+	if alias.Units == nil {
+		alias.Units = []UnitStatus{}
+	}
+	if alias.Events == nil {
+		alias.Events = []UpdateEvent{}
+	}
+	return json.Marshal(alias)
 }
 
 type RebootWindowUTC struct {
@@ -221,6 +236,9 @@ func validateHTTPSURL(raw string) error {
 	if len(raw) == 0 || len(raw) > 2048 {
 		return newProtocolError(ErrCodeInvalidSchema, "url must be 1..2048 chars")
 	}
+	if raw != strings.TrimSpace(raw) || !printableASCIINoWSRe.MatchString(raw) {
+		return newProtocolError(ErrCodeInvalidSchema, "url must contain only printable ASCII with no whitespace")
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return newProtocolError(ErrCodeInvalidSchema, "url must be a valid https:// URL")
@@ -313,14 +331,6 @@ func parseEnrollRequestJSONWithLimit(body []byte, maxBodyBytes int) (*EnrollRequ
 func ParseEnrollResponseJSON(body []byte) (*EnrollResponse, error) {
 	obj, err := parseRawJSONRoot(body, MaxBodyBytes)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkAllowedKeys(obj, map[string]bool{
-		"device_id":     true,
-		"fingerprint":   true,
-		"status":        true,
-		"retry_after_s": true,
-	}); err != nil {
 		return nil, err
 	}
 
@@ -492,7 +502,6 @@ func parseUnitStatus(raw json.RawMessage) (UnitStatus, error) {
 		"sub_state":      true,
 		"last_ran_at_ms": true,
 		"program_failed": true,
-		"exit_status":    true,
 	}); err != nil {
 		return UnitStatus{}, err
 	}
@@ -517,7 +526,7 @@ func parseUnitStatus(raw json.RawMessage) (UnitStatus, error) {
 	if err != nil {
 		return UnitStatus{}, err
 	}
-	if err := validateNonEmptyText(activeState, "unit.active_state", 64); err != nil {
+	if err := validateNonEmptyText(activeState, "unit.active_state", 32); err != nil {
 		return UnitStatus{}, err
 	}
 
@@ -527,7 +536,7 @@ func parseUnitStatus(raw json.RawMessage) (UnitStatus, error) {
 		if err != nil {
 			return UnitStatus{}, err
 		}
-		if err := validateNonEmptyText(s, "unit.sub_state", 64); err != nil {
+		if err := validateNonEmptyText(s, "unit.sub_state", 32); err != nil {
 			return UnitStatus{}, err
 		}
 		subState = &s
@@ -555,23 +564,12 @@ func parseUnitStatus(raw json.RawMessage) (UnitStatus, error) {
 		return UnitStatus{}, err
 	}
 
-	var exitStatus *int
-	if exitRaw, exists := obj["exit_status"]; exists && !isJSONNull(exitRaw) {
-		v, err := parseJSONInt64(exitRaw, "unit.exit_status", 0, 255)
-		if err != nil {
-			return UnitStatus{}, err
-		}
-		iv := int(v)
-		exitStatus = &iv
-	}
-
 	return UnitStatus{
 		Name:          name,
 		ActiveState:   activeState,
 		SubState:      subState,
 		LastRanAtMs:   lastRan,
 		ProgramFailed: programFailed,
-		ExitStatus:    exitStatus,
 	}, nil
 }
 
@@ -631,7 +629,7 @@ func parseUpdateEvent(raw json.RawMessage) (UpdateEvent, error) {
 	if err != nil {
 		return UpdateEvent{}, err
 	}
-	if err := validateNonEmptyText(id, "event.id", 128); err != nil {
+	if err := validateNonEmptyText(id, "event.id", 64); err != nil {
 		return UpdateEvent{}, err
 	}
 
@@ -643,7 +641,7 @@ func parseUpdateEvent(raw json.RawMessage) (UpdateEvent, error) {
 	if err != nil {
 		return UpdateEvent{}, err
 	}
-	if err := validateNonEmptyText(attemptID, "event.attempt_id", 128); err != nil {
+	if err := validateNonEmptyText(attemptID, "event.attempt_id", 64); err != nil {
 		return UpdateEvent{}, err
 	}
 
@@ -684,8 +682,8 @@ func parseUpdateEvent(raw json.RawMessage) (UpdateEvent, error) {
 		if err != nil {
 			return UpdateEvent{}, err
 		}
-		if err := validateNonEmptyText(r, "event.reason", 256); err != nil {
-			return UpdateEvent{}, err
+		if !eventReasonRe.MatchString(r) {
+			return UpdateEvent{}, newProtocolError(ErrCodeInvalidSchema, "event.reason must match ^[a-z0-9_]{1,64}$")
 		}
 		reason = &r
 	}
@@ -809,7 +807,7 @@ func parseCheckinRequestJSONWithLimit(body []byte, maxBodyBytes int) (*CheckinRe
 		if err != nil {
 			return nil, err
 		}
-		if err := validateNonEmptyText(s, "attempt_id", 128); err != nil {
+		if err := validateNonEmptyText(s, "attempt_id", 64); err != nil {
 			return nil, err
 		}
 		attemptID = &s
@@ -895,12 +893,6 @@ func parseRebootWindowUTC(raw json.RawMessage) (*RebootWindowUTC, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkAllowedKeys(obj, map[string]bool{
-		"start": true,
-		"end":   true,
-	}); err != nil {
-		return nil, err
-	}
 	startRaw, ok := obj["start"]
 	if !ok {
 		return nil, newProtocolError(ErrCodeInvalidSchema, "reboot_window_utc.start is required")
@@ -930,14 +922,6 @@ func parseRebootWindowUTC(raw json.RawMessage) (*RebootWindowUTC, error) {
 func parseReleaseOffer(raw json.RawMessage) (*ReleaseOffer, error) {
 	obj, err := decodeStrictObject(raw)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkAllowedKeys(obj, map[string]bool{
-		"build":      true,
-		"version":    true,
-		"url":        true,
-		"size_bytes": true,
-	}); err != nil {
 		return nil, err
 	}
 
@@ -1004,36 +988,19 @@ func parseDirective(raw json.RawMessage) (Directive, error) {
 	if err != nil {
 		return Directive{}, err
 	}
+	if strings.TrimSpace(actionStr) == "" {
+		return Directive{}, newProtocolError(ErrCodeInvalidSchema, "directive.action must be a non-empty string")
+	}
 	action := DirectiveAction(actionStr)
 
 	switch action {
 	case DirectiveActionNone:
-		if err := checkAllowedKeys(obj, map[string]bool{"action": true}); err != nil {
-			return Directive{}, err
-		}
 		return Directive{Action: DirectiveActionNone}, nil
 
 	case DirectiveActionUpdate:
-		if err := checkAllowedKeys(obj, map[string]bool{
-			"action":            true,
-			"attempt_id":        true,
-			"release":           true,
-			"reboot_window_utc": true,
-		}); err != nil {
-			return Directive{}, err
-		}
 		return parseReleaseDirective(action, obj)
 
 	case DirectiveActionRollback:
-		if err := checkAllowedKeys(obj, map[string]bool{
-			"action":            true,
-			"attempt_id":        true,
-			"release":           true,
-			"reboot_window_utc": true,
-			"prefer_spare_slot": true,
-		}); err != nil {
-			return Directive{}, err
-		}
 		d, err := parseReleaseDirective(action, obj)
 		if err != nil {
 			return Directive{}, err
@@ -1048,7 +1015,8 @@ func parseDirective(raw json.RawMessage) (Directive, error) {
 		return d, nil
 
 	default:
-		return Directive{}, newProtocolError(ErrCodeInvalidSchema, "invalid directive.action %q", actionStr)
+		// Forward compatibility: unrecognized directive actions degrade cleanly to a no-op.
+		return Directive{Action: DirectiveActionNone}, nil
 	}
 }
 
@@ -1061,7 +1029,7 @@ func parseReleaseDirective(action DirectiveAction, obj map[string]json.RawMessag
 	if err != nil {
 		return Directive{}, err
 	}
-	if err := validateNonEmptyText(attemptID, "directive.attempt_id", 128); err != nil {
+	if err := validateNonEmptyText(attemptID, "directive.attempt_id", 64); err != nil {
 		return Directive{}, err
 	}
 
@@ -1094,12 +1062,6 @@ func parseReleaseDirective(action DirectiveAction, obj map[string]json.RawMessag
 func ParseCheckinResponseJSON(body []byte) (*CheckinResponse, error) {
 	obj, err := parseRawJSONRoot(body, MaxBodyBytes)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkAllowedKeys(obj, map[string]bool{
-		"checkin_interval_s": true,
-		"directive":          true,
-	}); err != nil {
 		return nil, err
 	}
 
@@ -1139,7 +1101,7 @@ type VerifyEnrollRequestParams struct {
 
 func VerifyEnrollRequest(params VerifyEnrollRequestParams) (*VerifiedEnrollRequest, error) {
 	maxBody := params.MaxBodyBytes
-	if maxBody <= 0 {
+	if maxBody == 0 {
 		maxBody = MaxBodyBytes
 	}
 	if err := ValidateBodySize(params.Body, maxBody); err != nil {
@@ -1190,7 +1152,7 @@ type VerifyCheckinRequestParams struct {
 
 func VerifyCheckinRequest(params VerifyCheckinRequestParams) (*VerifiedCheckinRequest, error) {
 	maxBody := params.MaxBodyBytes
-	if maxBody <= 0 {
+	if maxBody == 0 {
 		maxBody = MaxBodyBytes
 	}
 	method := params.Method
