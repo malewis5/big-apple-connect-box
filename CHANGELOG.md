@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.1...v0.1.2) (2026-12-04)
+
+
+### Features
+
+* **box:** add version, self-check, --save-ok, and OTA update flags (B1) ([#53](https://github.com/malewis5/big-apple-connect-box/issues/53)) ([6beed23](https://github.com/malewis5/big-apple-connect-box/commit/6beed23f1ff187398d3735f4b01bc467fa185cf7))
+
 ## [0.1.1](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.0...v0.1.1) (2026-12-04)
 
 
