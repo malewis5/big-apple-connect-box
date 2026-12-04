@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Reusable CI artifact uploader for apps/fleet's handleUploadPresigned endpoint.
-// Run via: pnpm --filter fleet exec node ../../scripts/ci-upload-blob.mjs \
+// Reusable CI artifact uploader for apps/ci's handleUploadPresigned endpoint.
+// Run via: pnpm --filter ci exec node scripts/ci-upload-blob.mjs \
 //   --kind bundle --board pi4 --build 1 --file /path/to/file.rugixb
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -16,7 +16,7 @@ function parseCli() {
       build: { type: "string" },
       file: { type: "string" },
       sha: { type: "string", default: process.env.GITHUB_SHA ?? "" },
-      "fleet-url": { type: "string", default: "https://fleet.bigappleconnect.com" },
+      "ci-url": { type: "string", default: "https://ci.bigappleconnect.com" },
     },
   });
 
@@ -25,7 +25,7 @@ function parseCli() {
   const build = Number(values.build);
   const file = values.file;
   const sha = values.sha;
-  const fleetUrl = values["fleet-url"].replace(/\/+$/, "");
+  const ciUrl = values["ci-url"].replace(/\/+$/, "");
 
   if (kind !== "bundle" && kind !== "image") {
     throw new Error("--kind must be 'bundle' or 'image'");
@@ -36,7 +36,7 @@ function parseCli() {
   if (!/^[0-9a-f]{40}$/.test(sha)) {
     throw new Error("--sha (or GITHUB_SHA) must be a 40-char lowercase hex commit SHA");
   }
-  return { kind, board, build, file, sha, fleetUrl };
+  return { kind, board, build, file, sha, ciUrl };
 }
 
 async function sha256File(filePath) {
@@ -80,12 +80,12 @@ async function main() {
   const opts = parseCli();
   const [info, sha256] = await Promise.all([stat(opts.file), sha256File(opts.file)]);
   const pathname = computePathname({ ...opts, sha256 });
-  const token = await mintGitHubOidcToken(opts.fleetUrl);
+  const token = await mintGitHubOidcToken(opts.ciUrl);
 
   const blob = await uploadPresigned(pathname, createReadStream(opts.file), {
     access: "private",
     multipart: true,
-    handleUploadUrl: `${opts.fleetUrl}/api/ci/blob/upload`,
+    handleUploadUrl: `${opts.ciUrl}/v1/blob/upload`,
     clientPayload: JSON.stringify({
       kind: opts.kind,
       board: opts.board,

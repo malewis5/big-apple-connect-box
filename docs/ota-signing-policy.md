@@ -109,5 +109,5 @@ Rotate the 3-year signer every **2 years** (12-month overlap; `apps/fleet` alert
 - Create GitHub environment `fleet-signing` with deployment branch policy restricted to `main` only.
 - Store `OTA_SIGNER_KEY_PEM` (secret) and `OTA_SIGNER_CERT_PEM` (variable) on `fleet-signing`.
 - Pin all actions in the signing job by full commit SHA.
-- Configure Vercel Trusted Sources on `apps/fleet` via read-modify-write `PATCH /v9/projects/{idOrName}` pinning `aud`, `repository`, `repository_id`, `ref` (`refs/heads/main`), `workflow_ref`, `environment` (`fleet-signing`), and `to.slugs: ["production"]` (do **not** pin `sub`, which uses the environment form for environment jobs).
+- Configure Vercel Trusted Sources on `apps/ci` (`big-apple-connect-ci`, **not** `apps/fleet`) via read-modify-write `PATCH /v9/projects/{idOrName}` pinning `aud` (`https://ci.bigappleconnect.com`), `repository`, `repository_id`, `ref` (`refs/heads/main`), `workflow_ref`, `environment` (`fleet-signing`), and `to.slugs: ["production"]` (do **not** pin `sub`, which uses the environment form for environment jobs).
 - Route-level JWT verification against GitHub's JWKS must explicitly check `iss`, custom `aud`, `repository_id`, `ref` (`refs/heads/main`), `workflow_ref`, and `environment` (`fleet-signing`), and extract commit `sha` from the verified token claim.
