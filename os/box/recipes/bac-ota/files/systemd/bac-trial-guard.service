@@ -1,0 +1,12 @@
+[Unit]
+Description=Big Apple Connect OTA: manage /run/bac/trial and 45-minute trial fallback timer
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=timers.target big-apple-connect-box.service big-apple-connect-box-ping.service fleet-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/bac/trial-guard
+
+[Install]
+WantedBy=multi-user.target

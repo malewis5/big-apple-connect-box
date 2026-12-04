@@ -1,0 +1,7 @@
+[Unit]
+Description=Big Apple Connect OTA: 45-minute fallback reboot timer for uncommitted trial boots
+
+[Timer]
+OnBootSec=45min
+AccuracySec=15s
+Unit=bac-trial-fallback.service

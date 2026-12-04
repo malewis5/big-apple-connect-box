@@ -1,0 +1,6 @@
+[Unit]
+Description=Big Apple Connect OTA: reboot to fall back if trial boot is still uncommitted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bac/trial-fallback
