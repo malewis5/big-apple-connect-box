@@ -171,6 +171,7 @@ export async function selectOffer(
     !release ||
     release.board !== payload.board ||
     release.status === "bad" ||
+    release.bundlePrunedAt !== null ||
     release.signerExpiresAt.getTime() <= nowMs + SIGNER_EXPIRY_BUFFER_MS
   ) {
     return { action: "none" };

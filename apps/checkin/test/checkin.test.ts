@@ -896,6 +896,79 @@ describe("apps/checkin (under SET ROLE bac_checkin)", () => {
     }
   });
 
+  it("does not offer a pruned release even when current or pinned", async () => {
+    const env = await setupEnv();
+    try {
+      const box = makeDeviceKey(31);
+      const now = env.nowMs();
+
+      await env.asAdmin(async () => {
+        await env.db.insert(releases).values([
+          sampleRelease(10),
+          sampleRelease(11, { bundlePrunedAt: new Date("2026-12-01T00:00:00Z") }),
+        ]);
+        await env.db
+          .update(channels)
+          .set({ currentBuild: 11 })
+          .where(eq(channels.name, "canary"));
+        await env.db.insert(devices).values({
+          id: box.deviceId,
+          publicKey: box.publicKeyB64,
+          status: "active",
+          channel: "canary",
+        });
+      });
+
+      // Pruned release as channel currentBuild -> action: "none".
+      const currentRes = await handleCheckin(
+        makeJoseReq(
+          PATH_CHECKIN,
+          await signRequestJws({
+            seed: box.seed,
+            publicKey: box.pubRaw,
+            path: PATH_CHECKIN,
+            iatMs: now,
+            payload: sampleCheckinPayload({ build: 10 }),
+          }),
+        ),
+        env.deps,
+      );
+      assert.equal(currentRes.status, 200);
+      assert.equal(
+        ((await currentRes.json()) as { directive: { action: string } }).directive.action,
+        "none",
+      );
+
+      // Pruned release as device pinnedBuild -> action: "none".
+      await env.asAdmin(async () => {
+        await env.db
+          .update(devices)
+          .set({ pinnedBuild: 11 })
+          .where(eq(devices.id, box.deviceId));
+      });
+      const pinnedRes = await handleCheckin(
+        makeJoseReq(
+          PATH_CHECKIN,
+          await signRequestJws({
+            seed: box.seed,
+            publicKey: box.pubRaw,
+            path: PATH_CHECKIN,
+            iatMs: now + 1000,
+            payload: sampleCheckinPayload({ build: 10 }),
+          }),
+        ),
+        env.deps,
+      );
+      assert.equal(pinnedRes.status, 200);
+      assert.equal(
+        ((await pinnedRes.json()) as { directive: { action: string } }).directive.action,
+        "none",
+      );
+    } finally {
+      await env.client.close();
+    }
+  });
+
   it("ranks percentage stages deterministically with ceil(N * pct / 100)", () => {
     const ids = ["a", "b", "c", "d"];
     const selected10 = ids.filter((id) => isDeviceInRolloutStage(id, "ro_x", { pct: 10 }, ids));
