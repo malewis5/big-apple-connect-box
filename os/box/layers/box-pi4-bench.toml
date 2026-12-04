@@ -1,0 +1,14 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix/refs/heads/main/schemas/rugix-bakery-layer.schema.json
+
+# Local bench-only Raspberry Pi 4 layer.
+# Layers SSH on top of box-pi4 for bench debugging. Supply your SSH public key
+# at bake time via `--param-file` (never commit personal keys here).
+
+parent = "box-pi4"
+
+recipes = [
+    "core/ssh",
+]
+
+[parameters."core/ssh"]
+root_authorized_keys = ""

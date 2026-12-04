@@ -1,0 +1,33 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix/refs/heads/main/schemas/rugix-bakery-project.schema.json
+
+# Big Apple Connect Box — Rugix Bakery project configuration (Raspberry Pi 4 Model B).
+#
+# Both systems use `target = "rpi-tryboot"`, which runs Rugix Bakery's standard
+# system pipeline and publishes:
+#   - system.img           (flashable A/B disk image)
+#   - system.rugixb        (OTA update bundle, casync-64 chunked for delta updates)
+#   - system.rugixb-hash   (bundle header hash)
+#   - sbom.spdx.json       (SPDX SBOM via core/sbom)
+#   - sbom.cdx.json        (CycloneDX SBOM via core/sbom)
+
+[systems.box-pi4]
+layer = "box-pi4"
+architecture = "arm64"
+target = "rpi-tryboot"
+
+[systems.box-pi4.bundle]
+enabled = true
+compression = true
+chunker = "casync-64"
+
+# Local bench image only: adds SSH via `core/ssh` on top of `box-pi4`.
+# Never built, signed, or attested by CI (.github/workflows/box-image.yml).
+[systems.box-pi4-bench]
+layer = "box-pi4-bench"
+architecture = "arm64"
+target = "rpi-tryboot"
+
+[systems.box-pi4-bench.bundle]
+enabled = true
+compression = true
+chunker = "casync-64"
