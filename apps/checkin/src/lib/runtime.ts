@@ -1,5 +1,5 @@
 import { issueSignedToken, presignUrl } from "@vercel/blob";
-import { createVercelAdapter, vercelAdapter } from "@flags-sdk/vercel";
+import { vercelAdapter } from "@flags-sdk/vercel";
 import { flag } from "flags/next";
 import { createNeonDb, type FleetDb } from "@bac/fleet-db";
 import { DEFAULT_CHECKIN_INTERVAL_S } from "@bac/fleet-protocol";
@@ -21,21 +21,18 @@ function getDb(): FleetDb {
   return cachedDb;
 }
 
-const flagsAdapter = process.env.FLEET_FLAGS_PROJECT_ID
-  ? createVercelAdapter({ projectId: process.env.FLEET_FLAGS_PROJECT_ID })
-  : vercelAdapter;
-
+// Single source of truth: ota-paused and checkin-interval-s live on this project.
 // Omit defaultValue on ota-paused so adapter/OIDC errors throw instead of
 // silently failing open to false.
 const otaPausedFlag = flag<boolean>({
   key: "ota-paused",
-  adapter: flagsAdapter(),
+  adapter: vercelAdapter(),
 });
 
 const checkinIntervalFlag = flag<number>({
   key: "checkin-interval-s",
   defaultValue: DEFAULT_CHECKIN_INTERVAL_S,
-  adapter: flagsAdapter(),
+  adapter: vercelAdapter(),
 });
 
 async function getFlags(): Promise<CheckinFlags> {
