@@ -1,0 +1,243 @@
+openapi: 3.0.3
+info:
+  title: Big Apple Connect Fleet Device API
+  version: 1.0.0
+  description: >
+    Device-to-control-plane wire contract for managed boxes. Requests are sent
+    as compact RFC 7515 EdDSA JWS (Content-Type: application/jose) with
+    protected headers alg ("EdDSA"), kid (64-char hex device_id), iat_ms
+    (Unix milliseconds), and path ("/v1/enroll" or "/v1/checkin").
+paths:
+  /v1/enroll:
+    post:
+      operationId: enrollDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollRequest"
+      responses:
+        "200":
+          description: Pending or active enrollment status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollResponse"
+  /v1/checkin:
+    post:
+      operationId: checkinDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckinRequest"
+      responses:
+        "200":
+          description: Next check-in interval and optional update directive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckinResponse"
+components:
+  schemas:
+    Slot:
+      type: string
+      enum: ["A", "B"]
+    EnrollStatus:
+      type: string
+      enum: ["pending", "active", "rejected"]
+    UpdateState:
+      type: string
+      enum: ["idle", "downloading", "staged", "trial"]
+    AttemptEventState:
+      type: string
+      enum:
+        - downloading
+        - staged
+        - trial
+        - committed
+        - rolled_back
+        - inconclusive
+        - failed
+    DirectiveAction:
+      type: string
+      enum: ["none", "update", "rollback"]
+    EnrollRequest:
+      type: object
+      additionalProperties: false
+      required: [public_key, board, build]
+      properties:
+        public_key:
+          type: string
+          description: Standard base64-encoded 32-byte raw Ed25519 public key.
+        board:
+          type: string
+        build:
+          type: integer
+          minimum: 1
+        version:
+          type: string
+    EnrollResponse:
+      type: object
+      required: [device_id, fingerprint, status]
+      properties:
+        device_id:
+          type: string
+        fingerprint:
+          type: string
+        status:
+          $ref: "#/components/schemas/EnrollStatus"
+        retry_after_s:
+          type: integer
+          minimum: 1
+    HealthSnapshot:
+      type: object
+      additionalProperties: false
+      required: [uptime_s, data_free_bytes, mem_available_bytes]
+      properties:
+        uptime_s:
+          type: integer
+          format: int64
+          minimum: 0
+        data_free_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        mem_available_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        cpu_temp_millic:
+          type: integer
+          nullable: true
+        throttled_flags:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+    UnitStatus:
+      type: object
+      additionalProperties: false
+      required: [name, active_state, program_failed]
+      properties:
+        name:
+          type: string
+        active_state:
+          type: string
+        last_ran_at_ms:
+          type: integer
+          format: int64
+          nullable: true
+        program_failed:
+          type: boolean
+    AttemptEvent:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, state, timestamp_ms, build]
+      properties:
+        attempt_id:
+          type: string
+        state:
+          $ref: "#/components/schemas/AttemptEventState"
+        timestamp_ms:
+          type: integer
+          format: int64
+        build:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          description: Short code string matching ^[a-z0-9_]{1,64}$ (never free-form errors).
+    CheckinRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - board
+        - build
+        - version
+        - active_slot
+        - slot_committed
+        - committed_floor
+        - update_state
+        - health
+        - units
+      properties:
+        board:
+          type: string
+        build:
+          type: integer
+          minimum: 1
+        version:
+          type: string
+        active_slot:
+          $ref: "#/components/schemas/Slot"
+        slot_committed:
+          type: boolean
+        committed_floor:
+          type: integer
+          minimum: 0
+        update_state:
+          $ref: "#/components/schemas/UpdateState"
+        attempt_id:
+          type: string
+        spare_build:
+          type: integer
+          minimum: 1
+        health:
+          $ref: "#/components/schemas/HealthSnapshot"
+        units:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnitStatus"
+        attempt_event:
+          $ref: "#/components/schemas/AttemptEvent"
+    RebootWindowUtc:
+      type: object
+      required: [start, end]
+      properties:
+        start:
+          type: string
+          description: HH:MM in UTC.
+        end:
+          type: string
+          description: HH:MM in UTC.
+    ReleaseOffer:
+      type: object
+      required: [build, version, url, size_bytes]
+      properties:
+        build:
+          type: integer
+          minimum: 1
+        version:
+          type: string
+        url:
+          type: string
+          format: uri
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+    Directive:
+      type: object
+      required: [action]
+      properties:
+        action:
+          $ref: "#/components/schemas/DirectiveAction"
+        attempt_id:
+          type: string
+        release:
+          $ref: "#/components/schemas/ReleaseOffer"
+        reboot_window_utc:
+          $ref: "#/components/schemas/RebootWindowUtc"
+    CheckinResponse:
+      type: object
+      required: [checkin_interval_s, directive]
+      properties:
+        checkin_interval_s:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        directive:
+          $ref: "#/components/schemas/Directive"
