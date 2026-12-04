@@ -1,0 +1,502 @@
+{
+  "description": "Canonical signing and request verification vectors for POST /v1/enroll and POST /v1/checkin.",
+  "valid": [
+    {
+      "name": "enroll_minimal",
+      "kind": "enroll",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/enroll",
+      "body": "{\"public_key\":\"11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\",\"board\":\"pi4\",\"build\":142}",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854400000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "tbC7/eizAk5yM9OZiRJQiC6qkOINC3C6fCKpWLJT77WyM4iE6fSqO5LdQ1fwLmBlQmho37+yAN8BGIBSuLLWBw=="
+      },
+      "expected_device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "expected_fingerprint": "21FE-31DF-A154-A261",
+      "expected_body_sha256_hex": "1a475708d97f82c9aaa889b2138b6e1dfb40a93ac587065c90392705c50ca2cf",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/enroll\n21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\n1764854400000\n1a475708d97f82c9aaa889b2138b6e1dfb40a93ac587065c90392705c50ca2cf",
+      "expected_signature_base64": "tbC7/eizAk5yM9OZiRJQiC6qkOINC3C6fCKpWLJT77WyM4iE6fSqO5LdQ1fwLmBlQmho37+yAN8BGIBSuLLWBw=="
+    },
+    {
+      "name": "enroll_with_version",
+      "kind": "enroll",
+      "seed_hex": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+      "public_key_base64": "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
+      "method": "POST",
+      "path": "/v1/enroll",
+      "body": "{\"public_key\":\"PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=\",\"board\":\"pi4\",\"build\":142,\"version\":\"v0.0.4-17-g2d6b351+b142\"}",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854388000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f",
+        "X-BAC-Timestamp": "1764854388000",
+        "X-BAC-Signature": "JREvoeTRHOf+iZUD1v+jC/+MkKwUQnW+l3Ow9KBgazNE+Lzv6kPGv70zPr8/R1+mOsE5qt9I+zoDSXikS4oUCg=="
+      },
+      "expected_device_id": "39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f",
+      "expected_fingerprint": "39F7-13D0-A644-253F",
+      "expected_body_sha256_hex": "fa8f5d527f62c1f0af099f43c7d9ff5cc48fabfd83201066f77008b24edd30a9",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/enroll\n39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f\n1764854388000\nfa8f5d527f62c1f0af099f43c7d9ff5cc48fabfd83201066f77008b24edd30a9",
+      "expected_signature_base64": "JREvoeTRHOf+iZUD1v+jC/+MkKwUQnW+l3Ow9KBgazNE+Lzv6kPGv70zPr8/R1+mOsE5qt9I+zoDSXikS4oUCg=="
+    },
+    {
+      "name": "checkin_empty_body_signing_only",
+      "kind": "raw",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854400000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764853500000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Hkh0f1vzB1lJQBbKO8B9TQ2UOCiGDntYDjaImbzYVRibhVzWZdhsTNiVXdGyl0oVjFPllmZfEDZtEir252wyBQ=="
+      },
+      "expected_device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "expected_fingerprint": "21FE-31DF-A154-A261",
+      "expected_body_sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/checkin\n21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\n1764854400000\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_signature_base64": "Hkh0f1vzB1lJQBbKO8B9TQ2UOCiGDntYDjaImbzYVRibhVzWZdhsTNiVXdGyl0oVjFPllmZfEDZtEir252wyBQ=="
+    },
+    {
+      "name": "checkin_idle_full",
+      "kind": "checkin",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854400000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764853500000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "expected_fingerprint": "21FE-31DF-A154-A261",
+      "expected_body_sha256_hex": "a81ba575b70a4782c7a3955ed0e723e789e303431c378efb9ded566050dedace",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/checkin\n21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\n1764854400000\na81ba575b70a4782c7a3955ed0e723e789e303431c378efb9ded566050dedace",
+      "expected_signature_base64": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+    },
+    {
+      "name": "checkin_exact_minus_5min_skew_boundary",
+      "kind": "checkin",
+      "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "public_key_base64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":142,\"version\":\"v0.0.4-17-g2d6b351+b142\",\"active_slot\":\"B\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"committed\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"spare_build\":141,\"health\":{\"uptime_s\":420,\"data_free_bytes\":12800000000,\"mem_available_bytes\":3100000000,\"cpu_temp_millic\":51200,\"throttled_flags\":327685},\"units\":[],\"events\":[{\"id\":\"ev_01jfk0x9a1b2c3d4e5f6g7h8j9\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"state\":\"committed\",\"timestamp_ms\":1764854090000,\"build\":142,\"reason\":null}]}",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854100000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854099999,
+      "headers": {
+        "X-BAC-Device": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "X-BAC-Timestamp": "1764854100000",
+        "X-BAC-Signature": "r7c3BrUNo7/i7rVEEYKWwWwWRSMl/Mmgss+1/cUaQRrgmOnGaNusjHrFyOGb0PSQ6OmMXsCOzsehy9qQnZWAAg=="
+      },
+      "expected_device_id": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+      "expected_fingerprint": "5647-5AA7-5463-474C",
+      "expected_body_sha256_hex": "fb439abccda567448a9057aef6f19793b938df5517373d2ef999ad9af52615d5",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/checkin\n56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c\n1764854100000\nfb439abccda567448a9057aef6f19793b938df5517373d2ef999ad9af52615d5",
+      "expected_signature_base64": "r7c3BrUNo7/i7rVEEYKWwWwWRSMl/Mmgss+1/cUaQRrgmOnGaNusjHrFyOGb0PSQ6OmMXsCOzsehy9qQnZWAAg=="
+    },
+    {
+      "name": "checkin_exact_plus_5min_skew_boundary",
+      "kind": "checkin",
+      "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "public_key_base64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":142,\"version\":\"v0.0.4-17-g2d6b351+b142\",\"active_slot\":\"B\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"committed\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"spare_build\":141,\"health\":{\"uptime_s\":420,\"data_free_bytes\":12800000000,\"mem_available_bytes\":3100000000,\"cpu_temp_millic\":51200,\"throttled_flags\":327685},\"units\":[],\"events\":[{\"id\":\"ev_01jfk0x9a1b2c3d4e5f6g7h8j9\",\"attempt_id\":\"at_01jfk0x7y3w8n9q2m4r5t6v7w8\",\"state\":\"committed\",\"timestamp_ms\":1764854090000,\"build\":142,\"reason\":null}]}",
+      "body_trailing_spaces": 0,
+      "timestamp_ms": 1764854700000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854400000,
+      "headers": {
+        "X-BAC-Device": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+        "X-BAC-Timestamp": "1764854700000",
+        "X-BAC-Signature": "t8Wm1B81Nzb1jkU+aHg5Q0l0cLYc+EtuPHLme7EynWxLe4fGpfXpVVDvnLwZKNix3qGsIDKZubex5QAp/++0CQ=="
+      },
+      "expected_device_id": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+      "expected_fingerprint": "5647-5AA7-5463-474C",
+      "expected_body_sha256_hex": "fb439abccda567448a9057aef6f19793b938df5517373d2ef999ad9af52615d5",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/checkin\n56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c\n1764854700000\nfb439abccda567448a9057aef6f19793b938df5517373d2ef999ad9af52615d5",
+      "expected_signature_base64": "t8Wm1B81Nzb1jkU+aHg5Q0l0cLYc+EtuPHLme7EynWxLe4fGpfXpVVDvnLwZKNix3qGsIDKZubex5QAp/++0CQ=="
+    },
+    {
+      "name": "checkin_exact_16kb_body",
+      "kind": "checkin",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 15500,
+      "timestamp_ms": 1764854401000,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854400000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854401000",
+        "X-BAC-Signature": "Z8GmKs/FoOQq5Mk0KO0+FefdDu6JjtSkOKp4GvNFfgTPZMJGp8Ak7D+kwRGe0MXjEzc8Mppm0iUOW62/tqobAg=="
+      },
+      "expected_device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "expected_fingerprint": "21FE-31DF-A154-A261",
+      "expected_body_sha256_hex": "9208c85c0ba51a3be4cf8b75d0fdbd76a9265ce5406387f1727eae855b6462fb",
+      "expected_canonical": "bac-fleet-v1\nPOST\n/v1/checkin\n21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9\n1764854401000\n9208c85c0ba51a3be4cf8b75d0fdbd76a9265ce5406387f1727eae855b6462fb",
+      "expected_signature_base64": "Z8GmKs/FoOQq5Mk0KO0+FefdDu6JjtSkOKp4GvNFfgTPZMJGp8Ak7D+kwRGe0MXjEzc8Mppm0iUOW62/tqobAg=="
+    }
+  ],
+  "invalid": [
+    {
+      "name": "bad_signature_flipped_bit",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854399000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "SLr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "signed_by_different_device_key",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854399000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "e4ndxLFxWALMlstGn2stdAuGY5C25RbIfCsxiMWUI6eTwyQ2BMRMn3WBwBwcdqenZCHpViYkRHOWXFs2LDzRDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "altered_body_after_signing",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":142,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854399000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "wrong_path_enroll_vs_checkin",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/enroll",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "wrong_method_put_vs_post",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "PUT",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854399000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "mismatched_device_header_vs_public_key",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/enroll",
+      "body": "{\"public_key\":\"11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\",\"board\":\"pi4\",\"build\":142}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "tbC7/eizAk5yM9OZiRJQiC6qkOINC3C6fCKpWLJT77WyM4iE6fSqO5LdQ1fwLmBlQmho37+yAN8BGIBSuLLWBw=="
+      },
+      "expected_error": "DEVICE_ID_MISMATCH"
+    },
+    {
+      "name": "missing_device_header",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_DEVICE_ID"
+    },
+    {
+      "name": "uppercase_device_id",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21FE31DFA154A261626BF854046FD2271B7BED4B6ABE45AA58877EF47F9721B9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_DEVICE_ID"
+    },
+    {
+      "name": "missing_timestamp_header",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_TIMESTAMP"
+    },
+    {
+      "name": "invalid_timestamp_negative",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "-1000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_TIMESTAMP"
+    },
+    {
+      "name": "invalid_timestamp_leading_zero",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "01764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_TIMESTAMP"
+    },
+    {
+      "name": "invalid_timestamp_decimal",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000.5",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_TIMESTAMP"
+    },
+    {
+      "name": "timestamp_past_skew_exceeded_by_1ms",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854099999",
+        "X-BAC-Signature": "CmVOjOx4eW5a+zPMaimYmDdQy6x72o1dgDNB8P+rrj/FpvxdaSir3aK92yOVSIi+807KzMvujc9nErCO9SCyAg=="
+      },
+      "expected_error": "TIMESTAMP_OUT_OF_WINDOW"
+    },
+    {
+      "name": "timestamp_future_skew_exceeded_by_1ms",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854700001",
+        "X-BAC-Signature": "wJmVUVGNamkHDBK5IpzeTXCksxA77tHN1g5C74tBvcdHflMDHkCmQk1aPcL3Pt6I4Tb88gHTOVpOSvjPNcr7Dw=="
+      },
+      "expected_error": "TIMESTAMP_OUT_OF_WINDOW"
+    },
+    {
+      "name": "timestamp_not_monotonic_equal",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854400000,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "TIMESTAMP_NOT_MONOTONIC"
+    },
+    {
+      "name": "timestamp_not_monotonic_older",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": 1764854400001,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "TIMESTAMP_NOT_MONOTONIC"
+    },
+    {
+      "name": "body_exceeds_16kb_by_1_byte",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 15501,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "BODY_TOO_LARGE"
+    },
+    {
+      "name": "invalid_signature_urlsafe_base64",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx-vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb_-UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_SIGNATURE_ENCODING"
+    },
+    {
+      "name": "invalid_signature_wrong_length_63_bytes",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER"
+      },
+      "expected_error": "INVALID_SIGNATURE_ENCODING"
+    },
+    {
+      "name": "invalid_path_with_query_string",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "POST",
+      "path": "/v1/checkin?foo=bar",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_PATH"
+    },
+    {
+      "name": "invalid_method_lowercase",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "method": "post",
+      "path": "/v1/checkin",
+      "body": "{\"board\":\"pi4\",\"build\":141,\"version\":\"v0.0.4-16-g9a1b2c3+b141\",\"active_slot\":\"A\",\"slot_committed\":true,\"committed_floor\":140,\"update_state\":\"idle\",\"attempt_id\":null,\"spare_build\":140,\"health\":{\"uptime_s\":86412,\"data_free_bytes\":12884901888,\"data_total_bytes\":28991029248,\"mem_available_bytes\":3221225472,\"mem_total_bytes\":4096000000,\"cpu_temp_millic\":48500,\"throttled_flags\":0},\"units\":[{\"name\":\"big-apple-connect-box.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764852600000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-ping.service\",\"active_state\":\"inactive\",\"sub_state\":\"dead\",\"last_ran_at_ms\":1764854340000,\"program_failed\":false,\"exit_status\":0},{\"name\":\"big-apple-connect-box-self-check.service\",\"active_state\":\"active\",\"sub_state\":\"exited\",\"last_ran_at_ms\":1764768000000,\"program_failed\":false,\"exit_status\":0}],\"events\":[]}",
+      "body_trailing_spaces": 0,
+      "now_ms": 1764854400000,
+      "last_accepted_timestamp_ms": null,
+      "headers": {
+        "X-BAC-Device": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+        "X-BAC-Timestamp": "1764854400000",
+        "X-BAC-Signature": "Sbr8k2sudx+vy3hIsGAj3qyBNfx0IwRXjcYRcTt2cx8jnf6HyALsJ2gFArucUknh5Bb/+UuPUgVfWBbB3zrBDg=="
+      },
+      "expected_error": "INVALID_METHOD"
+    }
+  ]
+}

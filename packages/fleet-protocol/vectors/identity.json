@@ -1,0 +1,88 @@
+{
+  "description": "Canonical Ed25519 device identity and human-readable fingerprint test vectors.",
+  "valid": [
+    {
+      "name": "rfc8032_test_vector_1",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "fingerprint": "21FE-31DF-A154-A261"
+    },
+    {
+      "name": "rfc8032_test_vector_2",
+      "seed_hex": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+      "public_key_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+      "public_key_base64": "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
+      "device_id": "39f713d0a644253f04529421b9f51b9b08979d08295959c4f3990ee617f5139f",
+      "fingerprint": "39F7-13D0-A644-253F"
+    },
+    {
+      "name": "sequential_seed_00_to_1f",
+      "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "public_key_base64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+      "device_id": "56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c",
+      "fingerprint": "5647-5AA7-5463-474C"
+    }
+  ],
+  "invalid_public_keys": [
+    {
+      "name": "empty",
+      "public_key_base64": "",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "too_short_31_bytes",
+      "public_key_base64": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqg==",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "too_long_33_bytes",
+      "public_key_base64": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "missing_padding",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "urlsafe_base64",
+      "public_key_base64": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "non_canonical_trailing_bits",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURp=",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    },
+    {
+      "name": "embedded_whitespace",
+      "public_key_base64": "11qYAYKxCrfVS/7TyWQH\nOg7hcvPapiMlrwIaaPcHURo=",
+      "expected_error": "INVALID_PUBLIC_KEY"
+    }
+  ],
+  "invalid_device_ids": [
+    {
+      "name": "empty",
+      "device_id": ""
+    },
+    {
+      "name": "uppercase_hex",
+      "device_id": "21FE31DFA154A261626BF854046FD2271B7BED4B6ABE45AA58877EF47F9721B9"
+    },
+    {
+      "name": "too_short_63_chars",
+      "device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b"
+    },
+    {
+      "name": "too_long_65_chars",
+      "device_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b90"
+    },
+    {
+      "name": "non_hex_char",
+      "device_id": "g1fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    }
+  ]
+}

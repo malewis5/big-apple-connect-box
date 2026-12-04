@@ -17,6 +17,10 @@
       "outputs": ["bin/**"],
       "tags": ["ci"]
     },
+    "@bac/fleet-protocol#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
     "lint": {
       "tags": ["ci"]
     },
