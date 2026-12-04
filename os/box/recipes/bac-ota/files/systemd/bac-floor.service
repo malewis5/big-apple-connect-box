@@ -1,0 +1,12 @@
+[Unit]
+Description=Big Apple Connect OTA: advance monotonic downgrade floor and publish Rugix floor component
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=rugix-ctrl-daemon.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/bac/update-floor
+
+[Install]
+WantedBy=multi-user.target

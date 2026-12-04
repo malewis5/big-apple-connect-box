@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/main/schemas/rugix-bakery-recipe.schema.json
+
+description = "Configure Rugix Ctrl signing roots, daemon policy, pre-install floor compatibility, and release metadata."
+dependencies = ["core/rugix-ctrl", "core/rugix-ctrl-daemon"]
+after = ["core/rugix-ctrl", "core/rugix-ctrl-daemon"]
+
+[parameters]
+board = { default = "box-pi4", description = "Target board identifier written to /etc/bac-release (box-pi4 or box-pi4-bench)." }
+build = { default = "1", description = "Monotonic positive integer (>= 1) build number for /etc/bac-release and bac.os component." }
+version = { default = "0.0.0-dev", description = "Release version string written to /etc/bac-release." }
+floor = { default = "0", description = "Minimum allowed OS build floor written to /etc/bac-release and /etc/rugix/components/bac-floor-baseline.toml (must satisfy floor <= build)." }
+allow_bench_roots = { default = "false", description = "Bench-only override for box-pi4-bench allowing alternate signing roots via bench_roots_dir. Refused for box-pi4." }
+bench_roots_dir = { default = "", description = "Directory containing bench root.crt (and optional root-backup.crt) when allow_bench_roots=true on box-pi4-bench." }

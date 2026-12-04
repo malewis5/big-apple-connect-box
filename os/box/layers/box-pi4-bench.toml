@@ -1,0 +1,20 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/refs/heads/main/schemas/rugix-bakery-layer.schema.json
+
+# Local bench-only Raspberry Pi 4 layer.
+# Parameterizes bac-rugix for bench signing roots and layers SSH on top of
+# box-pi4-common for bench debugging. Supply your SSH public key and
+# bench_roots_dir at bake time via `--param-file` (never commit keys/certs).
+
+parent = "box-pi4-common"
+
+recipes = [
+    "bac-rugix",
+    "core/ssh",
+]
+
+[parameters.bac-rugix]
+board = "box-pi4-bench"
+allow_bench_roots = "true"
+
+[parameters."core/ssh"]
+root_authorized_keys = ""

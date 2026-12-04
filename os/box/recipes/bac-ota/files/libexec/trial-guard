@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BAC_TRIAL_FILE="${BAC_TRIAL_FILE:-/run/bac/trial}"
+RUGIX_CTRL="${RUGIX_CTRL:-rugix-ctrl}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+
+json="$("$RUGIX_CTRL" system info --json 2>/dev/null)"
+compact="$(printf '%s' "$json" | tr -d '[:space:]')"
+active_group="$(printf '%s' "$compact" | sed -n 's/.*"activeGroup":"\([^"]*\)".*/\1/p')"
+default_group="$(printf '%s' "$compact" | sed -n 's/.*"defaultGroup":"\([^"]*\)".*/\1/p')"
+
+if [ -z "$active_group" ] || [ -z "$default_group" ]; then
+  echo "trial-guard: could not parse activeGroup/defaultGroup from rugix-ctrl output" >&2
+  exit 1
+fi
+
+if [ "$active_group" != "$default_group" ]; then
+  dir="$(dirname "$BAC_TRIAL_FILE")"
+  mkdir -p "$dir"
+  tmp="$(mktemp "${dir}/.$(basename "$BAC_TRIAL_FILE").XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  printf 'active_group=%s\ndefault_group=%s\n' "$active_group" "$default_group" > "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$BAC_TRIAL_FILE"
+  trap - EXIT
+  "$SYSTEMCTL_BIN" start --no-block bac-trial-fallback.timer
+else
+  rm -f "$BAC_TRIAL_FILE"
+fi

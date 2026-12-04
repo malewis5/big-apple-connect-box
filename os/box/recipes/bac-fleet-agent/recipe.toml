@@ -1,0 +1,6 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/main/schemas/rugix-bakery-recipe.schema.json
+
+description = "Create unprivileged bac-fleet user and install hardened fleet-agent binary and systemd service."
+
+[parameters]
+binary_path = { default = "artifacts/fleet-agent", description = "Path to the prebuilt linux/arm64 fleet-agent binary (relative to RUGIX_PROJECT_DIR or absolute)." }

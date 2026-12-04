@@ -1,0 +1,14 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/refs/heads/main/schemas/rugix-bakery-layer.schema.json
+
+# Production Raspberry Pi 4 Model B layer.
+# No SSH server, no password logins, and production offline signing roots only.
+
+parent = "box-pi4-common"
+
+recipes = [
+    "bac-rugix",
+]
+
+[parameters.bac-rugix]
+board = "box-pi4"
+allow_bench_roots = "false"

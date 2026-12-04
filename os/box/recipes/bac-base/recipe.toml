@@ -1,0 +1,7 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/refs/heads/main/schemas/rugix-bakery-recipe.schema.json
+
+description = "Install CA certificates, disable SSH and password logins, configure Pi 4 hardware watchdog (S4), and declare Rugix persistent state."
+priority = 100
+dependencies = ["core/pkg-update"]
+after = ["core/rpi-raspios-setup"]
+before = ["core/pkg-cleanup"]

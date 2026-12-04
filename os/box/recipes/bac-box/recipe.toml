@@ -1,0 +1,7 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/main/schemas/rugix-bakery-recipe.schema.json
+
+description = "Install big-apple-connect-box binary, unchanged D10 systemd units, OTA drop-ins, and boot self-check."
+
+[parameters]
+binary_path = { default = "artifacts/big-apple-connect-box", description = "Path to the prebuilt linux/arm64 big-apple-connect-box binary (relative to RUGIX_PROJECT_DIR or absolute)." }
+deploy_dir = { default = "../../apps/box/deploy", description = "Path to apps/box/deploy containing the unchanged D10 systemd unit files (relative to RUGIX_PROJECT_DIR or absolute)." }

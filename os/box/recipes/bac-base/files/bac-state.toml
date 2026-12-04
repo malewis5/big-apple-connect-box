@@ -1,0 +1,16 @@
+#:schema https://raw.githubusercontent.com/rugix/rugix/refs/heads/main/schemas/rugix-ctrl-state.schema.json
+
+# Selective persistent state on the Rugix data partition.
+# ONLY these four directories persist across reboots and OTA updates.
+
+[[persist]]
+directory = "/var/lib/big-apple-connect-box"
+
+[[persist]]
+directory = "/var/lib/bac-fleet"
+
+[[persist]]
+directory = "/var/lib/bac-ota"
+
+[[persist]]
+directory = "/var/lib/systemd/timesync"
