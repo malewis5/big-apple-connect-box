@@ -1,0 +1,18 @@
+# Rugix Ctrl privileged operation daemon policy for Big Apple Connect boxes.
+# Upstream schema: crates/apps/rugix-ctrl/schemas/daemon.sidex
+#
+# Status queries and `rugix-ctrl update install` are always daemon-mediated for
+# members of `socket-group` without a separate feature flag.
+# `dangerously-insecure = false` refuses `--bundle-hash`, `--root-cert`,
+# `--insecure-skip-bundle-verification`, missing-block-index overrides, and
+# `--skip-compatibility-check` from unprivileged callers (S3).
+
+socket-path = "/run/rugix/ctrl.sock"
+socket-group = "rugix-daemon"
+dangerously-insecure = false
+
+[features]
+factory-reset = false
+system-commit = true
+system-reboot = true
+app-lifecycle = false
