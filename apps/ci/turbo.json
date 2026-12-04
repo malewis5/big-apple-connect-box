@@ -4,11 +4,11 @@
   "tasks": {
     "lint": {
       "dependsOn": ["^build"],
-      "tags": ["lint"]
+      "tags": ["ci"]
     },
     "test": {
       "dependsOn": ["^build"],
-      "tags": ["test"]
+      "tags": ["ci"]
     }
   }
 }
