@@ -1,6 +1,6 @@
 # OTA updates and fleet control plane (lean plan)
 
-Status: M0–M2 core merged and live on `main` (`F1` #52, `B1` #53, `C1` #54, `C2` #55, `C3` #57 live at `https://checkin.bigappleconnect.com`); `C4` (`apps/fleet`) in progress on `feat/ota-c4`. Next up after `C4`: `P1` (15m Schedule), `C5` (`apps/fleet-agent`), and `B2` (`os/box/` once Pi 4 is on the bench).
+Status: `F1` (#52), `B1` (#53), `C1` (#54), `C2` (#55), `C3` (#57), and `C4` (#58) merged on `main`; `C3` is live at `https://checkin.bigappleconnect.com` and `C4`'s dashboard is live at `https://fleet.bigappleconnect.com` (CI routes still need the `big-apple-connect-ota` Blob OIDC link, GitHub `fleet-signing` env, and a `box-image.yml` smoke run). Next without Pi 4 hardware: hygiene + `S1`/`S5`/`S8` stub smoke test, protocol freeze, `P1`, laptop-runnable half of `C5`, and offline `F3` CA ceremony; once Pi 4 is on the bench: `B2`–`B4` and Pi-specific `C5`/`P1` verification.
 
 Boxes we hand out sit in people's homes with nobody to maintain them. We need
 two things, kept as small and standard as possible for one maintainer and tens
@@ -100,7 +100,7 @@ packages/fleet-protocol/  openapi.yaml, generated Go/TS types, thin jose/go-jose
 | Compromised component | Can do | Cannot do |
 |---|---|---|
 | Vercel account, `apps/fleet`, Postgres, or Blob | Offer any CI-signed release; pause/stall updates; read box health | Install unsigned/untrusted code; read `scans.db` |
-| `apps/checkin` | Update runtime fields/attempts for enrolled boxes; see box IPs in transit | Self-approve boxes, swap keys, change channels/pins/holds, install code, read `scans.db` |
+| `apps/checkin` | Update runtime fields/attempts for enrolled boxes (including steering `P1` auto-advance/auto-bad via `update_attempts`); see box IPs in transit | Self-approve boxes, swap keys, change channels/pins/holds, install code, read `scans.db` |
 | GitHub Actions (`main` / `fleet-signing`) | Build, sign, and publish an image | Hide a build from the public repo/attestation log; forge offline roots |
 | One box's key | Send false health for that box; halt an active rollout | Spoof another box; install code anywhere |
 | Online signer key (`OTA_SIGNER_KEY_PEM`) | Sign an arbitrary build (requires backup root failover — see `docs/ota-signing-policy.md`) | Deliver without also compromising the control plane |
@@ -197,9 +197,12 @@ Required image settings from spikes:
    `/run/rugix/update-lock` release (`flock`, bounded by URL expiry / 3h flag
    expiry) before removing `/run/bac/download/updating` (S3).
 3. **Reboot:** Inside `reboot_window_utc`, right after a ping round and away
-   from the next speed test. If the offered build matches the locally recorded
-   verified spare-slot build and satisfies `/var/lib/bac-ota/floor`, skip
-   download and run `rugix-ctrl system reboot --spare`.
+   from the next speed test. Before rebooting, run a fresh check-in and confirm
+   the server still offers the same `attempt_id` (if `none` — e.g. `ota-paused`,
+   hold, or halted rollout — drop the staged attempt instead of rebooting into
+   it). If the offered build matches the locally recorded verified spare-slot
+   build and satisfies `/var/lib/bac-ota/floor`, skip download and run
+   `rugix-ctrl system reboot --spare`.
 4. **Trial & verify:** Boot root unit writes `/run/bac/trial` and arms a 45-min
    fallback reboot timer. `fleet-agent` starts at boot (gating only outbound
    HTTPS on `/run/systemd/timesync/synchronized`) and polls a shared local-gate
@@ -263,9 +266,11 @@ compact EdDSA JWS**.
     that key.
   - On `POST /v1/checkin`, server requires `devices.status = 'active'` (pending
     boxes get `403` `pending` and back off; rejected/unknown boxes get `403`
-    `rejected` and may re-enroll in a new window), verifies signature against
-    `devices.public_key`, checks `path === "/v1/checkin"`, `|now_ms - iat_ms| <= 300_000`,
-    and atomically enforces `iat_ms > devices.last_checkin_ts_ms` in Postgres.
+    `rejected` and may re-enroll in a new window; retired boxes get `403`
+    `retired` and keep polling without re-enrolling so Reactivate can revive
+    them), verifies signature against `devices.public_key`, checks
+    `path === "/v1/checkin"`, `|now_ms - iat_ms| <= 300_000`, and atomically
+    enforces `iat_ms > devices.last_checkin_ts_ms` in Postgres.
   - `fleet-agent` serializes all outbound requests, generates a fresh `iat_ms`
     on retries, sets `User-Agent: bac-fleet-agent/<version>` (S7), and both
     sides clamp `checkin_interval_s` to `60`–`3600`s.
@@ -413,7 +418,7 @@ revisit before the 2028 rotation if >1-year rollbacks are ever needed.)
    release (enforcing monotonic `build`, `floor <= build`, and `floor` marked
    `good` or `0`). Mint a fresh GitHub OIDC token per API call, sent in both
    `x-vercel-trusted-oidc-idp-token` (Trusted Sources edge check pinned to
-   `aud`, `repository`, `ref`, `workflow_ref`, `environment`,
+   `aud`, `repository`, `repository_id`, `ref`, `workflow_ref`, `environment`,
    `to.slugs: ["production"]`) and `Authorization: Bearer <token>`. Route-level
    JWT verification against GitHub's JWKS explicitly enforces `iss`, custom
    `aud`, `repository_id`, `ref` (`refs/heads/main`), `workflow_ref`, and
@@ -442,13 +447,13 @@ Before the first managed box leaves the bench, update `README.md`,
 | M1 | B1 | `apps/box`: `version`, `self-check`, `--save-ok`, flag checks, schema tests | Merged (#53) |
 | M1 | B2 | `os/box/`: Rugix Bakery Pi 4 image (no SSH in `box-pi4`), watchdog, floor unit, `rugix-ctrl-daemon`, SBOM/notices | Bench-verify `tryboot`, delta install, watchdog (S2/S4/S10) |
 | M1 | B3 | `box-image.yml`: bake + sign + attest job (`box-pi4` only) | Never builds/signs `box-pi4-bench` |
-| M1 | B4 | Bench runbook: manual update, rollback, unsigned bundle refused, watchdog fallback, floor rejection | End-to-end bench gate before M2 |
+| M1 | B4 | Bench runbook: manual update, rollback, unsigned bundle refused, watchdog fallback, floor rejection | End-to-end Pi 4 bench gate before boxes leave the bench |
 | M2 | C1 | `packages/fleet-db`: 6 Drizzle tables + `drizzle-kit` migrations + column-scoped `roles.sql` + PGlite tests | Merged (#54) |
 | M2 | C2 | `packages/fleet-protocol`: OpenAPI 3.0.3 + pinned `oapi-codegen` (Go) + Zod (TS) + `jose`/`go-jose` JWS + 1 golden fixture | Merged (#55) |
 | M2 | C3 | `apps/checkin`: `/v1/enroll` + `/v1/checkin` (`status = 'active'` check, Firewall no-challenge S7, `ota-paused`) | Merged (#57) & live at `https://checkin.bigappleconnect.com` (Neon `bac_checkin`, Blob OIDC, Flags, Firewall S7 live-verified) |
-| M2 | C4 | `apps/fleet`: Deployment Protection, `proxy.ts` CI-token admin guard, 3-page dashboard, CI Blob/register routes | In progress (`feat/ota-c4`); live `S1`/`S5`/`S8` smoke checks run once `box-image.yml` (`B3`) exists or via dedicated smoke test |
-| M2 | C5 | `apps/fleet-agent`: enroll, serialized check-in, download/lock/spare-slot handling (S3), trial/commit/rollback, `vcgencmd` (S11) | Zero SQLite deps; full bench fault matrix |
-| M3 | P1 | 15-minute rollout/alert/cleanup Schedule + `canary` auto-rollout + `stable` staged promotion + spare-slot rollback | Verified end-to-end on bench boxes |
+| M2 | C4 | `apps/fleet`: Deployment Protection, `proxy.ts` CI-token admin guard, 3-page dashboard, CI Blob/register routes, `canary` auto-rollout | Merged (#58); dashboard live at `https://fleet.bigappleconnect.com` (`ssoProtection: all`, Trusted Sources, Neon, Flags Project Connection); remaining: Blob OIDC link + live `S1`/`S5`/`S8` smoke test |
+| M2 | C5 | `apps/fleet-agent`: enroll, serialized check-in, reboot re-confirm, download/lock/spare-slot handling (S3), trial/commit/rollback, `vcgencmd` (S11) | Zero SQLite deps; hardware-independent half can run against live `checkin` before Pi 4 arrives |
+| M3 | P1 | 15-minute rollout/alert/cleanup Schedule: `stable` stage advance/halt, open-attempt expiry, `bundle_pruned_at`, Resend alerts, spare-slot rollback | Pure PGlite-tested evaluator + cron route (`canary` auto-rollout already shipped in C4) |
 | M3 | P2 | Privacy copy updates (`apps/web`, `README`, `SECURITY`, `apps/box/README`) + public `stable` release list | Required before any box leaves the bench |
 
 ### Bench verification matrix (gate for B4 / C5 / P1)
@@ -467,21 +472,21 @@ Before the first managed box leaves the bench, update `README.md`,
 
 | # | Question | Verified answer / adopted design | Remaining live/bench check |
 |---|---|---|---|
-| S1 | Private Blob `206 Partial Content` + `If-Match` for `rugix-ctrl`? | `rugix-ctrl` never sends `HEAD`; probes `GET Range: bytes=0-0` + `If-Match`, falls back to `200`. | Smoke-test private Blob presigned `GET` `206`/`If-Match` in C4. |
+| S1 | Private Blob `206 Partial Content` + `If-Match` for `rugix-ctrl`? | `rugix-ctrl` never sends `HEAD`; probes `GET Range: bytes=0-0` + `If-Match`, falls back to `200`. | Smoke-test private Blob presigned `GET` `206`/`If-Match` via stub `box-image.yml` (before `P1`/`C5`). |
 | S2 | Bundle size (<512 MB Blob cache?), bake time, delta savings? | Pi OS Lite bundles likely ~470–650 MB; adopt `[install] auto-index = true` so factory-flashed boxes use deltas. | Measure exact `.rugixb` size, bake time, and delta ratio in B2/B3. |
 | S3 | `rugix-ctrl-daemon` policy & download cancel? | Refuses override flags when `dangerously-insecure = false`; no cancel RPC. Adopt `2h15m` signed URL + 2h timeout + `flock` wait on `/run/rugix/update-lock` before clearing flag. | Verify lock release on bench in C5. |
 | S4 | Pi 4 watchdog fallback on hung trial? | `tryboot` is one-shot; `bcm2835_wdt` max heartbeat 15.999 s. Adopt `kernel_watchdog_timeout=120`, `panic=10 bcm2835_wdt.nowayout=1`, `RuntimeWatchdogSec=14s`, `RebootWatchdogSec=30s`. | Fault-inject kernel/initramfs/systemd hangs on Pi 4 in B2/B4. |
-| S5 | Vercel Trusted Sources + GitHub OIDC? | Pin `aud`, `repository`, `ref`, `workflow_ref`, `environment`, `to.slugs: ["production"]` (not `sub`). Send fresh token per call in both `x-vercel-trusted-oidc-idp-token` and `Authorization: Bearer`; route verifies `iss`, custom `aud`, `repository_id`, `ref`, `workflow_ref`, `environment`. | Live OIDC smoke test in C4. |
+| S5 | Vercel Trusted Sources + GitHub OIDC? | Pin `aud`, `repository`, `repository_id`, `ref`, `workflow_ref`, `environment`, `to.slugs: ["production"]` (not `sub`). Send fresh token per call in both `x-vercel-trusted-oidc-idp-token` and `Authorization: Bearer`; route verifies `iss`, `aud`, `repository_id`, `ref`, `workflow_ref`, `environment`, `event_name`, `exp`/`iat`. | Trusted Sources rule configured on `big-apple-connect-fleet` (2026-12-04); live GitHub Actions OIDC + `proxy.ts` header-forwarding smoke test in `B3`. |
 | S6 | Neon Marketplace roles / OIDC? | Neon Vercel OIDC not shipped yet; Console/API roles get `neon_superuser`. Use static SQL `CREATE ROLE` + column-scoped grants for `bac_checkin` stored as Sensitive `DATABASE_URL`. | Provisioned (`big-apple-connect-fleet`) & live-verified as `bac_checkin` (2026-12-04); revisit when Neon ships OIDC. |
 | S7 | Vercel Firewall blocking Go client? | Keep `apps/checkin` Bot Protection Off, Attack Mode Off, rate limits returning `429`/`deny` (never `challenge`), explicit `User-Agent`. | Verified live (2026-12-04) via Go `net/http` against `https://checkin.bigappleconnect.com` (`GET`/other -> `403`, `POST /v1/*` -> JSON `400`/`403`, zero challenge). |
-| S8 | >100 MB multipart presigned upload to private Blob? | Confirmed in `@vercel/blob >= 2.4.0` (`uploadPresigned` + `handleUploadPresigned` over OIDC; attach `BLOB_WEBHOOK_PUBLIC_KEY`, omit `onUploadCompleted`, validate exact `pathname`, `allowOverwrite: false`). | Live >100 MB upload test in C4. |
+| S8 | >100 MB multipart presigned upload to private Blob? | Confirmed in `@vercel/blob >= 2.4.0` (`uploadPresigned` + `handleUploadPresigned` over OIDC; attach `BLOB_WEBHOOK_PUBLIC_KEY`, omit `onUploadCompleted`, validate exact `pathname`, `allowOverwrite: false`). | Live >100 MB upload smoke test via stub `box-image.yml` (before `P1`/`C5`). |
 | S9 | Raspberry Pi OS distribution compliance? | Requires `core/sbom`, `packages.tsv`, `NOTICES` (`LICENCE.broadcom`), self-hosted exact matching GPL/LGPL sources for >=3 years, and written offer with shipped boxes. | Included in B2/B3. |
 | S10 | Pre-install floor check in Rugix? | Signed `components/bac-os.toml` + `/run/rugix/components/bac-floor.toml` + `require-bundle-components = true` blocks below-floor installs before writing spare slot. Keep root `pre-commit` backup. | Verify rejection on bench in B4. |
 | S11 | Pi 4 throttling flags without `vcgencmd`? | Kernel sysfs only exposes last-2s under-voltage; use `vcgencmd get_throttled` (or `/dev/vcio`) with `SupplementaryGroups=video` + thermal sysfs for CPU temp. | Verify on Pi 4 bench in C5. |
 
 ## Out of scope (v1)
 
-- Local resident web UI / HTTPS (`PLAN-local-https.md`: `box.local` QR flow) — reconcile its LAN IP/key model before shipping.
+- Local resident web UI / HTTPS (`box.local` QR flow) — separate design; reconcile its LAN IP/key model before shipping.
 - Re-signing old `stable` bundles (`mode=resign` — revisit before the 2028 signer rotation if >1-year rollbacks are needed).
 - Multi-admin auth (`Sign in with Vercel` — add if a second admin joins).
 - Wi-Fi boxes, app-only Rugix bundles, verified boot / disk encryption, and collecting measurements.

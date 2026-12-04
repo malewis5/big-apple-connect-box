@@ -23,4 +23,6 @@ fi
 
 # Warm the Go module cache inside the repo snapshot so parallel tasks don't
 # re-download dependencies.
-(cd "$root/apps/box" && GOMODCACHE="$mod_dir" GOCACHE="${GOCACHE:-/tmp/go-build}" "$go_dir/bin/go" mod download)
+for mod in apps/box packages/fleet-protocol; do
+  (cd "$root/$mod" && GOMODCACHE="$mod_dir" GOCACHE="${GOCACHE:-/tmp/go-build}" "$go_dir/bin/go" mod download)
+done

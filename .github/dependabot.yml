@@ -56,6 +56,21 @@ updates:
       go:
         update-types: [minor, patch]
 
+  # Shared Go/TS fleet protocol module (go-jose).
+  - package-ecosystem: gomod
+    directory: /packages/fleet-protocol
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go:
+        update-types: [minor, patch]
+
   # The actions the workflows use.
   - package-ecosystem: github-actions
     directory: /
