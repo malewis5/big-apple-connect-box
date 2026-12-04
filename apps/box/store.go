@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS pings (
 	target             TEXT    NOT NULL, -- the address pinged
 	received           INTEGER NOT NULL, -- replies ping counted; 0 too when it printed no count
 	rtt_ms             REAL,             -- the reply's round-trip time
-	output             TEXT              -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	output             TEXT,             -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1)) -- whether an OTA download or uncommitted trial boot was active
 ) STRICT;
 
 -- One row per DNS lookup: what domain was looked up through the box's
@@ -76,15 +77,22 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 ) STRICT;
 `
 
-// scanMigrations adds columns introduced after the initial scans table to
-// databases created by older builds.
-var scanMigrations = []struct {
+// tables are the tables in scans.db that this build reads and writes.
+var tables = []string{"scans", "pings", "dns_lookups"}
+
+// migrations adds columns introduced after a table's initial schema to
+// databases created by older builds. Every migration must be strictly additive
+// and safe for the previous release to keep writing against after a rollback:
+// new NOT NULL columns must carry a DEFAULT.
+var migrations = []struct {
+	table  string
 	column string
 	ddl    string
 }{
-	{"interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
-	{"link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
-	{"link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
+	{"scans", "interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
+	{"scans", "link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
+	{"scans", "link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
+	{"pings", "update_in_progress", "ALTER TABLE pings ADD COLUMN update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))"},
 }
 
 // A Scan is one run of the M-Lab test.
@@ -113,17 +121,39 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("create tables in %s: %w", path, err)
 	}
-	if err := migrateScans(db); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	return db, nil
 }
 
-func migrateScans(db *sql.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(scans)`)
+func migrate(db *sql.DB) error {
+	columnsByTable := map[string]map[string]bool{}
+	for _, m := range migrations {
+		have, ok := columnsByTable[m.table]
+		if !ok {
+			var err error
+			have, err = tableColumns(db, m.table)
+			if err != nil {
+				return err
+			}
+			columnsByTable[m.table] = have
+		}
+		if !have[m.column] {
+			if _, err := db.Exec(m.ddl); err != nil {
+				return err
+			}
+			have[m.column] = true
+		}
+	}
+	return nil
+}
+
+func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	have := map[string]bool{}
 	for rows.Next() {
@@ -133,24 +163,59 @@ func migrateScans(db *sql.DB) error {
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		have[name] = true
 	}
 	if err := rows.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return have, nil
+}
+
+// selfCheck opens the database at path the same way a scan does, applies any
+// migrations, and reads up to one row from each table. It exits cleanly on an
+// empty database as well as a populated one.
+func selfCheck(path string) error {
+	db, err := openDB(path)
+	if err != nil {
 		return err
 	}
-	for _, m := range scanMigrations {
-		if !have[m.column] {
-			if _, err := db.Exec(m.ddl); err != nil {
-				return err
-			}
+	defer db.Close()
+
+	for _, table := range tables {
+		if err := readOneRow(db, table); err != nil {
+			return fmt.Errorf("self-check %s: %w", table, err)
 		}
 	}
 	return nil
+}
+
+func readOneRow(db *sql.DB, table string) error {
+	rows, err := db.Query("SELECT * FROM " + table + " LIMIT 1")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	if rows.Next() {
+		values := make([]any, len(cols))
+		pointers := make([]any, len(cols))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // save stores a scan and returns its id.
@@ -191,10 +256,10 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
 	defer tx.Rollback()
 	for _, p := range pings {
 		_, err := tx.Exec(`
-			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output, update_in_progress)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			p.At.UTC().Format(timeFormat), p.ClockSynchronized, p.BootID, p.Uptime, p.Version,
-			p.Target, p.Received, p.RTT, text(p.Output),
+			p.Target, p.Received, p.RTT, text(p.Output), p.UpdateInProgress,
 		)
 		if err != nil {
 			return fmt.Errorf("save pings: %w", err)

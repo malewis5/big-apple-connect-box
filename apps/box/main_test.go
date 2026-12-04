@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -257,7 +259,7 @@ func TestRunFailed(t *testing.T) {
 	noRoute := errors.New("no route to host")
 	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
 
-	err := run(path, client, piHost(map[string]string{}))
+	err := run(path, client, piHost(map[string]string{}), false)
 
 	const reason = "download: no route to host\nupload: no route to host"
 	if want := "scan 1 failed: " + reason; err == nil || err.Error() != want {
@@ -266,6 +268,42 @@ func TestRunFailed(t *testing.T) {
 	want := [][]any{{int64(0), reason, version, nil, nil, "eth0", "ethernet", int64(1000)}}
 	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
 		t.Errorf("saved:\n got  %v\n want %v", got, want)
+	}
+}
+
+// With --save-ok, a failed scan that is saved to scans.db returns nil so the
+// systemd unit does not leak measurement outcomes through its exit status.
+func TestRunFailedSaveOK(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	noRoute := errors.New("no route to host")
+	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
+
+	if err := run(path, client, piHost(map[string]string{}), true); err != nil {
+		t.Errorf("error %v, want nil with --save-ok", err)
+	}
+	const reason = "download: no route to host\nupload: no route to host"
+	want := [][]any{{int64(0), reason, version, nil, nil, "eth0", "ethernet", int64(1000)}}
+	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved:\n got  %v\n want %v", got, want)
+	}
+}
+
+// Even with --save-ok, failing to save to scans.db is still an error.
+func TestRunSaveOKFailsWhenSaveFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER block_scans BEFORE INSERT ON scans BEGIN SELECT RAISE(ABORT, 'disk full'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	noRoute := errors.New("no route to host")
+	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
+	if err := run(path, client, piHost(map[string]string{}), true); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("error %v, want save error mentioning disk full", err)
 	}
 }
 
@@ -284,31 +322,100 @@ func savedScans(t *testing.T, path string) [][]any {
 // A scan that passed is saved with what it measured and no error, and run
 // returns none.
 func TestRunPassed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	client := &fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
-		spec.TestDownload: downloaded(10 * time.Second),
-		spec.TestUpload:   uploaded(10 * time.Second),
-	}}
+	for _, saveOK := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		client := &fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
+			spec.TestDownload: downloaded(10 * time.Second),
+			spec.TestUpload:   uploaded(10 * time.Second),
+		}}
 
-	if err := run(path, client, piHost(map[string]string{})); err != nil {
-		t.Errorf("error %v, want none", err)
-	}
-	want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
-	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
-		t.Errorf("saved:\n got  %v\n want %v", got, want)
+		if err := run(path, client, piHost(map[string]string{}), saveOK); err != nil {
+			t.Errorf("saveOK=%v: error %v, want none", saveOK, err)
+		}
+		want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
+		if got := savedScans(t, path); !reflect.DeepEqual(got, want) {
+			t.Errorf("saveOK=%v saved:\n got  %v\n want %v", saveOK, got, want)
+		}
 	}
 }
 
 // When the database can't be opened there is nowhere to save a scan, so no
-// test is run.
+// test is run — even with --save-ok.
 func TestRunCannotOpenDatabase(t *testing.T) {
-	client := &fakeClient{}
-	err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client, piHost(map[string]string{}))
-	if err == nil {
-		t.Error("no error, want one")
+	for _, saveOK := range []bool{false, true} {
+		client := &fakeClient{}
+		err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client, piHost(map[string]string{}), saveOK)
+		if err == nil {
+			t.Errorf("saveOK=%v: no error, want one", saveOK)
+		}
+		if len(client.started) != 0 {
+			t.Errorf("saveOK=%v: started %v, want nothing", saveOK, client.started)
+		}
 	}
-	if len(client.started) != 0 {
-		t.Errorf("started %v, want nothing", client.started)
+}
+
+// When an OTA trial boot or active download flag is present, run skips the
+// speed test cleanly with nil error, without starting a test or touching scans.db.
+// A stale download flag (>3h old) does not skip the test.
+func TestRunSkipsDuringUpdate(t *testing.T) {
+	baseNow := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+
+	for _, c := range []struct {
+		name       string
+		modTimes   map[string]time.Time
+		wantSkip   bool
+		wantScans  int
+		wantStarts int
+	}{
+		{
+			name:       "trial flag skips speed test",
+			modTimes:   map[string]time.Time{"/run/bac/trial": baseNow.Add(-10 * time.Minute)},
+			wantSkip:   true,
+			wantScans:  0,
+			wantStarts: 0,
+		},
+		{
+			name:       "fresh download flag skips speed test",
+			modTimes:   map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-90 * time.Minute)},
+			wantSkip:   true,
+			wantScans:  0,
+			wantStarts: 0,
+		},
+		{
+			name:       "expired download flag (>3h) runs speed test normally",
+			modTimes:   map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-3*time.Hour - time.Minute)},
+			wantSkip:   false,
+			wantScans:  1,
+			wantStarts: 2,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "scans.db")
+			client := &fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
+				spec.TestDownload: downloaded(10 * time.Second),
+				spec.TestUpload:   uploaded(10 * time.Second),
+			}}
+			h := piHost(map[string]string{})
+			h.now = baseNow
+			h.modTimes = c.modTimes
+
+			if err := run(path, client, h, false); err != nil {
+				t.Fatalf("run error: %v", err)
+			}
+			if len(client.started) != c.wantStarts {
+				t.Errorf("started %d test halves (%v), want %d", len(client.started), client.started, c.wantStarts)
+			}
+			_, statErr := os.Stat(path)
+			if c.wantSkip {
+				if statErr == nil {
+					t.Error("scans.db was created on skipped scan")
+				}
+				return
+			}
+			if got := len(savedScans(t, path)); got != c.wantScans {
+				t.Errorf("saved %d scans, want %d", got, c.wantScans)
+			}
+		})
 	}
 }
 
@@ -342,12 +449,70 @@ func TestRunTestCannotConnect(t *testing.T) {
 // through to a scan, which is a real speed test.
 func TestStartUnknownArgument(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}} {
+	for _, args := range [][]string{
+		{"pings"},
+		{"ping", "now"},
+		{"ping", "--save-ok"},
+		{"--save-ok", "ping"},
+		{"version", "extra"},
+		{"self-check", "extra"},
+		{"--help"},
+		{""},
+	} {
 		if err := start(args); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: error %v, want the usage", args, err)
 		}
 	}
 	if _, err := os.Stat(databasePath); err == nil {
 		t.Error("a database was created")
+	}
+}
+
+func TestStartVersion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	t.Cleanup(func() { os.Stdout = origStdout })
+
+	runErr := start([]string{"version"})
+	w.Close()
+	os.Stdout = origStdout
+
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	if runErr != nil {
+		t.Fatalf("start(version) error: %v", runErr)
+	}
+	if got, want := buf.String(), version+"\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(databasePath); err == nil {
+		t.Error("version created scans.db")
+	}
+}
+
+func TestStartSelfCheck(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := start([]string{"self-check"}); err != nil {
+		t.Fatalf("start(self-check) error: %v", err)
+	}
+	if _, err := os.Stat(databasePath); err != nil {
+		t.Fatalf("self-check did not open/create scans.db: %v", err)
+	}
+
+	// Corrupting scans.db causes self-check to fail.
+	if err := os.WriteFile(databasePath, []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := start([]string{"self-check"}); err == nil {
+		t.Error("start(self-check) succeeded on corrupt scans.db, want error")
 	}
 }

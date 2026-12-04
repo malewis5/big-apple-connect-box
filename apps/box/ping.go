@@ -42,6 +42,9 @@ type Ping struct {
 	// Output is what ping printed, or why it couldn't be run, kept when
 	// there was no reply time to read.
 	Output string
+	// UpdateInProgress is whether an OTA download or uncommitted trial boot
+	// was active when the round began.
+	UpdateInProgress bool
 }
 
 // runPings runs one round of pings and DNS lookups on h and saves them to the
@@ -90,7 +93,13 @@ func pingRound(h host) ([]Ping, error) {
 	// other way round, a clock set between the two would be saved as it was
 	// before, and marked as set.
 	_, err := h.ReadFile(synchronizedPath)
-	round := Ping{ClockSynchronized: err == nil, At: h.Now(), Version: version}
+	now := h.Now()
+	round := Ping{
+		ClockSynchronized: err == nil,
+		At:                now,
+		Version:           version,
+		UpdateInProgress:  updateInProgress(h, updateFlagDir, now),
+	}
 
 	bootID, err := h.ReadFile(bootIDPath)
 	if err != nil {

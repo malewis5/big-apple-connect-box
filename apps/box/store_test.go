@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -153,8 +154,11 @@ func TestSavePings(t *testing.T) {
 	router, internet := round, round
 	router.Target, router.Received, router.RTT = "192.168.0.1", 1, number(0.283)
 	internet.Target, internet.Output = "1.1.1.1", "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
-	// A later round, before the clock was set.
-	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
+	// A later round, before the clock was set, during an OTA trial boot.
+	unset := Ping{
+		At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7",
+		Target: "8.8.8.8", Output: "ping: connect: Network is unreachable", UpdateInProgress: true,
+	}
 
 	if err := savePings(db, []Ping{router, internet}); err != nil {
 		t.Fatal(err)
@@ -164,9 +168,9 @@ func TestSavePings(t *testing.T) {
 	}
 
 	want := [][]any{
-		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil},
-		{int64(2), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "1.1.1.1", int64(0), nil, "1 packets transmitted, 0 received, 100% packet loss, time 0ms"},
-		{int64(3), "2026-11-20T15:42:00.012Z", int64(0), "7c1e", 48.25, "cc63008199f7", "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable"},
+		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil, int64(0)},
+		{int64(2), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "1.1.1.1", int64(0), nil, "1 packets transmitted, 0 received, 100% packet loss, time 0ms", int64(0)},
+		{int64(3), "2026-11-20T15:42:00.012Z", int64(0), "7c1e", 48.25, "cc63008199f7", "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable", int64(1)},
 	}
 	if got := readRows(t, db, `SELECT * FROM pings ORDER BY id`); !reflect.DeepEqual(got, want) {
 		t.Errorf("pings:\n got  %v\n want %v", got, want)
@@ -320,3 +324,55 @@ func TestMigrateExistingDatabase(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+func TestSelfCheck(t *testing.T) {
+	t.Run("fresh empty database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		if err := selfCheck(path); err != nil {
+			t.Fatalf("selfCheck on fresh db: %v", err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("expected database to be created: %v", err)
+		}
+	})
+
+	t.Run("populated database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		db, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+		if _, err := save(db, Scan{StartedAt: now, CompletedAt: now, Version: "v1", Passed: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveRound(db,
+			[]Ping{{At: now, ClockSynchronized: true, BootID: "b1", Uptime: 10, Version: "v1", Target: "1.1.1.1", Received: 1, RTT: number(1.5), UpdateInProgress: true}},
+			[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "b1", Uptime: 10, Version: "v1", Name: "cloudflare.com", Resolved: true, RTT: number(2.5)}},
+		); err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+
+		if err := selfCheck(path); err != nil {
+			t.Fatalf("selfCheck on populated db: %v", err)
+		}
+	})
+
+	t.Run("missing parent directory fails", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "missing", "scans.db")
+		if err := selfCheck(path); err == nil {
+			t.Error("selfCheck succeeded for missing directory, want error")
+		}
+	})
+
+	t.Run("corrupt database file fails", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "scans.db")
+		if err := os.WriteFile(path, []byte("not a sqlite database"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := selfCheck(path); err == nil {
+			t.Error("selfCheck succeeded on corrupt file, want error")
+		}
+	})
+}

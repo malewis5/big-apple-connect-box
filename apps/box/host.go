@@ -14,6 +14,9 @@ import (
 type host interface {
 	Now() time.Time
 	ReadFile(path string) (string, error)
+	// ModTime returns the modification time of path, or an error if it does
+	// not exist or cannot be inspected.
+	ModTime(path string) (time.Time, error)
 	// Run runs a command and returns everything it printed. When the
 	// command can't be run, Run returns the reason instead.
 	Run(name string, args ...string) string
@@ -30,6 +33,14 @@ func (system) Now() time.Time { return time.Now() }
 func (system) ReadFile(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	return string(content), err
+}
+
+func (system) ModTime(path string) (time.Time, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
 }
 
 func (system) Run(name string, args ...string) string {

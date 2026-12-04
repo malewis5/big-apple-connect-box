@@ -47,6 +47,27 @@ func TestSystemReadFile(t *testing.T) {
 	}
 }
 
+func TestSystemModTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flag")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 12, 4, 10, 30, 0, 0, time.UTC)
+	if err := os.Chtimes(path, want, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := (system{}).ModTime(path)
+	if err != nil {
+		t.Fatalf("ModTime error: %v", err)
+	}
+	if !got.Equal(want) {
+		t.Errorf("ModTime = %s, want %s", got, want)
+	}
+	if _, err := (system{}).ModTime(path + ".missing"); err == nil {
+		t.Error("no error for a missing file")
+	}
+}
+
 func TestSystemNow(t *testing.T) {
 	before := time.Now()
 	if got := (system{}).Now(); got.Before(before) || got.After(time.Now()) {

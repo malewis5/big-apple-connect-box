@@ -19,10 +19,11 @@ type fakeLookup struct {
 
 // fakeHost is a box with the files, command outputs and DNS answers given.
 type fakeHost struct {
-	now     time.Time
-	files   map[string]string
-	outputs map[string]string     // what each command line prints
-	lookups map[string]fakeLookup // what each DNS name returns
+	now      time.Time
+	files    map[string]string
+	modTimes map[string]time.Time
+	outputs  map[string]string     // what each command line prints
+	lookups  map[string]fakeLookup // what each DNS name returns
 
 	ran   []string // the command lines run, in order
 	calls []string // everything asked of the box, in order
@@ -43,6 +44,17 @@ func (h *fakeHost) ReadFile(path string) (string, error) {
 		return "", fs.ErrNotExist
 	}
 	return content, nil
+}
+
+func (h *fakeHost) ModTime(path string) (time.Time, error) {
+	h.calls = append(h.calls, "stat "+path)
+	if mt, ok := h.modTimes[path]; ok {
+		return mt, nil
+	}
+	if _, ok := h.files[path]; ok {
+		return h.now, nil
+	}
+	return time.Time{}, fs.ErrNotExist
 }
 
 func (h *fakeHost) Run(name string, args ...string) string {
@@ -182,6 +194,7 @@ func TestPingRound(t *testing.T) {
 	// round, a clock set between the two would be saved wrong and marked right.
 	want := []string{
 		"read /run/systemd/timesync/synchronized", "clock",
+		"stat /run/bac/trial", "stat /run/bac/download/updating",
 		"read /proc/sys/kernel/random/boot_id", "read /proc/uptime",
 		"run " + showRoute, "run " + pingRouter, "run " + pingOne, "run " + pingEight,
 	}
@@ -275,11 +288,11 @@ func TestRunPings(t *testing.T) {
 	}
 	defer db.Close()
 	wantPings := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", int64(1), 0.283, nil},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "1.1.1.1", int64(0), nil, strings.TrimSpace(pingNoReply)},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable"},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", int64(1), 0.283, nil, int64(0)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "1.1.1.1", int64(0), nil, strings.TrimSpace(pingNoReply), int64(0)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable", int64(0)},
 	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output FROM pings ORDER BY id`); !reflect.DeepEqual(got, wantPings) {
+	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output, update_in_progress FROM pings ORDER BY id`); !reflect.DeepEqual(got, wantPings) {
 		t.Errorf("saved pings:\n got  %v\n want %v", got, wantPings)
 	}
 	wantDNS := [][]any{
@@ -317,5 +330,62 @@ func TestRunPingsUnreadableBox(t *testing.T) {
 	defer db.Close()
 	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
 		t.Errorf("%d pings saved, want none", n)
+	}
+}
+
+// Ping rounds still run while an OTA trial or active download is in progress,
+// and record update_in_progress = 1 so they cannot be mistaken for ISP outages.
+func TestRunPingsUpdateInProgress(t *testing.T) {
+	baseNow := time.Date(2026, 11, 20, 15, 41, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name     string
+		modTimes map[string]time.Time
+		wantFlag int64
+	}{
+		{
+			name:     "trial flag active",
+			modTimes: map[string]time.Time{"/run/bac/trial": baseNow.Add(-5 * time.Minute)},
+			wantFlag: 1,
+		},
+		{
+			name:     "download flag active",
+			modTimes: map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-1 * time.Hour)},
+			wantFlag: 1,
+		},
+		{
+			name:     "download flag expired (>3h)",
+			modTimes: map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-4 * time.Hour)},
+			wantFlag: 0,
+		},
+		{
+			name:     "no flag",
+			wantFlag: 0,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "scans.db")
+			host := piHost(map[string]string{pingRouter: pingReply, pingOne: pingNoReply, pingEight: pingNoReply})
+			host.now = baseNow
+			host.modTimes = c.modTimes
+
+			if err := runPings(path, host); err != nil {
+				t.Fatalf("runPings error: %v", err)
+			}
+			db, err := openDB(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+
+			got := readRows(t, db, `SELECT target, update_in_progress FROM pings ORDER BY id`)
+			want := [][]any{
+				{"192.168.0.1", c.wantFlag},
+				{"1.1.1.1", c.wantFlag},
+				{"8.8.8.8", c.wantFlag},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("saved pings:\n got  %v\n want %v", got, want)
+			}
+		})
 	}
 }
