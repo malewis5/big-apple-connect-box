@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BAC_RELEASE_FILE="${BAC_RELEASE_FILE:-/etc/bac-release}"
+BAC_FLOOR_FILE="${BAC_FLOOR_FILE:-/var/lib/bac-ota/floor}"
+BAC_FLOOR_COMPONENT_FILE="${BAC_FLOOR_COMPONENT_FILE:-/run/rugix/components/bac-floor.toml}"
+RUGIX_CTRL="${RUGIX_CTRL:-rugix-ctrl}"
+
+assume_committed=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --committed)
+      assume_committed=1
+      ;;
+    *)
+      echo "update-floor: unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+read_release_key() {
+  local file="$1"
+  local want="$2"
+  local line key val
+  if [ ! -r "$file" ]; then
+    return 1
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [ "$key" = "$want" ]; then
+      # Strip matching surrounding single or double quotes if present.
+      case "$val" in
+        \"*\") val="${val#\"}"; val="${val%\"}" ;;
+        \'*\') val="${val#\'}"; val="${val%\'}" ;;
+      esac
+      printf '%s\n' "$val"
+      return 0
+    fi
+  done < "$file"
+  return 1
+}
+
+is_uint() {
+  [[ "$1" =~ ^[0-9]+$ ]]
+}
+
+check_committed() {
+  local json compact active_group default_group
+  if ! json="$("$RUGIX_CTRL" system info --json 2>/dev/null)"; then
+    echo "update-floor: failed to query rugix-ctrl system info" >&2
+    return 2
+  fi
+  compact="$(printf '%s' "$json" | tr -d '[:space:]')"
+  active_group="$(printf '%s' "$compact" | sed -n 's/.*"activeGroup":"\([^"]*\)".*/\1/p')"
+  default_group="$(printf '%s' "$compact" | sed -n 's/.*"defaultGroup":"\([^"]*\)".*/\1/p')"
+  if [ -z "$active_group" ] || [ -z "$default_group" ]; then
+    echo "update-floor: could not parse activeGroup/defaultGroup from rugix-ctrl output" >&2
+    return 2
+  fi
+  if [ "$active_group" = "$default_group" ]; then
+    return 0
+  fi
+  return 1
+}
+
+write_atomic_0644() {
+  local target="$1"
+  local content="$2"
+  local dir tmp
+  dir="$(dirname "$target")"
+  mkdir -p "$dir"
+  tmp="$(mktemp "${dir}/.$(basename "$target").XXXXXX")"
+  trap 'rm -f "$tmp"' RETURN
+  printf '%s' "$content" > "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$target"
+  trap - RETURN
+}
+
+stored_floor="0"
+if [ -e "$BAC_FLOOR_FILE" ]; then
+  stored_floor="$(tr -d '[:space:]' < "$BAC_FLOOR_FILE")"
+  if ! is_uint "$stored_floor"; then
+    echo "update-floor: invalid stored floor in ${BAC_FLOOR_FILE}: '${stored_floor}'" >&2
+    exit 1
+  fi
+fi
+
+committed=0
+if [ "$assume_committed" -eq 1 ]; then
+  committed=1
+else
+  rc=0
+  check_committed || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    committed=1
+  elif [ "$rc" -eq 1 ]; then
+    committed=0
+  else
+    exit 1
+  fi
+fi
+
+effective_floor="$stored_floor"
+if [ "$committed" -eq 1 ]; then
+  if ! image_floor="$(read_release_key "$BAC_RELEASE_FILE" FLOOR)"; then
+    echo "update-floor: missing FLOOR in ${BAC_RELEASE_FILE}" >&2
+    exit 1
+  fi
+  if ! is_uint "$image_floor"; then
+    echo "update-floor: invalid FLOOR in ${BAC_RELEASE_FILE}: '${image_floor}'" >&2
+    exit 1
+  fi
+  if (( 10#$image_floor > 10#$stored_floor )); then
+    effective_floor="$image_floor"
+  fi
+  # Always ensure the persisted floor file exists with 0644 mode on committed boot.
+  write_atomic_0644 "$BAC_FLOOR_FILE" "${effective_floor}"$'\n'
+fi
+
+component_toml="id = \"bac.floor\"
+
+[[requires]]
+id = \"bac.os\"
+version = \">=${effective_floor}\"
+"
+write_atomic_0644 "$BAC_FLOOR_COMPONENT_FILE" "$component_toml"

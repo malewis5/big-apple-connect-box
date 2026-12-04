@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Shared read-only local-gate check used by fleet-agent (dry-run) and
+# Rugix Ctrl root pre-commit hook.
+#
+# Exit codes:
+#   0 - all local gates pass
+#   2 - transient waiting state (message contains "waiting")
+#   1 - hard failure
+
+BAC_RELEASE_FILE="${BAC_RELEASE_FILE:-/etc/bac-release}"
+BAC_FLOOR_FILE="${BAC_FLOOR_FILE:-/var/lib/bac-ota/floor}"
+BAC_DATA_MOUNT="${BAC_DATA_MOUNT:-/run/rugix/mounts/data}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+MOUNTPOINT_BIN="${MOUNTPOINT_BIN:-mountpoint}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run)
+      # Script is always read-only; accept --dry-run explicitly.
+      ;;
+    *)
+      echo "check-local-gate: unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+read_release_key() {
+  local file="$1"
+  local want="$2"
+  local line key val
+  if [ ! -r "$file" ]; then
+    return 1
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [ "$key" = "$want" ]; then
+      case "$val" in
+        \"*\") val="${val#\"}"; val="${val%\"}" ;;
+        \'*\') val="${val#\'}"; val="${val%\'}" ;;
+      esac
+      printf '%s\n' "$val"
+      return 0
+    fi
+  done < "$file"
+  return 1
+}
+
+is_uint() {
+  [[ "$1" =~ ^[0-9]+$ ]]
+}
+
+# 1. Hard check: data partition mounted
+if ! "$MOUNTPOINT_BIN" -q "$BAC_DATA_MOUNT"; then
+  echo "local-gate failed: data partition ${BAC_DATA_MOUNT} is not mounted" >&2
+  exit 1
+fi
+
+# 2. Hard check: image BUILD >= stored floor
+if ! build="$(read_release_key "$BAC_RELEASE_FILE" BUILD)"; then
+  echo "local-gate failed: missing BUILD in ${BAC_RELEASE_FILE}" >&2
+  exit 1
+fi
+if ! is_uint "$build"; then
+  echo "local-gate failed: invalid BUILD in ${BAC_RELEASE_FILE}: '${build}'" >&2
+  exit 1
+fi
+
+floor="0"
+if [ -e "$BAC_FLOOR_FILE" ]; then
+  if [ ! -r "$BAC_FLOOR_FILE" ]; then
+    echo "local-gate failed: cannot read floor file ${BAC_FLOOR_FILE}" >&2
+    exit 1
+  fi
+  floor="$(tr -d '[:space:]' < "$BAC_FLOOR_FILE")"
+  if ! is_uint "$floor"; then
+    echo "local-gate failed: invalid floor in ${BAC_FLOOR_FILE}: '${floor}'" >&2
+    exit 1
+  fi
+fi
+
+if (( 10#$build < 10#$floor )); then
+  echo "local-gate failed: build ${build} is below committed floor ${floor}" >&2
+  exit 1
+fi
+
+# 3. Hard check: big-apple-connect-box-self-check.service active
+self_check_state="$("$SYSTEMCTL_BIN" show -p ActiveState --value big-apple-connect-box-self-check.service 2>/dev/null || true)"
+self_check_waiting=0
+case "$self_check_state" in
+  active)
+    ;;
+  activating)
+    self_check_waiting=1
+    ;;
+  *)
+    echo "local-gate failed: big-apple-connect-box-self-check.service ActiveState=${self_check_state:-unknown}" >&2
+    exit 1
+    ;;
+esac
+
+# 4. Hard check: measuring timers active
+for timer in big-apple-connect-box.timer big-apple-connect-box-ping.timer; do
+  timer_state="$("$SYSTEMCTL_BIN" show -p ActiveState --value "$timer" 2>/dev/null || true)"
+  if [ "$timer_state" != "active" ]; then
+    echo "local-gate failed: ${timer} ActiveState=${timer_state:-unknown}" >&2
+    exit 1
+  fi
+done
+
+# 5. Inspect big-apple-connect-box-ping.service for hard failure vs transient waiting
+ping_props="$("$SYSTEMCTL_BIN" show \
+  -p ActiveState \
+  -p SubState \
+  -p Result \
+  -p ExecMainExitTimestampMonotonic \
+  big-apple-connect-box-ping.service 2>/dev/null || true)"
+
+ping_active_state=""
+ping_sub_state=""
+ping_result=""
+ping_exit_ts=""
+
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line%$'\r'}"
+  case "$line" in
+    ActiveState=*) ping_active_state="${line#ActiveState=}" ;;
+    SubState=*) ping_sub_state="${line#SubState=}" ;;
+    Result=*) ping_result="${line#Result=}" ;;
+    ExecMainExitTimestampMonotonic=*) ping_exit_ts="${line#ExecMainExitTimestampMonotonic=}" ;;
+  esac
+done <<< "$ping_props"
+
+if [ -z "$ping_active_state" ]; then
+  echo "local-gate failed: could not query big-apple-connect-box-ping.service" >&2
+  exit 1
+fi
+
+if [ "$ping_active_state" = "failed" ]; then
+  echo "local-gate failed: big-apple-connect-box-ping.service failed (Result=${ping_result:-unknown})" >&2
+  exit 1
+fi
+
+if [ "$ping_active_state" = "inactive" ] && is_uint "$ping_exit_ts" && (( 10#$ping_exit_ts > 0 )); then
+  if [ -n "$ping_result" ] && [ "$ping_result" != "success" ]; then
+    echo "local-gate failed: big-apple-connect-box-ping.service Result=${ping_result}" >&2
+    exit 1
+  fi
+fi
+
+# 6. Transient waiting checks (exit 2 with "waiting" in output)
+if [ "$self_check_waiting" -eq 1 ]; then
+  echo "local-gate waiting: big-apple-connect-box-self-check.service is still activating" >&2
+  exit 2
+fi
+
+if [ "$ping_active_state" = "activating" ] || [ "$ping_active_state" = "active" ] || \
+   [ "$ping_sub_state" = "start" ] || [ "$ping_sub_state" = "running" ]; then
+  echo "local-gate waiting: big-apple-connect-box-ping.service is currently mid-run" >&2
+  exit 2
+fi
+
+if ! is_uint "$ping_exit_ts" || (( 10#$ping_exit_ts == 0 )); then
+  echo "local-gate waiting: first ping round has not completed yet" >&2
+  exit 2
+fi
+
+echo "local-gate ok: build=${build} floor=${floor}"
+exit 0
