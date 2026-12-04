@@ -146,7 +146,7 @@ Deliberately not on Vercel:
 | `apps/checkin` | The same, plus see box IP addresses in transit | The same |
 | The GitHub account or Actions workflow | Build, sign and publish an image using `OTA_SIGNER_KEY_PEM` and GitHub OIDC | Read measurements; hide an unauthorized build from the public repo and attestation log; forge the offline root CAs |
 | A box's key | Send false health for that one box; halt an active rollout (one box) or, with a second distinct compromised box, mark a release `bad` | Install software on any box; spoof another box's identity or health |
-| The signing key | Sign an image with any build number (Rugix has no CRL/OCSP, so bumping `floor` does not revoke it; rotating away from the primary root is required). They still need the control plane to deliver it | - |
+| The signing key | Sign an image with any build number (Rugix has no CRL/OCSP, so bumping `floor` alone does not revoke it; recovery must drop the primary root via `root-backup.crt`, mark pre-recovery releases `bad` without re-signing them, and then raise `floor` to the recovery build once proven `good`). They still need the control plane to deliver it | - |
 | The network between box and Vercel | Block updates | Alter one: bundles are verified block by block against the signature |
 
 How that is enforced:
