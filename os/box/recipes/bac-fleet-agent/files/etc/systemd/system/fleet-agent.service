@@ -1,0 +1,32 @@
+[Unit]
+Description=Big Apple Connect Fleet Agent
+Documentation=https://github.com/malewis5/big-apple-connect-box
+After=network-online.target rugix-ctrl-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bac-fleet
+Group=bac-fleet
+SupplementaryGroups=rugix-daemon video
+StateDirectory=bac-fleet
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/fleet-agent --state-dir=/var/lib/bac-fleet
+Restart=always
+RestartSec=10
+
+# Privacy & privilege hardening: fleet-agent must never read scans.db.
+InaccessiblePaths=/var/lib/big-apple-connect-box
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/bac-fleet /run/bac/download
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

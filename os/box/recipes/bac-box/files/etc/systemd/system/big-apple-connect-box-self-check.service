@@ -1,0 +1,25 @@
+[Unit]
+Description=Big Apple Connect Box: boot self-check of scans.db
+Documentation=https://github.com/malewis5/big-apple-connect-box
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/big-apple-connect-box self-check
+
+# Runs as the measuring user so fleet-agent and pre-commit can verify
+# ActiveState=active without sudo or access to /var/lib/big-apple-connect-box.
+User=big-apple-connect-box
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+StateDirectory=big-apple-connect-box
+StateDirectoryMode=0700
+WorkingDirectory=%S/big-apple-connect-box
+
+TimeoutStartSec=30s
+
+[Install]
+WantedBy=multi-user.target
