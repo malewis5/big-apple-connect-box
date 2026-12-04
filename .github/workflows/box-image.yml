@@ -60,7 +60,7 @@ jobs:
           head -c 200 /tmp/admin_body.txt; echo ""
 
           # 3. S8: Upload dummy >100 MB file via handleUploadPresigned + uploadPresigned (multipart: true)
-          UPLOAD_JSON=$(pnpm --filter fleet exec node ../../scripts/ci-upload-blob.mjs \
+          UPLOAD_JSON=$(pnpm --filter fleet exec node scripts/ci-upload-blob.mjs \
             --kind bundle \
             --board smoke \
             --build 1 \
@@ -87,5 +87,11 @@ jobs:
           echo "S5b /api/ci/releases check: HTTP ${REG_STATUS} $(cat /tmp/reg_body.txt)"
           if [ "$REG_STATUS" != "400" ] || ! grep -q '"IMAGE_NOT_FOUND"' /tmp/reg_body.txt; then
             echo "Expected 400 IMAGE_NOT_FOUND from /api/ci/releases" >&2
+            exit 1
+          fi
+
+          # 5. Enforce S5a after collecting S8 + S5b results.
+          if [ "$ADMIN_STATUS" != "403" ]; then
+            echo "S5a FAILED: expected HTTP 403 from GET / with x-vercel-trusted-oidc-idp-token, got ${ADMIN_STATUS}" >&2
             exit 1
           fi
