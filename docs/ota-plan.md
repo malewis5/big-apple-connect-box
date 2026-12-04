@@ -326,7 +326,9 @@ On each `POST /v1/checkin` (after verifying `devices.status = 'active'`):
 2. Determine candidate target and whether downgrades are allowed:
    - `device.pinned_build` set -> target = `pinned_build`, `allow_downgrade = true`.
    - Else active rollout on `device.channel` (`status = 'active'`) and device is
-     in `stages[current_stage]` (matches `{ device_id }` or `hash(device.id, rollout.id) % 100 < pct`) ->
+     in `stages[current_stage]` (matches `{ device_id }` or falls within the top
+     `ceil(N * pct / 100)` eligible active devices in the channel ranked by
+     `hash(device.id, rollout.id)`) ->
      target = `rollout.release_build`, `allow_downgrade = rollout.allow_downgrade`.
    - Else -> target = `channel.current_build`, `allow_downgrade = false`.
 3. Skip (`none`) if:
@@ -355,9 +357,12 @@ One idempotent private function on `apps/fleet` runs every 15 minutes:
     Network-only rollbacks (`checkin_failed_on_new`, `checkin_unreachable_max_retries`)
     halt the rollout for review without auto-marking `bad`.
   - Advance `current_stage` (or complete rollout, setting `channels.current_build`
-    and marking `releases.status = 'good'` on `stable` completion) only when
-    the stage soak window has elapsed, **at least one device committed in the
-    current stage**, and all offered devices are healthy/committed.
+    and marking `releases.status = 'good'` on `stable` completion) when the
+    stage soak window has elapsed and all offered devices in the stage are
+    healthy/committed, requiring at least one committed device in the stage
+    whenever the stage selects new eligible devices (if a percentage stage
+    adds no new eligible devices beyond those already committed on the release,
+    advance immediately without stalling).
   - `canary` auto-starts a single `[{ "pct": 100 }]` rollout when CI registers
     a release; `stable` is started manually after `canary` soaks (default:
     `[{ "device_id": "<canary-box>" }, { "pct": 10 }, { "pct": 50 }, { "pct": 100 }]`).
