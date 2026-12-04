@@ -35,6 +35,7 @@ type State struct {
 	TrialAttemptID     string                      `json:"trial_attempt_id,omitempty"`
 	TrialBuild         int                         `json:"trial_build,omitempty"`
 	TrialPreBuild      int                         `json:"trial_pre_build,omitempty"`
+	TrialFailureKind   string                      `json:"trial_failure_kind,omitempty"`
 	PendingReport      *fleetprotocol.AttemptEvent `json:"pending_report,omitempty"`
 	InconclusiveCounts map[int]int                 `json:"inconclusive_counts,omitempty"`
 	CheckinIntervalS   int                         `json:"checkin_interval_s,omitempty"`
