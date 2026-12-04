@@ -20,6 +20,7 @@ import {
   decodeThrottledFlags,
   deriveDeviceId,
   deriveKeyFingerprint,
+  enrollResponseSchema,
   formatDeviceFingerprint,
   formatUserAgent,
   generateKeypair,
@@ -450,5 +451,23 @@ describe("helpers and round-trip checks", () => {
         }),
       "INVALID_SCHEMA",
     );
+  });
+
+  it("enrollResponseSchema.safeParse returns validation failure instead of throwing on malformed device_id", () => {
+    for (const badDeviceId of ["not-hex", "", "ABCD", "0".repeat(63), "0".repeat(65)]) {
+      const res = enrollResponseSchema.safeParse({
+        device_id: badDeviceId,
+        fingerprint: "0000-0000-0000-0000",
+        status: "pending",
+      });
+      assert.equal(res.success, false, `expected safeParse failure for device_id=${JSON.stringify(badDeviceId)}`);
+    }
+
+    const badFp = enrollResponseSchema.safeParse({
+      device_id: "0".repeat(64),
+      fingerprint: "not-a-fingerprint",
+      status: "pending",
+    });
+    assert.equal(badFp.success, false);
   });
 });

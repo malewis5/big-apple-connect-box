@@ -91,6 +91,9 @@ export const enrollResponseSchema = z
     retry_after_s: z.number().int().min(1).max(MAX_CHECKIN_INTERVAL_S).optional(),
   })
   .superRefine((val, ctx) => {
+    if (!isValidDeviceId(val.device_id) || !isValidFingerprint(val.fingerprint)) {
+      return;
+    }
     if (formatDeviceFingerprint(val.device_id) !== val.fingerprint) {
       ctx.addIssue({
         code: "custom",
