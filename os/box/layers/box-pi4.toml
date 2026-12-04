@@ -1,25 +1,14 @@
-#:schema https://raw.githubusercontent.com/rugix/rugix/refs/heads/main/schemas/rugix-bakery-layer.schema.json
+#:schema https://raw.githubusercontent.com/rugix/rugix-bakery/refs/heads/main/schemas/rugix-bakery-layer.schema.json
 
-# Production Raspberry Pi 4 Model B layer (64-bit Raspberry Pi OS Lite).
-# No SSH server and no password logins.
+# Production Raspberry Pi 4 Model B layer.
+# No SSH server, no password logins, and production offline signing roots only.
 
-parent = "core/raspios-bookworm"
-
-# Exclude core/persist-fake-hwclock (pulled in by core/rpi-raspios-setup) so
-# Rugix persistent state is strictly limited to the four allowed directories
-# declared in bac-base.
-exclude = ["core/persist-fake-hwclock"]
+parent = "box-pi4-common"
 
 recipes = [
-    "core/rpi-raspios-setup",
-    "core/rpi-include-firmware",
-    "bac-base",
     "bac-rugix",
-    "bac-ota",
-    "bac-box",
-    "bac-fleet-agent",
-    "bac-compliance",
 ]
 
-[parameters."core/rpi-include-firmware"]
-model = "pi4"
+[parameters.bac-rugix]
+board = "box-pi4"
+allow_bench_roots = "false"

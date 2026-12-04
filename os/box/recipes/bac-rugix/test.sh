@@ -23,6 +23,7 @@ assert "core/rugix-ctrl-daemon" in recipe["dependencies"]
 assert "core/rugix-ctrl-daemon" in recipe["after"]
 for param in ("board", "build", "version", "floor", "allow_bench_roots", "bench_roots_dir"):
     assert param in recipe["parameters"], f"missing parameter: {param}"
+assert recipe["parameters"]["build"]["default"] == "1", f"expected default build '1', got {recipe['parameters']['build']}"
 
 ctrl = tomllib.loads((recipe_dir / "files/ctrl.toml").read_text())
 assert set(ctrl.keys()) == {"install", "signatures", "compatibility"}, f"unexpected ctrl.toml keys: {ctrl.keys()}"
@@ -74,7 +75,7 @@ for label, raw in [
     assert data == {"id": "bac.os", "version": "42"}, f"{label}: unexpected {data}"
 PY
 
-for bad_build in "" "abc" "-1" "1.2"; do
+for bad_build in "" "0" "abc" "-1" "1.2"; do
   if bash "${RECIPE_DIR}/files/gen-bundle-component.sh" "$bad_build" >/dev/null 2>&1; then
     echo "FAIL: gen-bundle-component.sh accepted invalid build '$bad_build'" >&2
     exit 1
@@ -116,6 +117,18 @@ if RUGIX_ROOT_DIR="$mock_root_fail" \
    RECIPE_PARAM_FLOOR="6" \
    bash "${RECIPE_DIR}/steps/00-run.sh" >/dev/null 2>&1; then
   echo "FAIL: 00-run.sh allowed floor > build" >&2
+  exit 1
+fi
+
+# 4. build < 1 (e.g. 0) must fail (fleet-agent rejects BUILD < 1)
+if RUGIX_ROOT_DIR="$mock_root_fail" \
+   RUGIX_PROJECT_DIR="$empty_proj" \
+   RECIPE_DIR="$RECIPE_DIR" \
+   RECIPE_PARAM_BOARD="box-pi4" \
+   RECIPE_PARAM_BUILD="0" \
+   RECIPE_PARAM_FLOOR="0" \
+   bash "${RECIPE_DIR}/steps/00-run.sh" >/dev/null 2>&1; then
+  echo "FAIL: 00-run.sh allowed build=0" >&2
   exit 1
 fi
 

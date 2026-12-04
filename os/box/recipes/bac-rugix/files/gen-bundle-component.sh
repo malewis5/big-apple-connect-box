@@ -27,8 +27,8 @@ fi
 build="$1"
 target="${2:-}"
 
-if ! [[ "$build" =~ ^[0-9]+$ ]]; then
-  echo "error: build must be a non-negative integer, got: '$build'" >&2
+if ! [[ "$build" =~ ^[0-9]+$ ]] || (( 10#$build < 1 )); then
+  echo "error: build must be a positive integer (>= 1), got: '$build'" >&2
   exit 1
 fi
 

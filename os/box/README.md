@@ -9,7 +9,7 @@ Rugix Bakery (>= 0.9) image definitions for the Raspberry Pi 4 Model B appliance
 | `box-pi4` | `box-pi4` | Production home appliance image | Disabled (no `openssh-server`, no password logins) | Yes (`main` only) |
 | `box-pi4-bench` | `box-pi4-bench` | Local bench debugging image | Adds SSH via `core/ssh` (`--param-file`) | Never |
 
-Both systems use Rugix Bakery's standard `rpi-tryboot` pipeline, which publishes `system.img`, `system.rugixb` (`casync-64` chunked for delta updates), `system.rugixb-hash`, `sbom.spdx.json`, and `sbom.cdx.json` (`core/sbom`).
+Both systems inherit from the shared `box-pi4-common` layer (which contains `bac-base`, `bac-ota`, `bac-box`, `bac-fleet-agent`, and `bac-compliance`) and parameterize `bac-rugix` separately (`board = "box-pi4"`, `allow_bench_roots = "false"` vs `board = "box-pi4-bench"`, `allow_bench_roots = "true"`). Both use Rugix Bakery's standard `rpi-tryboot` pipeline, which publishes `system.img`, `system.rugixb` (`casync-64` chunked for delta updates), `system.rugixb-hash`, `sbom.spdx.json`, and `sbom.cdx.json` (`core/sbom`).
 
 Persistent state on the Rugix data partition is strictly limited to four directories (declared in `recipes/bac-base/files/bac-state.toml`; `core/persist-fake-hwclock` is excluded):
 
@@ -35,9 +35,12 @@ Run commands from `os/box/`:
 
 ### Local bench image (`box-pi4-bench`)
 
-Create a local, gitignored parameter file (e.g. `/tmp/bench-params.toml`) with your SSH public key:
+Create a local, gitignored parameter file (e.g. `/tmp/bench-params.toml`) with your SSH public key and bench signing roots directory (containing a throwaway bench `root.crt`, never committed to git):
 
 ```toml
+[bac-rugix]
+bench_roots_dir = "/path/to/bench-certs"
+
 ["core/ssh"]
 root_authorized_keys = "ssh-ed25519 AAAA... you@host"
 ```
@@ -87,15 +90,8 @@ sudo dd if=build/box-pi4-bench/system.img of=/dev/rdiskX bs=4m status=progress c
 
 ## Static Validation
 
-Parse all TOML files and syntax-check all recipe shell scripts from the repo root:
+Run the offline validation gate from the repo root (verifies all TOML files, recipe/layer wiring, `box-pi4` SSH/cert invariants, `bash -n`, `bac-ota` and `bac-rugix` test suites, and cross-unit systemd consistency):
 
 ```sh
-python3 -c '
-import pathlib, tomllib
-for p in sorted(pathlib.Path("os/box").rglob("*.toml")):
-    with p.open("rb") as f:
-        tomllib.load(f)
-    print(f"OK {p}")
-'
-find os/box -name "*.sh" -exec bash -n {} +
+bash os/box/scripts/validate.sh
 ```

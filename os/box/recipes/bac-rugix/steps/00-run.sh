@@ -6,7 +6,7 @@ set -euo pipefail
 : "${RECIPE_DIR:?RECIPE_DIR must be set}"
 
 BOARD="${RECIPE_PARAM_BOARD:-box-pi4}"
-BUILD="${RECIPE_PARAM_BUILD:-0}"
+BUILD="${RECIPE_PARAM_BUILD:-1}"
 VERSION="${RECIPE_PARAM_VERSION:-0.0.0-dev}"
 FLOOR="${RECIPE_PARAM_FLOOR:-0}"
 ALLOW_BENCH_ROOTS="${RECIPE_PARAM_ALLOW_BENCH_ROOTS:-false}"
@@ -25,8 +25,8 @@ if ! [[ "$VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
   die "invalid version string: '$VERSION'"
 fi
 
-if ! [[ "$BUILD" =~ ^[0-9]+$ ]]; then
-  die "build must be a non-negative integer, got: '$BUILD'"
+if ! [[ "$BUILD" =~ ^[0-9]+$ ]] || (( 10#$BUILD < 1 )); then
+  die "build must be a positive integer (>= 1), got: '$BUILD'"
 fi
 
 if ! [[ "$FLOOR" =~ ^[0-9]+$ ]]; then
