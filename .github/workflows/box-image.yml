@@ -1,0 +1,97 @@
+name: box-image
+
+# Stub workflow for S1/S5/S8 live cloud smoke verification before B2/B3 land.
+# Runs only via manual workflow_dispatch on main inside environment `fleet-signing`
+# (matching Vercel Trusted Sources and apps/fleet/src/lib/github-oidc.ts).
+on:
+  workflow_dispatch:
+    inputs:
+      smoke_size_mb:
+        description: "Size in MiB of dummy private Blob artifact for S8 multipart upload smoke test"
+        required: false
+        default: "120"
+        type: string
+
+concurrency:
+  group: box-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  cloud-smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: fleet-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install fleet workspace dependencies
+        run: pnpm install --frozen-lockfile --filter fleet...
+
+      - name: Smoke S5 (proxy.ts admin guard), S8 (>100 MB presigned upload), and S5 (/api/ci/releases OIDC + headBlob)
+        env:
+          FLEET_URL: https://fleet.bigappleconnect.com
+          SMOKE_SIZE_MB: ${{ inputs.smoke_size_mb }}
+        run: |
+          set -euo pipefail
+
+          # 1. Generate dummy >100 MB artifact for S8 multipart presigned upload.
+          dd if=/dev/urandom of=/tmp/smoke.rugixb bs=1M count="$SMOKE_SIZE_MB" status=none
+
+          # 2. S5a: Check whether Vercel forwards x-vercel-trusted-oidc-idp-token to proxy.ts on GET /
+          #    (sending ONLY x-vercel-trusted-oidc-idp-token, without Authorization).
+          OIDC_ADMIN=$(curl -fsSL \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_URL}" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).value)')
+          ADMIN_STATUS=$(curl -sS -o /tmp/admin_body.txt -w '%{http_code}' \
+            -H "x-vercel-trusted-oidc-idp-token: $OIDC_ADMIN" \
+            "${FLEET_URL}/")
+          echo "S5a proxy.ts check (GET / with x-vercel-trusted-oidc-idp-token only): HTTP ${ADMIN_STATUS}"
+          head -c 200 /tmp/admin_body.txt; echo ""
+
+          # 3. S8: Upload dummy >100 MB file via handleUploadPresigned + uploadPresigned (multipart: true)
+          UPLOAD_JSON=$(pnpm --filter fleet exec node scripts/ci-upload-blob.mjs \
+            --kind bundle \
+            --board smoke \
+            --build 1 \
+            --file /tmp/smoke.rugixb \
+            --fleet-url "$FLEET_URL")
+          echo "S8 upload result: $UPLOAD_JSON"
+
+          BUNDLE_PATH=$(echo "$UPLOAD_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).pathname)')
+          BUNDLE_SHA=$(echo "$UPLOAD_JSON" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).sha256)')
+          SHORT_SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
+
+          # 4. S5b: Mint a fresh OIDC token and call /api/ci/releases with the uploaded bundle_path
+          #    and a non-existent image_path. Expect HTTP 400 IMAGE_NOT_FOUND — proving OIDC +
+          #    Trusted Sources + route JWKS + headPrivateBlob(bundle_path) all pass without writing to Postgres.
+          OIDC_REG=$(curl -fsSL \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_URL}" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).value)')
+          REG_STATUS=$(curl -sS -o /tmp/reg_body.txt -w '%{http_code}' \
+            -X POST "${FLEET_URL}/api/ci/releases" \
+            -H "Content-Type: application/json" \
+            -H "x-vercel-trusted-oidc-idp-token: $OIDC_REG" \
+            -H "Authorization: Bearer $OIDC_REG" \
+            --data "{\"build\":1,\"board\":\"smoke\",\"version\":\"smoke+b1\",\"bundle_path\":\"${BUNDLE_PATH}\",\"image_path\":\"images/smoke/1-${SHORT_SHA}-00000000.img.xz\",\"bundle_file_sha256\":\"${BUNDLE_SHA}\",\"bundle_header_hash\":\"${BUNDLE_SHA}\",\"signer_subject\":\"CN=smoke\",\"signer_expires_at\":\"2029-12-31T23:59:59Z\",\"floor\":0}")
+          echo "S5b /api/ci/releases check: HTTP ${REG_STATUS} $(cat /tmp/reg_body.txt)"
+          if [ "$REG_STATUS" != "400" ] || ! grep -q '"IMAGE_NOT_FOUND"' /tmp/reg_body.txt; then
+            echo "Expected 400 IMAGE_NOT_FOUND from /api/ci/releases" >&2
+            exit 1
+          fi
+
+          # 5. Enforce S5a after collecting S8 + S5b results.
+          if [ "$ADMIN_STATUS" != "403" ]; then
+            echo "S5a FAILED: expected HTTP 403 from GET / with x-vercel-trusted-oidc-idp-token, got ${ADMIN_STATUS}" >&2
+            exit 1
+          fi
