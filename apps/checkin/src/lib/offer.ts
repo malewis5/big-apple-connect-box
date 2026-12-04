@@ -170,7 +170,11 @@ export async function selectOffer(
   // Atomically reuse, supersede, or create the single open attempt for this device.
   const attemptId = await db.transaction(async (tx) => {
     const [openAttempt] = await tx
-      .select({ id: updateAttempts.id, releaseBuild: updateAttempts.releaseBuild })
+      .select({
+        id: updateAttempts.id,
+        releaseBuild: updateAttempts.releaseBuild,
+        rolloutId: updateAttempts.rolloutId,
+      })
       .from(updateAttempts)
       .where(
         and(
@@ -180,7 +184,11 @@ export async function selectOffer(
       )
       .limit(1);
 
-    if (openAttempt && openAttempt.releaseBuild === release.build) {
+    if (
+      openAttempt &&
+      openAttempt.releaseBuild === release.build &&
+      openAttempt.rolloutId === rolloutId
+    ) {
       return openAttempt.id;
     }
 
@@ -216,9 +224,13 @@ export async function selectOffer(
       return inserted[0].id;
     }
 
-    // Concurrent check-in won the open-attempt slot; reuse only if it matches this build.
+    // Concurrent check-in won the open-attempt slot; reuse only if it matches this build and rollout.
     const [winner] = await tx
-      .select({ id: updateAttempts.id, releaseBuild: updateAttempts.releaseBuild })
+      .select({
+        id: updateAttempts.id,
+        releaseBuild: updateAttempts.releaseBuild,
+        rolloutId: updateAttempts.rolloutId,
+      })
       .from(updateAttempts)
       .where(
         and(
@@ -227,7 +239,9 @@ export async function selectOffer(
         ),
       )
       .limit(1);
-    return winner && winner.releaseBuild === release.build ? winner.id : null;
+    return winner && winner.releaseBuild === release.build && winner.rolloutId === rolloutId
+      ? winner.id
+      : null;
   });
 
   if (!attemptId) {

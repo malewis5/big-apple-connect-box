@@ -539,6 +539,84 @@ describe("apps/checkin (under SET ROLE bac_checkin)", () => {
         .where(eq(updateAttempts.id, attemptB));
       assert.equal(rowB?.state, "rolled_back");
       assert.equal(rowB?.reason, "local_check_failed");
+
+      // Aborting a rollout and starting a new rollout for the same build must
+      // supersede the old attempt rather than attributing outcomes to the aborted rollout.
+      const box2 = makeDeviceKey(22);
+      await env.asAdmin(async () => {
+        await env.db.insert(devices).values({
+          id: box2.deviceId,
+          publicKey: box2.publicKeyB64,
+          status: "active",
+          channel: "stable",
+        });
+        await env.db.insert(rollouts).values({
+          id: "ro_first",
+          channel: "stable",
+          releaseBuild: 11,
+          stages: [{ pct: 100 }],
+          status: "active",
+        });
+      });
+
+      const firstOffer = (await (
+        await handleCheckin(
+          makeJoseReq(
+            PATH_CHECKIN,
+            await signRequestJws({
+              seed: box2.seed,
+              publicKey: box2.pubRaw,
+              path: PATH_CHECKIN,
+              iatMs: now,
+              payload: sampleCheckinPayload({ build: 10 }),
+            }),
+          ),
+          env.deps,
+        )
+      ).json()) as { directive: { attempt_id: string } };
+
+      await env.asAdmin(async () => {
+        await env.db
+          .update(rollouts)
+          .set({ status: "aborted" })
+          .where(eq(rollouts.id, "ro_first"));
+        await env.db.insert(rollouts).values({
+          id: "ro_second",
+          channel: "stable",
+          releaseBuild: 11,
+          stages: [{ pct: 100 }],
+          status: "active",
+        });
+      });
+
+      const secondOffer = (await (
+        await handleCheckin(
+          makeJoseReq(
+            PATH_CHECKIN,
+            await signRequestJws({
+              seed: box2.seed,
+              publicKey: box2.pubRaw,
+              path: PATH_CHECKIN,
+              iatMs: now + 1000,
+              payload: sampleCheckinPayload({ build: 10 }),
+            }),
+          ),
+          env.deps,
+        )
+      ).json()) as { directive: { attempt_id: string } };
+
+      assert.notEqual(secondOffer.directive.attempt_id, firstOffer.directive.attempt_id);
+      const [oldRow] = await env.db
+        .select()
+        .from(updateAttempts)
+        .where(eq(updateAttempts.id, firstOffer.directive.attempt_id));
+      const [newRow] = await env.db
+        .select()
+        .from(updateAttempts)
+        .where(eq(updateAttempts.id, secondOffer.directive.attempt_id));
+      assert.equal(oldRow?.state, "expired");
+      assert.equal(newRow?.rolloutId, "ro_second");
+      assert.equal(newRow?.state, "offered");
     } finally {
       await env.client.close();
     }
