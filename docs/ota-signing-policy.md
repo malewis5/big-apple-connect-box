@@ -80,15 +80,16 @@ Why `2020-01-01T00:00:00Z`:
 
 ### 2.4 OpenSSL Configuration Templates
 
-> **macOS prerequisite:** Apple's built-in `/usr/bin/openssl` is LibreSSL 3.3.x and does **not** support `x509 -not_before` / `-not_after`. All ceremonies must use **OpenSSL 3.2+** (e.g., Homebrew `openssl@3` or `openssl@4`).
+> **macOS prerequisite:** Apple's built-in `/usr/bin/openssl` is LibreSSL 3.3.x and OpenSSL `< 3.4` do **not** support `x509 -not_before` / `-not_after` (added in OpenSSL 3.4.0). All ceremonies must use **OpenSSL 3.4+** (e.g., Homebrew `openssl@3` >= 3.4 or `openssl@4`).
 
 Verify OpenSSL before starting any ceremony:
 
 ```bash
 OSSL=/opt/homebrew/bin/openssl
 "$OSSL" version
-# Expected: "OpenSSL 3.x.y ..." (>= 3.2) or "OpenSSL 4.x.y ..."
-# Abort if output says "LibreSSL".
+"$OSSL" x509 -help 2>&1 | grep -q -- -not_before
+# Expected: "OpenSSL 3.x.y ..." (>= 3.4) or "OpenSSL 4.x.y ..." and exit 0 from the -not_before check.
+# Abort if output says "LibreSSL" or the -not_before check fails.
 ```
 
 #### `root-ca.cnf`
@@ -379,10 +380,20 @@ Per `docs/ota-plan.md`, re-signing runs as a **`workflow_dispatch` mode of `.git
 
 3. **What the `resign` job executes (non-privileged runner, `environment: fleet-signing`, `main` only):**
    1. Authenticates to `apps/fleet` using GitHub OIDC (`x-vercel-trusted-oidc-idp-token`) and fetches the release metadata plus a short-lived signed download URL for the existing `.rugixb` bundle.
-   2. Downloads the existing bundle (`original.rugixb`) and records:
-      - `HEADER_HASH_BEFORE=$(rugix-bundler hash original.rugixb)`
-      - Existing signature count via `rugix-bundler signatures list original.rugixb` (fails if already `>= 16`).
-      - Verifies the existing bundle against the repo's production `root.crt` (if the old signer has not yet expired) or confirms `HEADER_HASH_BEFORE` matches the release record.
+   2. Downloads the existing bundle (`original.rugixb`) and verifies provenance **independently of the control plane** before touching the signing key:
+      - Records `HEADER_HASH_BEFORE=$(rugix-bundler hash original.rugixb)` and confirms it matches the release record's `bundle_header_hash`.
+      - Checks existing signature count via `rugix-bundler signatures list original.rugixb` (fails if already `>= 16`).
+      - **Mandatory independent provenance verification (never trust the control-plane hash alone):** runs `gh attestation verify` against the repository's immutable GitHub build attestation for `box-image.yml` on `refs/heads/main`, proving GitHub Actions built this exact `.rugixb` file from `main` even if the control plane (Vercel/Postgres/Blob) were compromised and even if the old Rugix signer has already expired:
+
+        ```bash
+        gh attestation verify original.rugixb \
+          --repo malewis5/big-apple-connect-box \
+          --signer-workflow malewis5/big-apple-connect-box/.github/workflows/box-image.yml \
+          --cert-oidc-issuer https://token.actions.githubusercontent.com \
+          --source-ref refs/heads/main
+        ```
+
+      - **Existing CMS signature verification against `os/box/root.crt`:** during normal proactive rotation (within the 12-month overlap window), `rugix-bundler signatures verify original.rugixb os/box/root.crt` MUST also exit 0. If an emergency post-expiry re-sign is ever required after the old signer passed `notAfter`, the workflow refuses to sign unless explicitly dispatched with `-f allow_expired_resign=true` (and `gh attestation verify` above MUST still succeed — never fall back to trusting only the control plane's release hash).
    3. Appends a fresh CMS signature from the rotated signer in `fleet-signing`:
 
       ```bash
@@ -493,7 +504,7 @@ Negative checks (verified during B3):
 
 Creating this policy document does **not** generate production keys or modify GitHub settings. Complete the following manual steps to close M0 ticket F3:
 
-- [ ] **1. Prepare offline ceremony workstation.** Confirm Homebrew OpenSSL >= 3.2 (`/opt/homebrew/bin/openssl version` reports `OpenSSL 3.2+` or `4.x`, not `LibreSSL`). Disconnect networking and mount an encrypted/RAM-backed working directory with `umask 077`.
+- [ ] **1. Prepare offline ceremony workstation.** Confirm Homebrew OpenSSL >= 3.4 (`/opt/homebrew/bin/openssl version` reports `OpenSSL 3.4+` or `4.x`, not `LibreSSL`, and `openssl x509 -help 2>&1 | grep -q -- -not_before` exits 0). Disconnect networking and mount an encrypted/RAM-backed working directory with `umask 077`.
 - [ ] **2. Generate the offline Root CA.** Copy `root-ca.cnf` from Section 2.4, run Section 2.5 Step 1 to generate encrypted `root.key` and `root.crt` (`notBefore = 20200101000000Z`, `notAfter = 20361231235959Z`). Record `root.crt` SHA-256 fingerprint and serial.
 - [ ] **3. Issue the initial production signer (`2026-01`).** Copy `signer.cnf` from Section 2.4, run Section 2.5 Step 2 to generate `signer-2026-01.key` and `signer-2026-01.crt` (`notBefore = 20200101000000Z`, `notAfter = 20291231235959Z`).
 - [ ] **4. Verify certificates.** Run every command in Section 2.5 Step 3 and confirm `OK` on chain verification, `-purpose codesign`, backdated `-attime 1577923200`, `UTCTIME` encoding, and CMS round-trip.

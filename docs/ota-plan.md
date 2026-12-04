@@ -470,9 +470,13 @@ seen" or "offline" in the dashboard.
 Sent on first boot, signed with the new key: public key, board, image build.
 It creates a pending enrollment row and is accepted only while an enrollment
 window is open in the dashboard (backed by an `enrollment_windows` table with
-a 10-minute expiry and unique `window_id` and `device_id` constraints on
-`pending_enrollments`, so `apps/checkin`'s DB role atomically accepts at most
-one new box per window while handling retries idempotently). If no window is open yet, the agent retries with backoff
+a 10-minute expiry and a `pending_enrollments` table with unconditional
+`UNIQUE(window_id)`, partial `UNIQUE(device_id)` / `UNIQUE(public_key)` on
+`status = 'pending'`, and `status` in `pending`/`approved`/`rejected`, so
+`apps/checkin`'s DB role atomically accepts at most one new box per window
+while handling retries idempotently, and approving or rejecting a pending box
+transitions `status` and closes `enrollment_windows.closed_at` rather than
+deleting the row and making an unexpired window reusable). If no window is open yet, the agent retries with backoff
 until accepted and then persists its enrolled state.
 
 On the bench, boxes can be enrolled headlessly one at a time while the window
@@ -529,7 +533,7 @@ the box installs it only if this project's CI signed it.
 | Table | Holds |
 |---|---|
 | `enrollment_windows` | id, opened by, expires at, closed at (admin-owned; `SELECT` for `apps/checkin`) |
-| `pending_enrollments` | id, unique `window_id`, unique `device_id`, public key, board, initial build, created at (`SELECT`/`INSERT` for `apps/checkin` so retries are idempotent; promoted into `devices` by `apps/fleet`) |
+| `pending_enrollments` | id, unique `window_id`, `device_id`, `public_key` (partial unique while `status = 'pending'`), board, initial build, `status` (`pending`/`approved`/`rejected`), `resolved_at`, `resolved_by`, created at (`SELECT`/`INSERT` for `apps/checkin` so retries are idempotent; `apps/fleet` transitions status and closes `enrollment_windows.closed_at` atomically rather than deleting rows, so a claimed window can never be reused) |
 | `devices` | id, public key, label, status (`active`, `retired`), channel, pinned build, hold flag (admin-owned) |
 | `device_runtime` | device id, active build/slot, committed floor, latest health snapshot, last seen, `last_checkin_ts_ms` (written by `apps/checkin`) |
 | `releases` | build number, board, version, commit, bundle and image paths, size, `bundle_file_sha256`, `bundle_header_hash` (`rugix-bundler hash`, invariant across re-signing), signer, signer expiry, attestation link, floor, status (`built`, `good`, `bad`) |
@@ -665,10 +669,17 @@ On the `apps/fleet` side:
   the file exists and its size before accepting. Re-signing a kept `stable`
   bundle runs as a `workflow_dispatch` mode (`mode=resign`, documented in
   `docs/ota-signing-policy.md`) of `box-image.yml` (so Trusted Sources still
-  pins only one `workflow_ref`) and calls a dedicated re-sign registration
-  route (designed in R1) that confirms `bundle_header_hash` matches the
-  existing release while attaching the new `bundle_file_sha256`, rotated signer
-  and updated signer expiry without colliding with the original commit `sha`.
+  pins only one `workflow_ref`). Before signing, the `resign` job verifies
+  the downloaded bundle independently of the control plane via
+  `gh attestation verify` (pinned to `box-image.yml` on `refs/heads/main`,
+  plus `rugix-bundler signatures verify` against `os/box/root.crt` during
+  proactive overlap rotation; never trusting only the control-plane release
+  hash, so a compromised control plane cannot obtain a production signature on
+  a substituted bundle even after signer expiry). It then calls a dedicated
+  re-sign registration route (designed in R1) that confirms
+  `bundle_header_hash` matches the existing release while attaching the new
+  `bundle_file_sha256`, rotated signer and updated signer expiry without
+  colliding with the original commit `sha`.
 - Concurrency is serialized without cancelling in-progress runs (GitHub keeps
   at most one pending run per concurrency group), so an older build can never
   land after a newer one.
@@ -725,17 +736,17 @@ pull request.
 
 | Ticket | Deliverable | Depends on | Done when |
 |---|---|---|---|
-| B1 | Measuring program: `version`, `self-check`, `--save-ok` exit-0 flag, `/run/bac/trial` + `/run/bac/download/updating` (3h mtime expiry) skip and ping flag (keeping `apps/box/deploy/` unchanged for self-installers) | F1 | `go test ./...` passes, including the schema-snapshot tests for the database rule; a speed test skips cleanly with exit 0 when either flag is active, and `--save-ok` exits 0 on saved failed tests. |
+| B1 | Measuring program: `version`, `self-check`, `--save-ok` exit-0 flag, `/run/bac/trial` + `/run/bac/download/updating` (3h mtime expiry) skip and ping flag (keeping `apps/box/deploy/` unchanged for self-installers) (PR `#53` open, checks green) | F1 | `go test ./...` passes, including the schema-snapshot tests for the database rule; a speed test skips cleanly with exit 0 when either flag is active, and `--save-ok` exits 0 on saved failed tests. |
 | B2 | `os/box/`: Bakery project for Pi 4 (`ca-certificates`, `/etc/rugix/ctrl.toml` with `roots = ["/etc/rugix/root.crt"]`, `algorithms = ["ecdsa-p256"]`, `[install] auto-index = true`, and `[compatibility] require-bundle-components = true`, custom Bakery bundle step packing `components/bac-os.toml`, watchdog config `kernel_watchdog_timeout=120` + `panic=10 bcm2835_wdt.nowayout=1` + `RuntimeWatchdogSec=14s`/`RebootWatchdogSec=30s`, enabled `systemd-time-wait-sync` + measuring timers, `tmpfiles.d` `/run/bac` + `/run/bac/download`, `StateDirectoryMode=0700` drop-ins on all three units, `--save-ok` drop-in, `self-check` oneshot unit with `RemainAfterExit=yes`, root boot trial-guard unit seeding `/var/lib/bac-ota/floor` on committed boots + materializing `/run/rugix/components/bac-floor.toml` + writing `/run/bac/trial` and arming the 45-min timer on uncommitted boots, `core/rugix-ctrl-daemon` with `system_commit` + `system_reboot` only, `core/sbom` + S9 notice/package manifests) | B1 | A flashed card boots; `scans.db` survives a reboot and an update; stray writes do not; no SSH; `rugix-ctrl system info` shows both slots; `/var/lib/bac-ota/floor` and `/run/rugix/components/bac-floor.toml` are seeded on first boot; first OTA uses delta blocks; S2 bake size/time and S4 watchdog matrix are measured on the bench. |
-| B3 | `box-image.yml`: privileged bake job (incl. S9 SBOM/notices/source archive), separate non-privileged sign/attest job (`OTA_SIGNER_KEY_PEM` secret + `OTA_SIGNER_CERT_PEM` var; production only, never `box-pi4-bench`), `schedule` + `workflow_dispatch` (including `mode=resign`), `<git-describe>+b<run_number>` version | B2, F3 | A merge or manual dispatch produces a signed production bundle, image, and S9 compliance artifacts; an unsigned or bench-signed bundle is refused on the bench box. |
+| B3 | `box-image.yml`: privileged bake job (incl. S9 SBOM/notices/source archive), separate non-privileged sign/attest job (`OTA_SIGNER_KEY_PEM` secret + `OTA_SIGNER_CERT_PEM` var; production only, never `box-pi4-bench`), `schedule` + `workflow_dispatch` (including `mode=resign` with mandatory `gh attestation verify` before signing), `<git-describe>+b<run_number>` version | B2, F3 | A merge or manual dispatch produces a signed production bundle, image, and S9 compliance artifacts; an unsigned or bench-signed bundle is refused on the bench box. |
 | B4 | Bench runbook | B3 | By hand, from a laptop's web server: a good update commits; an uncommitted one falls back on reboot; a hung boot falls back through the watchdog (S4 four-point fault matrix); a bundle below the floor is rejected pre-install (S10). |
 
 ### M2 - See the fleet
 
 | Ticket | Deliverable | Depends on | Done when |
 |---|---|---|---|
-| C1 | `packages/fleet-db`: schema (`enrollment_windows`, `pending_enrollments` with unique `window_id`, `devices`, `device_runtime`, `releases` with both `bundle_file_sha256` and `bundle_header_hash`, etc.), migrations, SQL-created least-privilege `apps/checkin` role with table-level grants (not Neon Console/API) | - | Tests run against an in-process Postgres in Vercel CI. |
-| C2 | `packages/fleet-protocol`: signing, schemas, vectors | - | TypeScript and Go tests pass on the same vector files. |
+| C1 | `packages/fleet-db`: schema (`enrollment_windows`, non-deleted `pending_enrollments` with unique `window_id` + `status` transitions closing the window atomically, `devices`, `device_runtime`, `releases` with both `bundle_file_sha256` and `bundle_header_hash`, etc.), migrations, SQL-created least-privilege `apps/checkin` role with table-level grants (not Neon Console/API) (PR `#54` open) | - | Tests run against an in-process Postgres in Vercel CI. |
+| C2 | `packages/fleet-protocol`: signing, schemas, vectors (PR `#55` open) | - | TypeScript and Go tests pass on the same vector files. |
 | C3 | `apps/fleet` scaffold: protection, sign-in, audit log, page shell | C1 | Signed out or not on the allowlist: no page and no action works. Every action writes an audit row. |
 | C4 | `apps/checkin`: both routes, atomic single-box enrollment window (`enrollment_windows` + unique `window_id`), Firewall rules (`POST /v1/*` only, `429`/`deny` rate limit never `challenge`, Bot Protection/Attack Mode Off), limits, `ota-paused` | C1, C2 | Tests cover bad signatures, altered bodies, old and replayed timestamps, unknown and retired boxes, closed and already-used enrollment windows; Go client passes live WAF check (S7). |
 | C5 | Agent (`apps/fleet-agent/`): started at boot (`SupplementaryGroups=rugix-daemon video`) with outbound HTTPS gated on clock sync, explicit `User-Agent` (`bac-fleet-agent/<version>`), `enroll` with retry backoff, serialized `checkin`, `vcgencmd get_throttled` (or `/dev/vcio` ioctl) + thermal sysfs CPU temp (S11), plus CI/Dependabot/Turbo wiring (`scripts/install-ci-tools.sh`, `.github/dependabot.yml`, `turbo.json`) | C2, B2 | A freshly flashed box appears as pending, is approved, and shows health. The agent module and binary have no SQLite dependency. |
