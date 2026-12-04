@@ -82,6 +82,7 @@ export function createResendEmailSender(config: ResendEmailConfig): AlertEmailSe
         subject: email.subject,
         text: email.text,
       }),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!res.ok) {

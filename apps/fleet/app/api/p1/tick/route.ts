@@ -53,8 +53,10 @@ export async function POST(request: Request): Promise<Response> {
       alerts_ok: summary.alerts.ok,
       alerts_triggered: summary.alerts.ok ? summary.alerts.result.triggered.length : null,
       alerts_recovered: summary.alerts.ok ? summary.alerts.result.recovered.length : null,
+      alerts_failed: summary.alerts.ok ? summary.alerts.result.failed.length : null,
       retention_ok: summary.retention.ok,
       retention_pruned: summary.retention.ok ? summary.retention.result.pruned.length : null,
+      retention_failed: summary.retention.ok ? summary.retention.result.failed.length : null,
     }),
   );
 
