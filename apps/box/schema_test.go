@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,22 +22,127 @@ type columnInfo struct {
 	PK      int
 }
 
-type dbSchema map[string][]columnInfo
+type masterObject struct {
+	Type      string
+	Name      string
+	TableName string
+	SQL       string
+}
+
+type dbSchema struct {
+	Tables  map[string][]columnInfo
+	Objects []masterObject
+}
+
+// normalizeSQL strips SQL comments and collapses formatting whitespace so
+// sqlite_master DDL from CREATE TABLE matches the equivalent DDL produced by
+// snapshot files or additive ALTER TABLE migrations.
+func normalizeSQL(s string) string {
+	var stripped strings.Builder
+	inQuote := false
+	for i := 0; i < len(s); i++ {
+		if inQuote {
+			stripped.WriteByte(s[i])
+			if s[i] == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+					stripped.WriteByte(s[i])
+				} else {
+					inQuote = false
+				}
+			}
+			continue
+		}
+		if s[i] == '\'' {
+			inQuote = true
+			stripped.WriteByte(s[i])
+			continue
+		}
+		if s[i] == '-' && i+1 < len(s) && s[i+1] == '-' {
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+			stripped.WriteByte(' ')
+			continue
+		}
+		if s[i] == '/' && i+1 < len(s) && s[i+1] == '*' {
+			i += 2
+			for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+				i++
+			}
+			i++
+			stripped.WriteByte(' ')
+			continue
+		}
+		stripped.WriteByte(s[i])
+	}
+
+	var out strings.Builder
+	inQuote = false
+	pendingSpace := false
+	raw := stripped.String()
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if inQuote {
+			out.WriteByte(c)
+			if c == '\'' {
+				if i+1 < len(raw) && raw[i+1] == '\'' {
+					i++
+					out.WriteByte(raw[i])
+				} else {
+					inQuote = false
+				}
+			}
+			continue
+		}
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			if out.Len() > 0 {
+				pendingSpace = true
+			}
+			continue
+		}
+		if c == ',' || c == ')' {
+			pendingSpace = false
+		}
+		if pendingSpace {
+			if out.Len() > 0 && out.String()[out.Len()-1] != '(' {
+				out.WriteByte(' ')
+			}
+			pendingSpace = false
+		}
+		if c == '\'' {
+			inQuote = true
+		}
+		out.WriteByte(c)
+	}
+	return strings.TrimSuffix(out.String(), ";")
+}
 
 func inspectSchema(t *testing.T, db *sql.DB) dbSchema {
 	t.Helper()
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	rows, err := db.Query(`
+		SELECT type, name, tbl_name, COALESCE(sql, '')
+		FROM sqlite_master
+		WHERE type IN ('table', 'index', 'trigger', 'view')
+		  AND name NOT LIKE 'sqlite_%'
+		ORDER BY type, name
+	`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	out := dbSchema{Tables: map[string][]columnInfo{}}
 	var tableNames []string
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var obj masterObject
+		if err := rows.Scan(&obj.Type, &obj.Name, &obj.TableName, &obj.SQL); err != nil {
 			rows.Close()
 			t.Fatal(err)
 		}
-		tableNames = append(tableNames, name)
+		obj.SQL = normalizeSQL(obj.SQL)
+		out.Objects = append(out.Objects, obj)
+		if obj.Type == "table" {
+			tableNames = append(tableNames, obj.Name)
+		}
 	}
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
@@ -45,7 +151,6 @@ func inspectSchema(t *testing.T, db *sql.DB) dbSchema {
 		t.Fatal(err)
 	}
 
-	out := dbSchema{}
 	for _, table := range tableNames {
 		colRows, err := db.Query("PRAGMA table_info(" + table + ")")
 		if err != nil {
@@ -69,7 +174,7 @@ func inspectSchema(t *testing.T, db *sql.DB) dbSchema {
 		if err := colRows.Err(); err != nil {
 			t.Fatal(err)
 		}
-		out[table] = cols
+		out.Tables[table] = cols
 	}
 	return out
 }
@@ -104,6 +209,15 @@ func schemaFromSQLFile(t *testing.T, sqlPath string) dbSchema {
 	return inspectSchema(t, db)
 }
 
+func hasTable(t *testing.T, db *sql.DB, name string) bool {
+	t.Helper()
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count > 0
+}
+
 // The current schema in store.go must match the latest snapshot in
 // testdata/schemas so every schema change is explicitly recorded and checked
 // against the additive database rule.
@@ -124,10 +238,45 @@ func TestSchemaMatchesLatestSnapshot(t *testing.T) {
 	}
 }
 
+// inspectSchema must catch DDL changes beyond PRAGMA table_info: changed CHECK
+// constraints, dropped STRICT, and unexpected indexes, triggers, or views.
+func TestInspectSchemaDetectsMasterChanges(t *testing.T) {
+	baseDDL := `CREATE TABLE items (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL CHECK (flag IN (0, 1))) STRICT;`
+	schemaOf := func(ddl string) dbSchema {
+		db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+		return inspectSchema(t, db)
+	}
+
+	base := schemaOf(baseDDL)
+	for _, c := range []struct {
+		name string
+		ddl  string
+	}{
+		{"changed CHECK constraint", `CREATE TABLE items (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL CHECK (flag IN (0, 1, 2))) STRICT;`},
+		{"dropped STRICT", `CREATE TABLE items (id INTEGER PRIMARY KEY, flag INTEGER NOT NULL CHECK (flag IN (0, 1)));`},
+		{"unexpected index", baseDDL + ` CREATE INDEX idx_items_flag ON items(flag);`},
+		{"unexpected trigger", baseDDL + ` CREATE TRIGGER tr_items AFTER INSERT ON items BEGIN SELECT 1; END;`},
+		{"unexpected view", baseDDL + ` CREATE VIEW v_items AS SELECT id FROM items;`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if reflect.DeepEqual(base, schemaOf(c.ddl)) {
+				t.Errorf("inspectSchema failed to detect %s", c.name)
+			}
+		})
+	}
+}
+
 // The database rule (docs/ota-plan.md): migrations only add. No table drops,
-// no column drops or renames, no column type changes, and every newly added
-// NOT NULL column must carry a DEFAULT so a rolled-back older release can
-// still INSERT without knowing about it.
+// no column drops or renames, no column type/default changes, and every newly
+// added NOT NULL column must carry a DEFAULT so a rolled-back older release
+// can still INSERT without knowing about it.
 func TestSchemaEvolutionIsAdditive(t *testing.T) {
 	snapshots := loadSnapshots(t)
 	schemas := make([]dbSchema, len(snapshots))
@@ -139,8 +288,18 @@ func TestSchemaEvolutionIsAdditive(t *testing.T) {
 		prevPath, nextPath := snapshots[i-1], snapshots[i]
 		prev, next := schemas[i-1], schemas[i]
 
-		for table, prevCols := range prev {
-			nextCols, ok := next[table]
+		nextObjects := map[string]bool{}
+		for _, obj := range next.Objects {
+			nextObjects[obj.Type+":"+obj.Name] = true
+		}
+		for _, obj := range prev.Objects {
+			if !nextObjects[obj.Type+":"+obj.Name] {
+				t.Errorf("%s -> %s: %s %q was dropped or renamed", prevPath, nextPath, obj.Type, obj.Name)
+			}
+		}
+
+		for table, prevCols := range prev.Tables {
+			nextCols, ok := next.Tables[table]
 			if !ok {
 				t.Errorf("%s -> %s: table %q was dropped or renamed", prevPath, nextPath, table)
 				continue
@@ -151,7 +310,7 @@ func TestSchemaEvolutionIsAdditive(t *testing.T) {
 			}
 			for j, pc := range prevCols {
 				nc := nextCols[j]
-				if pc.Name != nc.Name || pc.Type != nc.Type || pc.NotNull != nc.NotNull || pc.PK != nc.PK {
+				if pc != nc {
 					t.Errorf("%s -> %s: table %q column %d changed from %+v to %+v", prevPath, nextPath, table, j, pc, nc)
 				}
 			}
@@ -194,6 +353,15 @@ func TestUpgradeFromEverySnapshot(t *testing.T) {
 			`); err != nil {
 				t.Fatal(err)
 			}
+			seededDNS := hasTable(t, oldDB, "dns_lookups")
+			if seededDNS {
+				if _, err := oldDB.Exec(`
+					INSERT INTO dns_lookups (at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error)
+					VALUES ('2026-11-20T00:01:00.000Z', 1, 'boot-old', 60.0, 'old-ver', '192.168.0.1', 'cloudflare.com', 1, 3.2, NULL);
+				`); err != nil {
+					t.Fatal(err)
+				}
+			}
 			oldDB.Close()
 
 			if err := selfCheck(path); err != nil {
@@ -219,6 +387,12 @@ func TestUpgradeFromEverySnapshot(t *testing.T) {
 			if want := [][]any{{"old-ver", "1.1.1.1", int64(0)}}; !reflect.DeepEqual(gotPings, want) {
 				t.Errorf("pings after upgrade: got %v, want %v", gotPings, want)
 			}
+			if seededDNS {
+				gotDNS := readRows(t, db, `SELECT version, name, update_in_progress FROM dns_lookups ORDER BY id`)
+				if want := [][]any{{"old-ver", "cloudflare.com", int64(0)}}; !reflect.DeepEqual(gotDNS, want) {
+					t.Errorf("dns_lookups after upgrade: got %v, want %v", gotDNS, want)
+				}
+			}
 
 			// Current build writes cleanly to the upgraded database.
 			now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -230,7 +404,7 @@ func TestUpgradeFromEverySnapshot(t *testing.T) {
 			}
 			if err := saveRound(db,
 				[]Ping{{At: now, ClockSynchronized: true, BootID: "boot-new", Uptime: 10, Version: "new", Target: "1.1.1.1", Received: 1, RTT: number(1.2), UpdateInProgress: true}},
-				[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "boot-new", Uptime: 10, Version: "new", Name: "cloudflare.com", Resolved: true, RTT: number(3.4)}},
+				[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "boot-new", Uptime: 10, Version: "new", Name: "cloudflare.com", Resolved: true, RTT: number(3.4), UpdateInProgress: true}},
 			); err != nil {
 				t.Fatalf("saveRound after upgrade: %v", err)
 			}
@@ -259,7 +433,7 @@ func TestOldBuildsWorkOnCurrentSchema(t *testing.T) {
 	}
 	if err := saveRound(db,
 		[]Ping{{At: now, ClockSynchronized: true, BootID: "b-new", Uptime: 30, Version: "new", Target: "1.1.1.1", Received: 1, RTT: number(2.0), UpdateInProgress: true}},
-		[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "b-new", Uptime: 30, Version: "new", Name: "google.com", Resolved: true, RTT: number(4.0)}},
+		[]DNSLookup{{At: now, ClockSynchronized: true, BootID: "b-new", Uptime: 30, Version: "new", Name: "google.com", Resolved: true, RTT: number(4.0), UpdateInProgress: true}},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +486,14 @@ func TestOldBuildsWorkOnCurrentSchema(t *testing.T) {
 	if !reflect.DeepEqual(gotPings, wantPings) {
 		t.Errorf("pings:\n got  %v\n want %v", gotPings, wantPings)
 	}
+	gotDNS := readRows(t, db, `SELECT version, name, resolved, rtt_ms, update_in_progress FROM dns_lookups ORDER BY id`)
+	wantDNS := [][]any{
+		{"new", "google.com", int64(1), 4.0, int64(1)},
+		{"v002", "cloudflare.com", int64(1), 3.2, int64(0)},
+	}
+	if !reflect.DeepEqual(gotDNS, wantDNS) {
+		t.Errorf("dns_lookups:\n got  %v\n want %v", gotDNS, wantDNS)
+	}
 }
 
 // The current build must continue running cleanly after a rollback from a
@@ -350,7 +532,7 @@ func TestCurrentBuildWorksOnFutureSchema(t *testing.T) {
 		spec.TestDownload: downloaded(10 * time.Second),
 		spec.TestUpload:   uploaded(10 * time.Second),
 	}}
-	if err := run(path, client, piHost(map[string]string{}), true); err != nil {
+	if err := run(path, client, piHost(map[string]string{}), false); err != nil {
 		t.Fatalf("run failed on future schema: %v", err)
 	}
 

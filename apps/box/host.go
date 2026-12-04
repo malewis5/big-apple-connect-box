@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -14,9 +15,8 @@ import (
 type host interface {
 	Now() time.Time
 	ReadFile(path string) (string, error)
-	// ModTime returns the modification time of path, or an error if it does
-	// not exist or cannot be inspected.
-	ModTime(path string) (time.Time, error)
+	// Lstat returns file metadata for path without following symlinks.
+	Lstat(path string) (fs.FileInfo, error)
 	// Run runs a command and returns everything it printed. When the
 	// command can't be run, Run returns the reason instead.
 	Run(name string, args ...string) string
@@ -35,12 +35,8 @@ func (system) ReadFile(path string) (string, error) {
 	return string(content), err
 }
 
-func (system) ModTime(path string) (time.Time, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return info.ModTime(), nil
+func (system) Lstat(path string) (fs.FileInfo, error) {
+	return os.Lstat(path)
 }
 
 func (system) Run(name string, args ...string) string {

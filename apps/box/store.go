@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -73,26 +74,30 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 	name               TEXT    NOT NULL, -- the domain name looked up
 	resolved           INTEGER NOT NULL CHECK (resolved IN (0, 1)),
 	rtt_ms             REAL,             -- lookup duration in ms when it resolved
-	error              TEXT              -- why the lookup failed; NULL when it resolved
+	error              TEXT,             -- why the lookup failed; NULL when it resolved
+	update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1)) -- whether an OTA download or uncommitted trial boot was active
 ) STRICT;
 `
 
 // tables are the tables in scans.db that this build reads and writes.
 var tables = []string{"scans", "pings", "dns_lookups"}
 
+type migration struct {
+	table  string
+	column string
+	ddl    string
+}
+
 // migrations adds columns introduced after a table's initial schema to
 // databases created by older builds. Every migration must be strictly additive
 // and safe for the previous release to keep writing against after a rollback:
 // new NOT NULL columns must carry a DEFAULT.
-var migrations = []struct {
-	table  string
-	column string
-	ddl    string
-}{
+var migrations = []migration{
 	{"scans", "interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
 	{"scans", "link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
 	{"scans", "link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
 	{"pings", "update_in_progress", "ALTER TABLE pings ADD COLUMN update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))"},
+	{"dns_lookups", "update_in_progress", "ALTER TABLE dns_lookups ADD COLUMN update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))"},
 }
 
 // A Scan is one run of the M-Lab test.
@@ -128,30 +133,72 @@ func openDB(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+type sqlQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func migrate(db *sql.DB) error {
+	ctx := context.Background()
+	pending, err := pendingMigrations(ctx, db)
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+
+	pending, err = pendingMigrations(ctx, conn)
+	if err != nil {
+		return err
+	}
+	for _, m := range pending {
+		if _, err := conn.ExecContext(ctx, m.ddl); err != nil {
+			return err
+		}
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+func pendingMigrations(ctx context.Context, q sqlQuerier) ([]migration, error) {
 	columnsByTable := map[string]map[string]bool{}
+	var pending []migration
 	for _, m := range migrations {
 		have, ok := columnsByTable[m.table]
 		if !ok {
 			var err error
-			have, err = tableColumns(db, m.table)
+			have, err = tableColumns(ctx, q, m.table)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			columnsByTable[m.table] = have
 		}
 		if !have[m.column] {
-			if _, err := db.Exec(m.ddl); err != nil {
-				return err
-			}
+			pending = append(pending, m)
 			have[m.column] = true
 		}
 	}
-	return nil
+	return pending, nil
 }
 
-func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
-	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+func tableColumns(ctx context.Context, q sqlQuerier, table string) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, "PRAGMA table_info("+table+")")
 	if err != nil {
 		return nil, err
 	}
@@ -177,8 +224,9 @@ func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
 }
 
 // selfCheck opens the database at path the same way a scan does, applies any
-// migrations, and reads up to one row from each table. It exits cleanly on an
-// empty database as well as a populated one.
+// migrations, reads up to one row from each table, and verifies that the
+// database is writable. It exits cleanly on an empty database as well as a
+// populated one.
 func selfCheck(path string) error {
 	db, err := openDB(path)
 	if err != nil {
@@ -191,6 +239,39 @@ func selfCheck(path string) error {
 			return fmt.Errorf("self-check %s: %w", table, err)
 		}
 	}
+	if err := checkWritable(db); err != nil {
+		return fmt.Errorf("self-check writable: %w", err)
+	}
+	return nil
+}
+
+func checkWritable(db *sql.DB) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	rolledBack := false
+	defer func() {
+		if !rolledBack {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	// BEGIN IMMEDIATE alone can succeed when SQLite falls back to opening a
+	// read-only file; writing inside the rolled-back transaction forces SQLite
+	// to verify write access to both the database file and its journal.
+	if _, err := conn.ExecContext(ctx, "PRAGMA user_version = 0"); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		return err
+	}
+	rolledBack = true
 	return nil
 }
 
@@ -267,10 +348,10 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
 	}
 	for _, l := range lookups {
 		_, err := tx.Exec(`
-			INSERT INTO dns_lookups (at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			INSERT INTO dns_lookups (at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error, update_in_progress)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			l.At.UTC().Format(timeFormat), l.ClockSynchronized, l.BootID, l.Uptime, l.Version,
-			text(l.Nameservers), l.Name, l.Resolved, l.RTT, text(l.Error),
+			text(l.Nameservers), l.Name, l.Resolved, l.RTT, text(l.Error), l.UpdateInProgress,
 		)
 		if err != nil {
 			return fmt.Errorf("save dns lookups: %w", err)

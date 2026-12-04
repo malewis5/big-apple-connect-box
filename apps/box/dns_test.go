@@ -34,17 +34,18 @@ func TestDNSRound(t *testing.T) {
 		BootID:            testBootID,
 		Uptime:            testUptime,
 		Version:           version,
+		UpdateInProgress:  true,
 	}
 
 	got := dnsRound(host, round)
 	want := []DNSLookup{
 		{
 			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
-			Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.75),
+			Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.75), UpdateInProgress: true,
 		},
 		{
 			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
-			Nameservers: "192.168.0.1", Name: "google.com", Resolved: false, Error: "lookup google.com.: i/o timeout",
+			Nameservers: "192.168.0.1", Name: "google.com", Resolved: false, Error: "lookup google.com.: i/o timeout", UpdateInProgress: true,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

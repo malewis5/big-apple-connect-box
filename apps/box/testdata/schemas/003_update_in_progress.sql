@@ -45,5 +45,6 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 	name               TEXT    NOT NULL,
 	resolved           INTEGER NOT NULL CHECK (resolved IN (0, 1)),
 	rtt_ms             REAL,
-	error              TEXT
+	error              TEXT,
+	update_in_progress INTEGER NOT NULL DEFAULT 0 CHECK (update_in_progress IN (0, 1))
 ) STRICT;

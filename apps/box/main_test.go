@@ -516,3 +516,37 @@ func TestStartSelfCheck(t *testing.T) {
 		t.Error("start(self-check) succeeded on corrupt scans.db, want error")
 	}
 }
+
+func TestStartSaveOK(t *testing.T) {
+	t.Chdir(t.TempDir())
+	origTester, origHost := newTester, defaultHost
+	t.Cleanup(func() {
+		newTester = origTester
+		defaultHost = origHost
+	})
+
+	noRoute := errors.New("no route to host")
+	newTester = func() tester {
+		return &fakeClient{startErr: map[spec.TestKind]error{
+			spec.TestDownload: noRoute,
+			spec.TestUpload:   noRoute,
+		}}
+	}
+	defaultHost = piHost(map[string]string{})
+
+	if err := start([]string{"--save-ok"}); err != nil {
+		t.Fatalf("start(--save-ok) error = %v, want nil", err)
+	}
+	if err := start(nil); err == nil || !strings.Contains(err.Error(), "scan 2 failed") {
+		t.Errorf("start(nil) error = %v, want scan 2 failed", err)
+	}
+
+	const reason = "download: no route to host\nupload: no route to host"
+	want := [][]any{
+		{int64(0), reason, version, nil, nil, "eth0", "ethernet", int64(1000)},
+		{int64(0), reason, version, nil, nil, "eth0", "ethernet", int64(1000)},
+	}
+	if got := savedScans(t, databasePath); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved scans:\n got  %v\n want %v", got, want)
+	}
+}

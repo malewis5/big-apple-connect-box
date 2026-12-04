@@ -17,13 +17,29 @@ type fakeLookup struct {
 	err     error
 }
 
+// fakeFileInfo implements fs.FileInfo for fakeHost.Lstat.
+type fakeFileInfo struct {
+	name    string
+	mode    fs.FileMode
+	modTime time.Time
+}
+
+func (f fakeFileInfo) Name() string       { return f.name }
+func (f fakeFileInfo) Size() int64        { return 0 }
+func (f fakeFileInfo) Mode() fs.FileMode  { return f.mode }
+func (f fakeFileInfo) ModTime() time.Time { return f.modTime }
+func (f fakeFileInfo) IsDir() bool        { return f.mode.IsDir() }
+func (f fakeFileInfo) Sys() any           { return nil }
+
 // fakeHost is a box with the files, command outputs and DNS answers given.
 type fakeHost struct {
-	now      time.Time
-	files    map[string]string
-	modTimes map[string]time.Time
-	outputs  map[string]string     // what each command line prints
-	lookups  map[string]fakeLookup // what each DNS name returns
+	now       time.Time
+	files     map[string]string
+	modTimes  map[string]time.Time
+	fileModes map[string]fs.FileMode // optional mode override; zero means regular file
+	statErrs  map[string]error       // optional Lstat error override
+	outputs   map[string]string      // what each command line prints
+	lookups   map[string]fakeLookup  // what each DNS name returns
 
 	ran   []string // the command lines run, in order
 	calls []string // everything asked of the box, in order
@@ -46,15 +62,18 @@ func (h *fakeHost) ReadFile(path string) (string, error) {
 	return content, nil
 }
 
-func (h *fakeHost) ModTime(path string) (time.Time, error) {
+func (h *fakeHost) Lstat(path string) (fs.FileInfo, error) {
 	h.calls = append(h.calls, "stat "+path)
+	if err, ok := h.statErrs[path]; ok {
+		return nil, err
+	}
 	if mt, ok := h.modTimes[path]; ok {
-		return mt, nil
+		return fakeFileInfo{name: filepath.Base(path), mode: h.fileModes[path], modTime: mt}, nil
 	}
 	if _, ok := h.files[path]; ok {
-		return h.now, nil
+		return fakeFileInfo{name: filepath.Base(path), mode: h.fileModes[path], modTime: h.now}, nil
 	}
-	return time.Time{}, fs.ErrNotExist
+	return nil, fs.ErrNotExist
 }
 
 func (h *fakeHost) Run(name string, args ...string) string {
@@ -296,10 +315,10 @@ func TestRunPings(t *testing.T) {
 		t.Errorf("saved pings:\n got  %v\n want %v", got, wantPings)
 	}
 	wantDNS := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "cloudflare.com", int64(1), 4.2, nil},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "google.com", int64(0), nil, "i/o timeout"},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "cloudflare.com", int64(1), 4.2, nil, int64(0)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "google.com", int64(0), nil, "i/o timeout", int64(0)},
 	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error FROM dns_lookups ORDER BY id`); !reflect.DeepEqual(got, wantDNS) {
+	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error, update_in_progress FROM dns_lookups ORDER BY id`); !reflect.DeepEqual(got, wantDNS) {
 		t.Errorf("saved dns:\n got  %v\n want %v", got, wantDNS)
 	}
 }
@@ -385,6 +404,15 @@ func TestRunPingsUpdateInProgress(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("saved pings:\n got  %v\n want %v", got, want)
+			}
+
+			gotDNS := readRows(t, db, `SELECT name, update_in_progress FROM dns_lookups ORDER BY id`)
+			wantDNS := [][]any{
+				{"cloudflare.com", c.wantFlag},
+				{"google.com", c.wantFlag},
+			}
+			if !reflect.DeepEqual(gotDNS, wantDNS) {
+				t.Errorf("saved dns_lookups:\n got  %v\n want %v", gotDNS, wantDNS)
 			}
 		})
 	}

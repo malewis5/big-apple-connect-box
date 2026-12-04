@@ -36,6 +36,11 @@ func main() {
 	}
 }
 
+var (
+	newTester   = func() tester { return mlab{ndt7.NewClient(clientName, version)} }
+	defaultHost = host(system{})
+)
+
 // start does what the arguments ask for: a scan when there are none (or with
 // "--save-ok"), a round of pings for "ping", printing the build version for
 // "version", and verifying scans.db for "self-check". Anything else is an
@@ -43,11 +48,11 @@ func main() {
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
-		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{}, false)
+		return run(databasePath, newTester(), defaultHost, false)
 	case len(args) == 1 && args[0] == "--save-ok":
-		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{}, true)
+		return run(databasePath, newTester(), defaultHost, true)
 	case len(args) == 1 && args[0] == "ping":
-		return runPings(databasePath, system{})
+		return runPings(databasePath, defaultHost)
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println(version)
 		return nil
