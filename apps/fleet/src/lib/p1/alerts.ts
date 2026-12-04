@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   alertState,
   channels,
@@ -124,46 +124,56 @@ export async function evaluateAlerts(
   const now = new Date(nowMs);
   const { sendEmail } = options;
 
-  const [activeDevices, haltedRollouts, allReleases, [stableChannel], existingStates] =
-    await Promise.all([
-      db
-        .select({
-          id: devices.id,
-          label: devices.label,
-          channel: devices.channel,
-          health: devices.health,
-          lastSeenAt: devices.lastSeenAt,
-          createdAt: devices.createdAt,
-        })
-        .from(devices)
-        .where(eq(devices.status, "active")),
-      db
-        .select({
-          id: rollouts.id,
-          channel: rollouts.channel,
-          releaseBuild: rollouts.releaseBuild,
-          haltReason: rollouts.haltReason,
-        })
-        .from(rollouts)
-        .where(eq(rollouts.status, "halted")),
-      db
-        .select({
-          build: releases.build,
-          version: releases.version,
-          signerSubject: releases.signerSubject,
-          signerExpiresAt: releases.signerExpiresAt,
-          status: releases.status,
-          createdAt: releases.createdAt,
-        })
-        .from(releases)
-        .orderBy(desc(releases.build)),
-      db
-        .select({ currentBuild: channels.currentBuild })
-        .from(channels)
-        .where(eq(channels.name, "stable"))
-        .limit(1),
-      db.select().from(alertState),
-    ]);
+  const [
+    activeDevices,
+    haltedRollouts,
+    completedStableRollouts,
+    allReleases,
+    [stableChannel],
+    existingStates,
+  ] = await Promise.all([
+    db
+      .select({
+        id: devices.id,
+        label: devices.label,
+        channel: devices.channel,
+        health: devices.health,
+        lastSeenAt: devices.lastSeenAt,
+        createdAt: devices.createdAt,
+      })
+      .from(devices)
+      .where(eq(devices.status, "active")),
+    db
+      .select({
+        id: rollouts.id,
+        channel: rollouts.channel,
+        releaseBuild: rollouts.releaseBuild,
+        haltReason: rollouts.haltReason,
+      })
+      .from(rollouts)
+      .where(eq(rollouts.status, "halted")),
+    db
+      .select({ releaseBuild: rollouts.releaseBuild })
+      .from(rollouts)
+      .where(and(eq(rollouts.channel, "stable"), eq(rollouts.status, "completed"))),
+    db
+      .select({
+        build: releases.build,
+        version: releases.version,
+        signerSubject: releases.signerSubject,
+        signerExpiresAt: releases.signerExpiresAt,
+        status: releases.status,
+        createdAt: releases.createdAt,
+      })
+      .from(releases)
+      .orderBy(desc(releases.build)),
+    db
+      .select({ currentBuild: channels.currentBuild })
+      .from(channels)
+      .where(eq(channels.name, "stable"))
+      .limit(1),
+    db.select().from(alertState),
+  ]);
 
   const currentAlerts = new Map<string, ActiveAlert>();
 
@@ -222,16 +232,25 @@ export async function evaluateAlerts(
   }
 
   // 5. Signer expiring within 60 days on the latest release or any kept stable release
-  //    (current stable build or last 3 good/stable releases).
+  //    (matching retention.ts: current stable build + last 3 completed stable rollouts,
+  //    plus manually marked `good` releases).
   const checkedReleases = new Map<number, (typeof allReleases)[number]>();
   const latestRelease = allReleases[0];
   if (latestRelease) {
     checkedReleases.set(latestRelease.build, latestRelease);
   }
+  const stableHistoryBuilds = new Set<number>(
+    completedStableRollouts.map((r) => r.releaseBuild),
+  );
   if (stableChannel?.currentBuild != null) {
-    const currentStable = allReleases.find((r) => r.build === stableChannel.currentBuild);
-    if (currentStable) {
-      checkedReleases.set(currentStable.build, currentStable);
+    stableHistoryBuilds.add(stableChannel.currentBuild);
+  }
+  let keptStableCount = 0;
+  for (const rel of allReleases) {
+    if (stableHistoryBuilds.has(rel.build)) {
+      checkedReleases.set(rel.build, rel);
+      keptStableCount += 1;
+      if (keptStableCount >= KEPT_STABLE_RELEASES) break;
     }
   }
   let goodCount = 0;

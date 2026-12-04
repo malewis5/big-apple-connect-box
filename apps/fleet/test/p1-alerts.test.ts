@@ -491,4 +491,81 @@ describe("apps/fleet P1 alerts", () => {
       createResendEmailSender({ apiKey: "", from: "a@b.com", to: "c@d.com" }),
     );
   });
+
+  it("alerts on signer expiry for a retained previous stable build that remains `built`", async () => {
+    const { client, db } = await setupDb();
+    try {
+      const nowMs = Date.parse("2026-12-04T12:00:00Z");
+      const dayMs = 24 * 60 * 60 * 1000;
+      const farFuture = new Date(nowMs + 365 * dayMs);
+      const soonExpiry = new Date(nowMs + 20 * dayMs);
+
+      await db.insert(releases).values([
+        {
+          build: 10,
+          board: "box-pi4",
+          version: "v0.1.0+b10",
+          commitSha: "a".repeat(40),
+          bundlePath: "bundles/box-pi4/10.rugixb",
+          imagePath: "images/box-pi4/10.img.xz",
+          sizeBytes: 1000,
+          bundleFileSha256: "b".repeat(64),
+          bundleHeaderHash: "c".repeat(64),
+          signerSubject: "CN=Old Signer",
+          signerExpiresAt: soonExpiry,
+          floor: 0,
+          status: "built",
+          createdAt: new Date(nowMs - 5 * dayMs),
+        },
+        {
+          build: 11,
+          board: "box-pi4",
+          version: "v0.1.0+b11",
+          commitSha: "d".repeat(40),
+          bundlePath: "bundles/box-pi4/11.rugixb",
+          imagePath: "images/box-pi4/11.img.xz",
+          sizeBytes: 1000,
+          bundleFileSha256: "e".repeat(64),
+          bundleHeaderHash: "f".repeat(64),
+          signerSubject: "CN=New Signer",
+          signerExpiresAt: farFuture,
+          floor: 0,
+          status: "built",
+          createdAt: new Date(nowMs - dayMs),
+        },
+      ]);
+
+      // Build 10 completed a stable rollout, then build 11 became current stable; both stay `built`.
+      await db.insert(rollouts).values([
+        {
+          id: "ro_stable_10",
+          channel: "stable",
+          releaseBuild: 10,
+          stages: [{ pct: 100 }],
+          status: "completed",
+        },
+        {
+          id: "ro_stable_11",
+          channel: "stable",
+          releaseBuild: 11,
+          stages: [{ pct: 100 }],
+          status: "completed",
+        },
+      ]);
+      await db.update(channels).set({ currentBuild: 11 }).where(eq(channels.name, "stable"));
+
+      const sent: AlertEmail[] = [];
+      const res = await evaluateAlerts(db, {
+        nowMs,
+        sendEmail: async (email) => {
+          sent.push(email);
+        },
+      });
+
+      assert.deepEqual(res.triggered, ["signer_expiring:10"]);
+      assert.equal(sent.length, 1);
+    } finally {
+      await client.close();
+    }
+  });
 });

@@ -571,4 +571,63 @@ describe("P1 staged rollout evaluator", () => {
       await client.close();
     }
   });
+
+  it("marks release bad when a second device reports a local rollback after the rollout already halted", async () => {
+    const { client, db } = await setupDb();
+    try {
+      await insertRelease(db, 21, "built");
+      const d1 = await insertDevice(db, 1);
+      const d2 = await insertDevice(db, 2);
+
+      await insertRollout(db, {
+        id: "ro_late_bad",
+        releaseBuild: 21,
+        stages: [{ pct: 100 }],
+        soakHours: 24,
+        stageStartedAt: new Date(BASE_MS),
+      });
+
+      // First device rolls back -> tick 1 halts the rollout, release stays `built`.
+      await db.insert(updateAttempts).values({
+        id: "at_late_1",
+        deviceId: d1,
+        releaseBuild: 21,
+        rolloutId: "ro_late_bad",
+        state: "rolled_back",
+        reason: "local_check_failed",
+        createdAt: new Date(BASE_MS + HOUR_MS),
+        updatedAt: new Date(BASE_MS + HOUR_MS),
+      });
+
+      const tick1 = await evaluateRollouts(db, { nowMs: BASE_MS + 2 * HOUR_MS });
+      assert.equal(tick1.actions[0]?.outcome, "halted");
+      assert.equal(tick1.actions[0]?.markedReleaseBad, false);
+      const [relAfter1] = await db.select().from(releases).where(eq(releases.build, 21));
+      assert.equal(relAfter1?.status, "built");
+
+      // Second device reports a local rollback after the rollout is already halted.
+      await db.insert(updateAttempts).values({
+        id: "at_late_2",
+        deviceId: d2,
+        releaseBuild: 21,
+        rolloutId: "ro_late_bad",
+        state: "rolled_back",
+        reason: "trial_aborted_max_retries",
+        createdAt: new Date(BASE_MS + 3 * HOUR_MS),
+        updatedAt: new Date(BASE_MS + 3 * HOUR_MS),
+      });
+
+      const tick2 = await evaluateRollouts(db, { nowMs: BASE_MS + 4 * HOUR_MS });
+      assert.equal(tick2.actions.length, 1);
+      assert.equal(tick2.actions[0]?.markedReleaseBad, true);
+      const [relAfter2] = await db.select().from(releases).where(eq(releases.build, 21));
+      assert.equal(relAfter2?.status, "bad");
+
+      // Subsequent tick is a no-op once already marked bad.
+      const tick3 = await evaluateRollouts(db, { nowMs: BASE_MS + 5 * HOUR_MS });
+      assert.equal(tick3.actions.length, 0);
+    } finally {
+      await client.close();
+    }
+  });
 });

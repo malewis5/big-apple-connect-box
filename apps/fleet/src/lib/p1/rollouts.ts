@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import {
   channels,
   devices,
@@ -524,6 +524,55 @@ export async function evaluateRollouts(
   for (const rollout of activeRollouts) {
     const action = await evaluateSingleRollout(db, rollout, nowMs, options);
     actions.push(action);
+  }
+
+  // Also check halted rollouts so a second device's late non-network rollback
+  // arriving after the first rollback halted the rollout still marks the release bad.
+  const haltedRollouts = await db
+    .select()
+    .from(rollouts)
+    .where(eq(rollouts.status, "halted"));
+
+  for (const rollout of haltedRollouts) {
+    const rolledBackAttempts = await db
+      .select({
+        deviceId: updateAttempts.deviceId,
+        reason: updateAttempts.reason,
+      })
+      .from(updateAttempts)
+      .where(
+        and(
+          eq(updateAttempts.rolloutId, rollout.id),
+          eq(updateAttempts.state, "rolled_back"),
+        ),
+      );
+
+    const nonNetworkDevices = new Set(
+      rolledBackAttempts
+        .filter((a) => a.reason !== null && NON_NETWORK_ROLLBACK_REASONS.has(a.reason))
+        .map((a) => a.deviceId),
+    );
+
+    if (nonNetworkDevices.size >= BAD_RELEASE_MIN_DEVICES) {
+      const updated = await db
+        .update(releases)
+        .set({ status: "bad" })
+        .where(and(eq(releases.build, rollout.releaseBuild), ne(releases.status, "bad")))
+        .returning({ build: releases.build });
+
+      if (updated.length > 0) {
+        actions.push({
+          rolloutId: rollout.id,
+          channel: rollout.channel,
+          releaseBuild: rollout.releaseBuild,
+          fromStage: rollout.currentStage,
+          outcome: "unchanged",
+          markedReleaseBad: true,
+          expiredCohortDrift: 0,
+          expiredTimeout: 0,
+        });
+      }
+    }
   }
 
   return {
