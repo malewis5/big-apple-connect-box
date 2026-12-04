@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 import { devices, rollouts, updateAttempts, type RolloutStage } from "@bac/fleet-db";
 import { getFleetDb } from "../../src/lib/runtime";
 import { transitionRolloutAction } from "../actions";
@@ -16,12 +16,23 @@ export default async function RolloutsPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const db = getFleetDb();
-  const [{ error }, allRollouts, allAttempts, allDevices] = await Promise.all([
+  const [{ error }, liveRollouts, recentRollouts, allAttempts, allDevices] = await Promise.all([
     searchParams,
+    db
+      .select()
+      .from(rollouts)
+      .where(inArray(rollouts.status, ["active", "paused", "halted"]))
+      .orderBy(desc(rollouts.createdAt)),
     db.select().from(rollouts).orderBy(desc(rollouts.createdAt)).limit(50),
     db.select().from(updateAttempts).orderBy(desc(updateAttempts.updatedAt)).limit(300),
     db.select({ id: devices.id, label: devices.label }).from(devices),
   ]);
+
+  const seenRollouts = new Set(liveRollouts.map((r) => r.id));
+  const allRollouts = [
+    ...liveRollouts,
+    ...recentRollouts.filter((r) => !seenRollouts.has(r.id)),
+  ];
 
   const labelById = new Map(allDevices.map((d) => [d.id, d.label ?? d.id.slice(0, 8)]));
   const attemptsByRollout = new Map<string, (typeof allAttempts)[number][]>();

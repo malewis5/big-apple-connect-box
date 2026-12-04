@@ -370,30 +370,38 @@ export async function handleCiRegisterRelease(
         .limit(1);
 
       if (!liveCanary || liveCanary.status === "active") {
+        let canStartCanary = true;
         if (liveCanary) {
-          await tx
+          const aborted = await tx
             .update(rollouts)
             .set({
               status: "aborted",
               haltReason: "superseded_by_newer_build",
               updatedAt: now,
             })
-            .where(eq(rollouts.id, liveCanary.id));
+            .where(and(eq(rollouts.id, liveCanary.id), eq(rollouts.status, "active")))
+            .returning({ id: rollouts.id });
+          if (aborted.length === 0) {
+            canStartCanary = false;
+            canarySkipReason = "existing_canary_changed_concurrently";
+          }
         }
-        canaryRolloutId = `ro_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-        await tx.insert(rollouts).values({
-          id: canaryRolloutId,
-          channel: "canary",
-          releaseBuild: input.build,
-          allowDowngrade: false,
-          stages: [{ pct: 100 }],
-          currentStage: 0,
-          stageStartedAt: now,
-          soakHours: 24,
-          status: "active",
-          createdAt: now,
-          updatedAt: now,
-        });
+        if (canStartCanary) {
+          canaryRolloutId = `ro_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+          await tx.insert(rollouts).values({
+            id: canaryRolloutId,
+            channel: "canary",
+            releaseBuild: input.build,
+            allowDowngrade: false,
+            stages: [{ pct: 100 }],
+            currentStage: 0,
+            stageStartedAt: now,
+            soakHours: 24,
+            status: "active",
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
       } else {
         canarySkipReason = `existing_canary_${liveCanary.status}`;
       }
