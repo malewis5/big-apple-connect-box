@@ -1,334 +1,139 @@
 import { z } from "zod";
 
-import {
-  AGENT_EVENT_STATES,
-  DIRECTIVE_ACTIONS,
-  ENROLL_STATUSES,
-  MAX_BODY_BYTES,
-  MAX_BUILD_NUMBER,
-  MAX_CHECKIN_INTERVAL_S,
-  MAX_CPU_TEMP_MILLIC,
-  MAX_EVENTS_PER_CHECKIN,
-  MAX_UINT32,
-  MAX_UNITS_PER_CHECKIN,
-  MIN_CHECKIN_INTERVAL_S,
-  MIN_CPU_TEMP_MILLIC,
-  PATH_CHECKIN,
-  PATH_ENROLL,
-  ProtocolError,
-  SLOTS,
-  UPDATE_STATES,
-} from "./constants.js";
-import {
-  decodePublicKey,
-  formatDeviceFingerprint,
-  isValidDeviceId,
-  isValidFingerprint,
-  validateBodySize,
-  verifySignedRequest,
-  type HeaderInput,
-  type VerifiedSignedRequest,
-} from "./crypto.js";
+export const CONTENT_TYPE_JOSE = "application/jose";
+export const MAX_BODY_BYTES = 16 * 1024;
+export const CLOCK_SKEW_MS = 5 * 60 * 1000;
+export const MIN_CHECKIN_INTERVAL_S = 60;
+export const MAX_CHECKIN_INTERVAL_S = 3600;
+export const PATH_ENROLL = "/v1/enroll";
+export const PATH_CHECKIN = "/v1/checkin";
 
-const BOARD_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const CLOCK_HHMM_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-const EVENT_REASON_RE = /^[a-z0-9_]{1,64}$/;
-const PRINTABLE_ASCII_NO_WS_RE = /^[\x21-\x7e]+$/;
+const boardRe = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const reasonRe = /^[a-z0-9_]{1,64}$/;
+const clockHHMMRe = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const deviceIdRe = /^[0-9a-f]{64}$/;
+const fingerprintRe = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
+const pubKeyB64Re = /^[A-Za-z0-9+/]{43}=$/;
 
-const nonNegativeSafeInt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const positiveSafeInt = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const buildNumberSchema = z.number().int().min(1).max(MAX_BUILD_NUMBER);
-
-const boardSchema = z.string().regex(BOARD_RE, "board must match ^[a-z0-9][a-z0-9._-]{0,63}$");
-const nonEmptyText = (maxLen: number) =>
+const nonEmptyLine = (max: number) =>
   z
     .string()
     .min(1)
-    .max(maxLen)
-    .refine((v) => v.trim().length > 0 && !/[\r\n\0]/.test(v), "must be non-empty single-line text");
+    .max(max)
+    .refine((s) => s.trim().length > 0 && !/[\r\n\0]/.test(s), "single-line non-empty text");
 
-const publicKeyBase64Schema = z.string().refine((value) => {
-  try {
-    decodePublicKey(value);
-    return true;
-  } catch {
-    return false;
-  }
-}, "must be canonical standard base64 of a 32-byte Ed25519 public key");
+export const slotSchema = z.enum(["A", "B"]);
+export const enrollStatusSchema = z.enum(["pending", "active", "rejected"]);
+export const updateStateSchema = z.enum(["idle", "downloading", "staged", "trial"]);
+export const attemptEventStateSchema = z.enum([
+  "downloading",
+  "staged",
+  "trial",
+  "committed",
+  "rolled_back",
+  "inconclusive",
+  "failed",
+]);
+export const directiveActionSchema = z.enum(["none", "update", "rollback"]);
 
-const deviceIdSchema = z
-  .string()
-  .refine(isValidDeviceId, "must be a 64-character lowercase hex device id");
-
-const fingerprintSchema = z
-  .string()
-  .refine(isValidFingerprint, "must match XXXX-XXXX-XXXX-XXXX uppercase hex format");
-
-const httpsUrlSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .refine((value) => {
-    if (value !== value.trim() || !PRINTABLE_ASCII_NO_WS_RE.test(value)) {
-      return false;
-    }
-    try {
-      const u = new URL(value);
-      return u.protocol === "https:" && u.hostname.length > 0;
-    } catch {
-      return false;
-    }
-  }, "must be a valid https:// URL");
-
-export const enrollRequestSchema = z.strictObject({
-  public_key: publicKeyBase64Schema,
-  board: boardSchema,
-  build: buildNumberSchema,
-  version: nonEmptyText(128).optional(),
-});
-export type EnrollRequest = z.infer<typeof enrollRequestSchema>;
-
-export const enrollResponseSchema = z
+export const enrollRequestSchema = z
   .object({
-    device_id: deviceIdSchema,
-    fingerprint: fingerprintSchema,
-    status: z.enum(ENROLL_STATUSES),
-    retry_after_s: z.number().int().min(1).max(MAX_CHECKIN_INTERVAL_S).optional(),
+    public_key: z.string().regex(pubKeyB64Re, "canonical base64 of 32-byte Ed25519 key"),
+    board: z.string().regex(boardRe),
+    build: z.number().int().min(1),
+    version: nonEmptyLine(128).optional(),
   })
-  .superRefine((val, ctx) => {
-    if (!isValidDeviceId(val.device_id) || !isValidFingerprint(val.fingerprint)) {
-      return;
-    }
-    if (formatDeviceFingerprint(val.device_id) !== val.fingerprint) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["fingerprint"],
-        message: "fingerprint does not match device_id",
-      });
-    }
-  });
-export type EnrollResponse = z.infer<typeof enrollResponseSchema>;
+  .strict();
 
-export const healthSnapshotSchema = z.strictObject({
-  uptime_s: nonNegativeSafeInt,
-  data_free_bytes: nonNegativeSafeInt,
-  data_total_bytes: nonNegativeSafeInt.nullable().optional(),
-  mem_available_bytes: nonNegativeSafeInt,
-  mem_total_bytes: nonNegativeSafeInt.nullable().optional(),
-  cpu_temp_millic: z.number().int().min(MIN_CPU_TEMP_MILLIC).max(MAX_CPU_TEMP_MILLIC).nullable(),
-  throttled_flags: z.number().int().min(0).max(MAX_UINT32).nullable(),
+export const enrollResponseSchema = z.object({
+  device_id: z.string().regex(deviceIdRe),
+  fingerprint: z.string().regex(fingerprintRe),
+  status: enrollStatusSchema,
+  retry_after_s: z.number().int().min(1).optional(),
 });
-export type HealthSnapshot = z.infer<typeof healthSnapshotSchema>;
 
-export const unitStatusSchema = z.strictObject({
-  name: nonEmptyText(128),
-  active_state: nonEmptyText(32),
-  sub_state: nonEmptyText(32).nullable().optional(),
-  last_ran_at_ms: nonNegativeSafeInt.nullable(),
-  program_failed: z.boolean(),
-});
-export type UnitStatus = z.infer<typeof unitStatusSchema>;
+export const healthSnapshotSchema = z
+  .object({
+    uptime_s: z.number().int().min(0),
+    data_free_bytes: z.number().int().min(0),
+    mem_available_bytes: z.number().int().min(0),
+    cpu_temp_millic: z.number().int().nullable().optional(),
+    throttled_flags: z.number().int().min(0).max(0xffffffff).nullable().optional(),
+  })
+  .strict();
 
-export const updateEventSchema = z.strictObject({
-  id: nonEmptyText(64),
-  attempt_id: nonEmptyText(64),
-  state: z.enum(AGENT_EVENT_STATES),
-  timestamp_ms: nonNegativeSafeInt,
-  build: buildNumberSchema,
-  reason: z
-    .string()
-    .regex(EVENT_REASON_RE, "reason must match ^[a-z0-9_]{1,64}$")
-    .nullable()
-    .optional(),
-});
-export type UpdateEvent = z.infer<typeof updateEventSchema>;
+export const unitStatusSchema = z
+  .object({
+    name: nonEmptyLine(128),
+    active_state: nonEmptyLine(32),
+    last_ran_at_ms: z.number().int().min(0).nullable().optional(),
+    program_failed: z.boolean(),
+  })
+  .strict();
 
-export const checkinRequestSchema = z.strictObject({
-  board: boardSchema,
-  build: buildNumberSchema,
-  version: nonEmptyText(128),
-  active_slot: z.enum(SLOTS),
-  slot_committed: z.boolean(),
-  committed_floor: buildNumberSchema,
-  update_state: z.enum(UPDATE_STATES),
-  attempt_id: nonEmptyText(64).nullable().optional(),
-  spare_build: buildNumberSchema.nullable().optional(),
-  health: healthSnapshotSchema,
-  units: z.array(unitStatusSchema).max(MAX_UNITS_PER_CHECKIN),
-  events: z.array(updateEventSchema).max(MAX_EVENTS_PER_CHECKIN),
-});
-export type CheckinRequest = z.infer<typeof checkinRequestSchema>;
+export const attemptEventSchema = z
+  .object({
+    attempt_id: nonEmptyLine(64),
+    state: attemptEventStateSchema,
+    timestamp_ms: z.number().int().min(0),
+    build: z.number().int().min(1),
+    reason: z.string().regex(reasonRe).optional(),
+  })
+  .strict();
+
+export const checkinRequestSchema = z
+  .object({
+    board: z.string().regex(boardRe),
+    build: z.number().int().min(1),
+    version: nonEmptyLine(128),
+    active_slot: slotSchema,
+    slot_committed: z.boolean(),
+    committed_floor: z.number().int().min(0),
+    update_state: updateStateSchema,
+    attempt_id: nonEmptyLine(64).optional(),
+    spare_build: z.number().int().min(1).optional(),
+    health: healthSnapshotSchema,
+    units: z.array(unitStatusSchema).max(32),
+    attempt_event: attemptEventSchema.optional(),
+  })
+  .strict();
 
 export const rebootWindowUtcSchema = z.object({
-  start: z.string().regex(CLOCK_HHMM_RE, "start must be HH:MM (00:00-23:59)"),
-  end: z.string().regex(CLOCK_HHMM_RE, "end must be HH:MM (00:00-23:59)"),
+  start: z.string().regex(clockHHMMRe),
+  end: z.string().regex(clockHHMMRe),
 });
-export type RebootWindowUtc = z.infer<typeof rebootWindowUtcSchema>;
 
 export const releaseOfferSchema = z.object({
-  build: buildNumberSchema,
-  version: nonEmptyText(128),
-  url: httpsUrlSchema,
-  size_bytes: positiveSafeInt,
+  build: z.number().int().min(1),
+  version: nonEmptyLine(128),
+  url: z.url().refine((u) => u.startsWith("https://"), "must be https://"),
+  size_bytes: z.number().int().min(1),
 });
-export type ReleaseOffer = z.infer<typeof releaseOfferSchema>;
 
-export const noneDirectiveSchema = z.object({
-  action: z.literal(DIRECTIVE_ACTIONS[0]),
+export const directiveSchema = z.object({
+  action: directiveActionSchema,
+  attempt_id: nonEmptyLine(64).optional(),
+  release: releaseOfferSchema.optional(),
+  reboot_window_utc: rebootWindowUtcSchema.optional(),
 });
-export type NoneDirective = z.infer<typeof noneDirectiveSchema>;
-
-export const updateDirectiveSchema = z.object({
-  action: z.literal(DIRECTIVE_ACTIONS[1]),
-  attempt_id: nonEmptyText(64),
-  release: releaseOfferSchema,
-  reboot_window_utc: rebootWindowUtcSchema.nullable().optional(),
-});
-export type UpdateDirective = z.infer<typeof updateDirectiveSchema>;
-
-export const rollbackDirectiveSchema = z.object({
-  action: z.literal(DIRECTIVE_ACTIONS[2]),
-  attempt_id: nonEmptyText(64),
-  release: releaseOfferSchema,
-  reboot_window_utc: rebootWindowUtcSchema.nullable().optional(),
-  prefer_spare_slot: z.boolean().optional(),
-});
-export type RollbackDirective = z.infer<typeof rollbackDirectiveSchema>;
-
-const knownDirectiveSchema = z.discriminatedUnion("action", [
-  noneDirectiveSchema,
-  updateDirectiveSchema,
-  rollbackDirectiveSchema,
-]);
-
-const unknownDirectiveSchema = z
-  .object({
-    action: z
-      .string()
-      .refine(
-        (value) =>
-          value.trim().length > 0 && !(DIRECTIVE_ACTIONS as readonly string[]).includes(value),
-        "expected unrecognized non-empty directive action",
-      ),
-  })
-  .transform((): NoneDirective => ({ action: "none" }));
-
-export const directiveSchema = z.union([knownDirectiveSchema, unknownDirectiveSchema]);
-export type Directive = z.infer<typeof directiveSchema>;
 
 export const checkinResponseSchema = z.object({
   checkin_interval_s: z.number().int().min(MIN_CHECKIN_INTERVAL_S).max(MAX_CHECKIN_INTERVAL_S),
   directive: directiveSchema,
 });
+
+export function clampCheckinIntervalS(value: number): number {
+  const n = Math.trunc(value);
+  if (n < MIN_CHECKIN_INTERVAL_S) return MIN_CHECKIN_INTERVAL_S;
+  if (n > MAX_CHECKIN_INTERVAL_S) return MAX_CHECKIN_INTERVAL_S;
+  return n;
+}
+
+export type EnrollRequest = z.infer<typeof enrollRequestSchema>;
+export type EnrollResponse = z.infer<typeof enrollResponseSchema>;
+export type HealthSnapshot = z.infer<typeof healthSnapshotSchema>;
+export type UnitStatus = z.infer<typeof unitStatusSchema>;
+export type AttemptEvent = z.infer<typeof attemptEventSchema>;
+export type CheckinRequest = z.infer<typeof checkinRequestSchema>;
 export type CheckinResponse = z.infer<typeof checkinResponseSchema>;
-
-function parseJsonWithSizeLimit(body: Uint8Array | string, maxBodyBytes: number): unknown {
-  const bytes = validateBodySize(body, maxBodyBytes);
-  const text = Buffer.from(bytes).toString("utf8");
-  try {
-    return JSON.parse(text);
-  } catch (err) {
-    throw new ProtocolError(
-      "INVALID_JSON",
-      `failed to parse JSON body: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
-
-function parseWithSchema<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    const summary = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
-      .join("; ");
-    throw new ProtocolError("INVALID_SCHEMA", summary);
-  }
-  return parsed.data;
-}
-
-export function parseEnrollRequestJson(
-  body: Uint8Array | string,
-  maxBodyBytes: number = MAX_BODY_BYTES,
-): EnrollRequest {
-  return parseWithSchema(enrollRequestSchema, parseJsonWithSizeLimit(body, maxBodyBytes));
-}
-
-export function parseEnrollResponseJson(
-  body: Uint8Array | string,
-  maxBodyBytes: number = MAX_BODY_BYTES,
-): EnrollResponse {
-  return parseWithSchema(enrollResponseSchema, parseJsonWithSizeLimit(body, maxBodyBytes));
-}
-
-export function parseCheckinRequestJson(
-  body: Uint8Array | string,
-  maxBodyBytes: number = MAX_BODY_BYTES,
-): CheckinRequest {
-  return parseWithSchema(checkinRequestSchema, parseJsonWithSizeLimit(body, maxBodyBytes));
-}
-
-export function parseCheckinResponseJson(
-  body: Uint8Array | string,
-  maxBodyBytes: number = MAX_BODY_BYTES,
-): CheckinResponse {
-  return parseWithSchema(checkinResponseSchema, parseJsonWithSizeLimit(body, maxBodyBytes));
-}
-
-export interface VerifiedEnrollRequest extends VerifiedSignedRequest {
-  payload: EnrollRequest;
-}
-
-export function verifyEnrollRequest(params: {
-  method?: string;
-  path?: string;
-  headers: HeaderInput;
-  body: Uint8Array | string;
-  nowMs: number;
-  maxClockSkewMs?: number;
-  maxBodyBytes?: number;
-}): VerifiedEnrollRequest {
-  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
-  const payload = parseEnrollRequestJson(params.body, maxBodyBytes);
-  const verified = verifySignedRequest({
-    method: params.method ?? "POST",
-    path: params.path ?? PATH_ENROLL,
-    headers: params.headers,
-    body: params.body,
-    publicKey: payload.public_key,
-    nowMs: params.nowMs,
-    maxClockSkewMs: params.maxClockSkewMs,
-    maxBodyBytes,
-  });
-  return { ...verified, payload };
-}
-
-export interface VerifiedCheckinRequest extends VerifiedSignedRequest {
-  payload: CheckinRequest;
-}
-
-export function verifyCheckinRequest(params: {
-  method?: string;
-  path?: string;
-  headers: HeaderInput;
-  body: Uint8Array | string;
-  publicKey: Uint8Array | string;
-  nowMs: number;
-  lastAcceptedTimestampMs?: number | null;
-  maxClockSkewMs?: number;
-  maxBodyBytes?: number;
-}): VerifiedCheckinRequest {
-  const maxBodyBytes = params.maxBodyBytes === undefined ? MAX_BODY_BYTES : params.maxBodyBytes;
-  const verified = verifySignedRequest({
-    method: params.method ?? "POST",
-    path: params.path ?? PATH_CHECKIN,
-    headers: params.headers,
-    body: params.body,
-    publicKey: params.publicKey,
-    nowMs: params.nowMs,
-    lastAcceptedTimestampMs: params.lastAcceptedTimestampMs,
-    maxClockSkewMs: params.maxClockSkewMs,
-    maxBodyBytes,
-  });
-  const payload = parseCheckinRequestJson(verified.bodyBytes, maxBodyBytes);
-  return { ...verified, payload };
-}
+export type Directive = z.infer<typeof directiveSchema>;
