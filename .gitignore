@@ -1,6 +1,14 @@
 # The database holds a home's public address and equipment serial numbers.
 *.db
 
+# Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
+.env*
+!.env.example
+.vercel/
+*.key
+*.pem
+.DS_Store
+
 # Dependencies and build output
 node_modules/
 .turbo/
