@@ -1,46 +1,50 @@
 name: release
 
-# On every push to main, release-please opens or updates a release pull
-# request holding the next version and its changelog. Merging that pull
-# request tags the version and publishes a GitHub Release; the build job
-# then attaches the program for each system, its license and third-party
-# notices, and checksums, and records a build attestation for each file.
+# release-please opens the version PR and creates a draft when it merges.
+# Publish only after the build, attestation, and all uploads succeed.
 
 on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   release-please:
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs['apps/box--release_created'] }}
       tag_name: ${{ steps.release.outputs['apps/box--tag_name'] }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
         id: release
 
   build:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
-      contents: write # attach files to the release
-      id-token: write # sign the attestation as this workflow
-      attestations: write
-      artifact-metadata: write
+      contents: read
     defaults:
       run:
         working-directory: apps/box
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
-      - uses: actions/setup-go@v7
+          persist-credentials: false
+      - name: Check that the tag matches the workflow source commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: apps/box/go.mod
           cache-dependency-path: apps/box/go.sum
@@ -73,14 +77,61 @@ jobs:
           cp ../../LICENSE ../../NOTICE dist/
       - name: Checksum the files
         run: cd dist && sha256sum * > checksums.txt
-      # An attestation is a signed record that a file was built by this
-      # workflow from this commit. GitHub offers them on public repositories.
-      - name: Attest the build
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest@v4
+      - name: Pass tested release files to the publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          subject-checksums: apps/box/dist/checksums.txt
-      - name: Attach the files to the release
+          name: release-files
+          path: apps/box/dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [release-please, build]
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-files
+          path: dist
+      - name: Check transferred files
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict checksums.txt
+          diff -u \
+            <(awk '{print $2}' checksums.txt | sort) \
+            <(find . -mindepth 1 -not -name checksums.txt -printf '%P\n' | sort)
+      - name: Attest the build
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-checksums: dist/checksums.txt
+      - name: Verify both installation archives with the public bundle
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 amd64; do
+            gh attestation verify "dist/big-apple-connect-box_linux_${arch}.tar.gz" \
+              --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          done
+      - name: Complete and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ needs.release-please.outputs.tag_name }}" dist/*
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          cp "$BUNDLE" dist/attestation.json
+          gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
