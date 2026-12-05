@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.1...v0.1.2) (2026-12-05)
+
+
+### Documentation
+
+* **box:** document immutable releases and cut 0.1.2 ([#68](https://github.com/malewis5/big-apple-connect-box/issues/68)) ([87a86ab](https://github.com/malewis5/big-apple-connect-box/commit/87a86ab9bfd19cf479254036cbf0c49428fdfa90))
+
 ## [0.1.1](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.0...v0.1.1) (2026-12-04)
 
 
