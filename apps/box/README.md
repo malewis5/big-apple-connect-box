@@ -149,8 +149,7 @@ and checks both Linux archives against it. It uploads the files and
 fails, use **Re-run failed jobs** on the original Actions run to finish the
 draft.
 
-When adopting the draft-first workflow on the default branch, enable
-[release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
-in the repository settings before publishing the next release. For that
-release, confirm GitHub shows **Immutable** and check a downloaded archive
-with `gh release verify-asset TAG ARCHIVE --repo malewis5/big-apple-connect-box`.
+Published releases are
+[immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+Verify a downloaded archive with
+`gh release verify-asset TAG ARCHIVE --repo malewis5/big-apple-connect-box`.
