@@ -11,24 +11,16 @@ import (
 )
 
 // TestSelfContainedBoundary enforces the box's OS and dependency boundary on
-// all non-test Go files. Adding a new external dependency, shelling out from
-// another file, or reading a new OS path requires an intentional allowlist
-// update here.
+// all non-test Go files. Adding a new external dependency, shelling out, or
+// reading a new OS path requires an intentional allowlist update here.
 //
-// Unused allowlist entries also fail the test, so temporary exceptions are
-// removed as soon as the code no longer needs them.
+// Unused allowlist entries also fail the test so the boundary stays tight.
 func TestSelfContainedBoundary(t *testing.T) {
 	// Direct third-party imports allowed in non-test Go files.
 	allowedExternalImports := map[string]bool{
 		"github.com/m-lab/ndt7-client-go":      true,
 		"github.com/m-lab/ndt7-client-go/spec": true,
 		"modernc.org/sqlite":                   true,
-	}
-
-	// Temporary exception: os/exec is only permitted in host.go until ping and
-	// default-route lookup move in-process.
-	allowedExecFiles := map[string]bool{
-		"host.go": true,
 	}
 
 	// OS filesystem paths the program is allowed to reference directly.
@@ -50,7 +42,6 @@ func TestSelfContainedBoundary(t *testing.T) {
 	}
 
 	usedExternal := map[string]bool{}
-	usedExecFiles := map[string]bool{}
 	usedOSPaths := map[string]bool{}
 
 	fset := token.NewFileSet()
@@ -63,19 +54,27 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Fatalf("parse %s: %v", name, err)
 		}
 
+		osAliases := map[string]bool{}
 		for _, imp := range file.Imports {
 			pkg, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				t.Fatalf("%s: unquote import %s: %v", name, imp.Path.Value, err)
 			}
+			if imp.Name != nil && imp.Name.Name == "." {
+				t.Errorf("%s: dot-import of %q is not allowed", name, pkg)
+			}
 			switch {
 			case pkg == "C":
 				t.Errorf("%s: cgo import %q is not allowed (keep the box a pure-Go static binary)", name, pkg)
-			case pkg == "os/exec":
-				if !allowedExecFiles[name] {
-					t.Errorf("%s: import %q is not allowed outside %v", name, pkg, mapKeys(allowedExecFiles))
-				} else {
-					usedExecFiles[name] = true
+			case pkg == "os/exec" || pkg == "syscall":
+				t.Errorf("%s: import %q is not allowed (keep the box self-contained)", name, pkg)
+			case pkg == "os":
+				alias := "os"
+				if imp.Name != nil {
+					alias = imp.Name.Name
+				}
+				if alias != "_" && alias != "." {
+					osAliases[alias] = true
 				}
 			case isExternalImport(pkg):
 				if !allowedExternalImports[pkg] {
@@ -90,9 +89,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 			switch node := n.(type) {
 			case *ast.SelectorExpr:
 				if id, ok := node.X.(*ast.Ident); ok {
-					call := id.Name + "." + node.Sel.Name
-					if call == "os.StartProcess" || call == "syscall.Exec" || call == "syscall.ForkExec" {
-						t.Errorf("%s:%d: %s is not allowed", name, fset.Position(node.Pos()).Line, call)
+					if osAliases[id.Name] && node.Sel.Name == "StartProcess" {
+						t.Errorf("%s:%d: %s.StartProcess is not allowed", name, fset.Position(node.Pos()).Line, id.Name)
 					}
 				}
 			case *ast.BasicLit:
@@ -123,11 +121,6 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Errorf("allowedExternalImports entry %q is unused; remove it", pkg)
 		}
 	}
-	for file := range allowedExecFiles {
-		if !usedExecFiles[file] {
-			t.Errorf("allowedExecFiles entry %q no longer imports os/exec; remove it", file)
-		}
-	}
 	for p := range allowedOSPaths {
 		if !usedOSPaths[p] {
 			t.Errorf("allowedOSPaths entry %q is unused; remove it", p)
@@ -140,12 +133,4 @@ func TestSelfContainedBoundary(t *testing.T) {
 func isExternalImport(pkg string) bool {
 	first, _, _ := strings.Cut(pkg, "/")
 	return strings.Contains(first, ".")
-}
-
-func mapKeys(m map[string]bool) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys
 }
