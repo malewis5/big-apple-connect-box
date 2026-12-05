@@ -7,10 +7,15 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
   release-please:
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
@@ -25,6 +30,7 @@ jobs:
   build:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,6 +87,7 @@ jobs:
 
   publish:
     needs: [release-please, build]
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,7 +103,12 @@ jobs:
           path: dist
       - name: Check transferred files
         working-directory: dist
-        run: sha256sum --check --strict checksums.txt
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict checksums.txt
+          diff -u \
+            <(awk '{print $2}' checksums.txt | sort) \
+            <(find . -mindepth 1 -not -name checksums.txt -printf '%P\n' | sort)
       - name: Attest the build
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
@@ -106,6 +118,7 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          set -euo pipefail
           for arch in arm64 amd64; do
             gh attestation verify "dist/big-apple-connect-box_linux_${arch}.tar.gz" \
               --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
