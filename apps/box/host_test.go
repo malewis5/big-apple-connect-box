@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,48 +44,6 @@ func TestSystemReadFile(t *testing.T) {
 	}
 	if _, err := (system{}).ReadFile(path + ".missing"); err == nil {
 		t.Error("no error for a missing file")
-	}
-}
-
-func TestSystemLstat(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "flag")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	want := time.Date(2026, 12, 4, 10, 30, 0, 0, time.UTC)
-	if err := os.Chtimes(path, want, want); err != nil {
-		t.Fatal(err)
-	}
-	info, err := (system{}).Lstat(path)
-	if err != nil {
-		t.Fatalf("Lstat error: %v", err)
-	}
-	if !info.Mode().IsRegular() {
-		t.Errorf("mode %v: want regular file", info.Mode())
-	}
-	if !info.ModTime().Equal(want) {
-		t.Errorf("ModTime = %s, want %s", info.ModTime(), want)
-	}
-	if _, err := (system{}).Lstat(path + ".missing"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("missing file error = %v, want fs.ErrNotExist", err)
-	}
-
-	// Directories and symlinks are reported without following links.
-	subDir := filepath.Join(dir, "subdir")
-	if err := os.Mkdir(subDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if dirInfo, err := (system{}).Lstat(subDir); err != nil || dirInfo.Mode().IsRegular() {
-		t.Errorf("subdir Lstat: info=%v err=%v, want non-regular", dirInfo, err)
-	}
-
-	link := filepath.Join(dir, "link")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
-	if linkInfo, err := (system{}).Lstat(link); err != nil || linkInfo.Mode().IsRegular() || linkInfo.Mode()&fs.ModeSymlink == 0 {
-		t.Errorf("symlink Lstat: info=%v err=%v, want symlink", linkInfo, err)
 	}
 }
 

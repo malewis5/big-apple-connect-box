@@ -1,4 +1,0 @@
-package: fleetprotocol
-output: types.gen.go
-generate:
-  models: true

@@ -17,29 +17,12 @@ type fakeLookup struct {
 	err     error
 }
 
-// fakeFileInfo implements fs.FileInfo for fakeHost.Lstat.
-type fakeFileInfo struct {
-	name    string
-	mode    fs.FileMode
-	modTime time.Time
-}
-
-func (f fakeFileInfo) Name() string       { return f.name }
-func (f fakeFileInfo) Size() int64        { return 0 }
-func (f fakeFileInfo) Mode() fs.FileMode  { return f.mode }
-func (f fakeFileInfo) ModTime() time.Time { return f.modTime }
-func (f fakeFileInfo) IsDir() bool        { return f.mode.IsDir() }
-func (f fakeFileInfo) Sys() any           { return nil }
-
 // fakeHost is a box with the files, command outputs and DNS answers given.
 type fakeHost struct {
-	now       time.Time
-	files     map[string]string
-	modTimes  map[string]time.Time
-	fileModes map[string]fs.FileMode // optional mode override; zero means regular file
-	statErrs  map[string]error       // optional Lstat error override
-	outputs   map[string]string      // what each command line prints
-	lookups   map[string]fakeLookup  // what each DNS name returns
+	now     time.Time
+	files   map[string]string
+	outputs map[string]string     // what each command line prints
+	lookups map[string]fakeLookup // what each DNS name returns
 
 	ran   []string // the command lines run, in order
 	calls []string // everything asked of the box, in order
@@ -60,20 +43,6 @@ func (h *fakeHost) ReadFile(path string) (string, error) {
 		return "", fs.ErrNotExist
 	}
 	return content, nil
-}
-
-func (h *fakeHost) Lstat(path string) (fs.FileInfo, error) {
-	h.calls = append(h.calls, "stat "+path)
-	if err, ok := h.statErrs[path]; ok {
-		return nil, err
-	}
-	if mt, ok := h.modTimes[path]; ok {
-		return fakeFileInfo{name: filepath.Base(path), mode: h.fileModes[path], modTime: mt}, nil
-	}
-	if _, ok := h.files[path]; ok {
-		return fakeFileInfo{name: filepath.Base(path), mode: h.fileModes[path], modTime: h.now}, nil
-	}
-	return nil, fs.ErrNotExist
 }
 
 func (h *fakeHost) Run(name string, args ...string) string {
@@ -213,7 +182,6 @@ func TestPingRound(t *testing.T) {
 	// round, a clock set between the two would be saved wrong and marked right.
 	want := []string{
 		"read /run/systemd/timesync/synchronized", "clock",
-		"stat /run/bac/trial", "stat /run/bac/download/updating",
 		"read /proc/sys/kernel/random/boot_id", "read /proc/uptime",
 		"run " + showRoute, "run " + pingRouter, "run " + pingOne, "run " + pingEight,
 	}
@@ -307,18 +275,18 @@ func TestRunPings(t *testing.T) {
 	}
 	defer db.Close()
 	wantPings := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", int64(1), 0.283, nil, int64(0)},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "1.1.1.1", int64(0), nil, strings.TrimSpace(pingNoReply), int64(0)},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable", int64(0)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", int64(1), 0.283, nil},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "1.1.1.1", int64(0), nil, strings.TrimSpace(pingNoReply)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable"},
 	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output, update_in_progress FROM pings ORDER BY id`); !reflect.DeepEqual(got, wantPings) {
+	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output FROM pings ORDER BY id`); !reflect.DeepEqual(got, wantPings) {
 		t.Errorf("saved pings:\n got  %v\n want %v", got, wantPings)
 	}
 	wantDNS := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "cloudflare.com", int64(1), 4.2, nil, int64(0)},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "google.com", int64(0), nil, "i/o timeout", int64(0)},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "cloudflare.com", int64(1), 4.2, nil},
+		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "google.com", int64(0), nil, "i/o timeout"},
 	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error, update_in_progress FROM dns_lookups ORDER BY id`); !reflect.DeepEqual(got, wantDNS) {
+	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error FROM dns_lookups ORDER BY id`); !reflect.DeepEqual(got, wantDNS) {
 		t.Errorf("saved dns:\n got  %v\n want %v", got, wantDNS)
 	}
 }
@@ -349,71 +317,5 @@ func TestRunPingsUnreadableBox(t *testing.T) {
 	defer db.Close()
 	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
 		t.Errorf("%d pings saved, want none", n)
-	}
-}
-
-// Ping rounds still run while an OTA trial or active download is in progress,
-// and record update_in_progress = 1 so they cannot be mistaken for ISP outages.
-func TestRunPingsUpdateInProgress(t *testing.T) {
-	baseNow := time.Date(2026, 11, 20, 15, 41, 0, 0, time.UTC)
-	for _, c := range []struct {
-		name     string
-		modTimes map[string]time.Time
-		wantFlag int64
-	}{
-		{
-			name:     "trial flag active",
-			modTimes: map[string]time.Time{"/run/bac/trial": baseNow.Add(-5 * time.Minute)},
-			wantFlag: 1,
-		},
-		{
-			name:     "download flag active",
-			modTimes: map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-1 * time.Hour)},
-			wantFlag: 1,
-		},
-		{
-			name:     "download flag expired (>3h)",
-			modTimes: map[string]time.Time{"/run/bac/download/updating": baseNow.Add(-4 * time.Hour)},
-			wantFlag: 0,
-		},
-		{
-			name:     "no flag",
-			wantFlag: 0,
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "scans.db")
-			host := piHost(map[string]string{pingRouter: pingReply, pingOne: pingNoReply, pingEight: pingNoReply})
-			host.now = baseNow
-			host.modTimes = c.modTimes
-
-			if err := runPings(path, host); err != nil {
-				t.Fatalf("runPings error: %v", err)
-			}
-			db, err := openDB(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-
-			got := readRows(t, db, `SELECT target, update_in_progress FROM pings ORDER BY id`)
-			want := [][]any{
-				{"192.168.0.1", c.wantFlag},
-				{"1.1.1.1", c.wantFlag},
-				{"8.8.8.8", c.wantFlag},
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("saved pings:\n got  %v\n want %v", got, want)
-			}
-
-			gotDNS := readRows(t, db, `SELECT name, update_in_progress FROM dns_lookups ORDER BY id`)
-			wantDNS := [][]any{
-				{"cloudflare.com", c.wantFlag},
-				{"google.com", c.wantFlag},
-			}
-			if !reflect.DeepEqual(gotDNS, wantDNS) {
-				t.Errorf("saved dns_lookups:\n got  %v\n want %v", gotDNS, wantDNS)
-			}
-		})
 	}
 }

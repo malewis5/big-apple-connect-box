@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -15,8 +14,6 @@ import (
 type host interface {
 	Now() time.Time
 	ReadFile(path string) (string, error)
-	// Lstat returns file metadata for path without following symlinks.
-	Lstat(path string) (fs.FileInfo, error)
 	// Run runs a command and returns everything it printed. When the
 	// command can't be run, Run returns the reason instead.
 	Run(name string, args ...string) string
@@ -33,10 +30,6 @@ func (system) Now() time.Time { return time.Now() }
 func (system) ReadFile(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	return string(content), err
-}
-
-func (system) Lstat(path string) (fs.FileInfo, error) {
-	return os.Lstat(path)
 }
 
 func (system) Run(name string, args ...string) string {

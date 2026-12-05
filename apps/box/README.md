@@ -137,9 +137,20 @@ client).
 
 Every version and its changes are in [CHANGELOG.md](../../CHANGELOG.md).
 
-[release-please](https://github.com/googleapis/release-please) manages version
-bumps and changelog updates from Conventional Commits on `main`. Publishing a
-release triggers `.github/workflows/release.yml`, which builds `linux/arm64`
-and `linux/amd64` binaries and systemd archives, generates
-`THIRD_PARTY_NOTICES.txt` via `scripts/third-party-notices.sh`, hashes every
-artifact in `checksums.txt`, and attaches build attestations.
+[release-please](https://github.com/googleapis/release-please) opens a PR
+with the next version and changelog. Merging the release PR on `main` creates
+the version tag and a draft GitHub Release. The release workflow tests and
+builds the tagged commit, packages the binaries and systemd files, and
+generates checksums and third-party notices.
+
+The publish job verifies the checksums, generates the GitHub build attestation
+and checks both Linux archives against it. It uploads the files and
+`attestation.json` to the draft, then publishes it. If a build or upload
+fails, use **Re-run failed jobs** on the original Actions run to finish the
+draft.
+
+When adopting the draft-first workflow on the default branch, enable
+[release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+in the repository settings before publishing the next release. For that
+release, confirm GitHub shows **Immutable** and check a downloaded archive
+with `gh release verify-asset TAG ARCHIVE --repo malewis5/big-apple-connect-box`.

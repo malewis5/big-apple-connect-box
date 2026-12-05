@@ -32,7 +32,6 @@ type DNSLookup struct {
 	Resolved          bool     // whether at least one address came back
 	RTT               *float64 // lookup duration in ms when it resolved
 	Error             string   // why the lookup failed; empty when it resolved
-	UpdateInProgress  bool     // whether an OTA download or uncommitted trial boot was active
 }
 
 // dnsRound looks up each name in dnsTargets through the box's configured
@@ -49,7 +48,6 @@ func dnsRound(h host, round Ping) []DNSLookup {
 		Uptime:            round.Uptime,
 		Version:           round.Version,
 		Nameservers:       nameservers,
-		UpdateInProgress:  round.UpdateInProgress,
 	}
 
 	var lookups []DNSLookup

@@ -1,9 +1,7 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
-// then an upload) and saves M-Lab's summary of it to scans.db. Subcommands run
-// a round of pings and DNS lookups ("ping"), print the program version
-// ("version"), or verify that scans.db can be opened, migrated, and read
-// ("self-check"). Passing "--save-ok" exits 0 when a speed test fails but is
-// saved to scans.db.
+// then an upload) and saves M-Lab's summary of it to scans.db. Run as
+// "big-apple-connect-box ping", it instead pings the router and the internet
+// once each and saves what came back.
 package main
 
 import (
@@ -36,42 +34,22 @@ func main() {
 	}
 }
 
-var (
-	newTester   = func() tester { return mlab{ndt7.NewClient(clientName, version)} }
-	defaultHost = host(system{})
-)
-
-// start does what the arguments ask for: a scan when there are none (or with
-// "--save-ok"), a round of pings for "ping", printing the build version for
-// "version", and verifying scans.db for "self-check". Anything else is an
-// error, so that a mistyped argument never runs a speed test.
+// start does what the arguments ask for: a scan when there are none, and a
+// round of pings for "ping". Anything else is an error, so that a mistyped
+// argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
-		return run(databasePath, newTester(), defaultHost, false)
-	case len(args) == 1 && args[0] == "--save-ok":
-		return run(databasePath, newTester(), defaultHost, true)
+		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "ping":
-		return runPings(databasePath, defaultHost)
-	case len(args) == 1 && args[0] == "version":
-		fmt.Println(version)
-		return nil
-	case len(args) == 1 && args[0] == "self-check":
-		return selfCheck(databasePath)
+		return runPings(databasePath, system{})
 	}
-	return errors.New("usage: big-apple-connect-box [--save-ok | ping | version | self-check]")
+	return errors.New("usage: big-apple-connect-box [ping]")
 }
 
-// run runs one scan with client and saves it to the database at path. If an
-// OTA update download or uncommitted trial boot is active, it skips the scan
-// cleanly and returns nil. A scan that failed is saved too; unless saveOK is
-// set, the scan's failure is then returned as an error.
-func run(path string, client tester, h host, saveOK bool) error {
-	if updateInProgress(h, updateFlagDir, h.Now()) {
-		fmt.Println("update in progress; skipping speed test")
-		return nil
-	}
-
+// run runs one scan with client and saves it to the database at path. A scan
+// that failed is saved too, and then returned as an error.
+func run(path string, client tester, h host) error {
 	db, err := openDB(path)
 	if err != nil {
 		return err
@@ -88,10 +66,6 @@ func run(path string, client tester, h host, saveOK bool) error {
 	}
 	fmt.Printf("scan %d saved to %s\n", id, path)
 	if testErr != nil {
-		if saveOK {
-			log.Printf("scan %d failed: %v", id, testErr)
-			return nil
-		}
 		return fmt.Errorf("scan %d failed: %w", id, testErr)
 	}
 	return nil

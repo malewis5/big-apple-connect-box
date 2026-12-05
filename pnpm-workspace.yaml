@@ -5,10 +5,8 @@ packages:
 allowBuilds:
   "@parcel/watcher": false
   "@swc/core": false
-  esbuild: false
   sharp: false
   unrs-resolver: false
 
 overrides:
   zod: "^4.6.7"
-  esbuild: "^0.25.0"
