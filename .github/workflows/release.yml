@@ -44,10 +44,12 @@ jobs:
           persist-credentials: false
       - name: Check that the tag matches the workflow source commit
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      # No cache: every release is built from freshly downloaded modules,
+      # which Go checks against go.sum.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: apps/box/go.mod
-          cache-dependency-path: apps/box/go.sum
+          cache: false
       - run: go vet ./...
       - run: go test -count=1 ./...
       - name: Build for Linux
