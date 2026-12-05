@@ -112,10 +112,13 @@ grep "$(sha256sum big-apple-connect-box_linux_arm64.tar.gz | cut -d' ' -f1)" che
 ```
 
 Each file also has a GitHub build attestation proving it was built by this
-repository's release workflow from a specific commit:
+repository's release workflow, on `main`, from a specific commit:
 
 ```sh
-gh attestation verify big-apple-connect-box_linux_arm64.tar.gz --repo malewis5/big-apple-connect-box
+gh attestation verify big-apple-connect-box_linux_arm64.tar.gz \
+  --repo malewis5/big-apple-connect-box \
+  --signer-workflow malewis5/big-apple-connect-box/.github/workflows/release.yml \
+  --source-ref refs/heads/main
 ```
 
 ## Build from source
