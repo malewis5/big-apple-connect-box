@@ -31,47 +31,50 @@ func Run(dir, repo, version string) error {
 	switch {
 	case err != nil:
 		// last_check stays as it was, so the next wake asks again.
-		err = fmt.Errorf("check failed: %w", err)
+		s.LastResult = "check failed"
 	case !newer:
-		s.LastCheck, s.LastResult = time.Now(), "no update: the latest release is "+tag
+		s.LastCheck, s.LastResult = time.Now(), "up to date"
 	case s.Strikes[tag] >= maxStrikes:
-		s.LastCheck, s.LastResult = time.Now(), "skipped "+tag+": it failed here before"
+		s.LastCheck, s.LastResult = time.Now(), "skipped"
 	default:
 		// A failed install waits a day too, so that a release that can't
 		// be installed isn't downloaded every hour.
-		s.LastCheck, s.LastResult = time.Now(), "updated to "+tag
-		if err = install(dir, repo, tag); err != nil {
-			err = fmt.Errorf("update to %s failed: %w", tag, err)
-		}
+		s.LastCheck = time.Now()
+		s.LastResult, err = install(dir, repo, tag)
 	}
 	if err != nil {
-		s.LastResult = err.Error()
+		err = fmt.Errorf("%s: %w", s.LastResult, err)
 	} else {
-		fmt.Println(s.LastResult)
+		fmt.Printf("%s (latest release %s)\n", s.LastResult, tag)
 	}
 	return errors.Join(err, s.write(dir))
 }
 
 // install fetches release tag and makes it the version the box runs. The
-// version it replaces is kept, as previous, for Rollback.
-func install(dir, repo, tag string) error {
+// version it replaces is kept, as previous, for Rollback. It returns the
+// phrase for how it ended, and the error for the log.
+func install(dir, repo, tag string) (string, error) {
 	current, err := os.Readlink(filepath.Join(dir, "stable"))
+	if in := filepath.Base(current); err == nil && releaseTag.MatchString(in) && semver.Compare(tag, in) <= 0 {
+		err = fmt.Errorf("%s is not newer than %s, the version in use", tag, in)
+	}
 	if err != nil {
-		return err
+		return "install failed", err
 	}
-	if in := filepath.Base(current); releaseTag.MatchString(in) && semver.Compare(tag, in) <= 0 {
-		return fmt.Errorf("%s is not newer than %s, the version in use", tag, in)
+	switch err := Fetch(dir, repo, tag); {
+	case errors.Is(err, errUnverified):
+		return "verify failed", err
+	case err != nil:
+		return "fetch failed", err
 	}
-	if err := Fetch(dir, repo, tag); err != nil {
-		return err
+	err = link(dir, "previous", current)
+	if err == nil {
+		err = link(dir, "stable", filepath.Join("versions", tag))
 	}
-	if err := link(dir, "previous", current); err != nil {
-		return err
+	if err != nil {
+		return "install failed", err
 	}
-	if err := link(dir, "stable", filepath.Join("versions", tag)); err != nil {
-		return err
-	}
-	return prune(dir)
+	return "updated", prune(dir)
 }
 
 // link makes dir/name a link to target, in one step: a new link is renamed
@@ -135,7 +138,7 @@ func Rollback(dir string) error {
 		s.Strikes = map[string]int{}
 	}
 	s.Strikes[filepath.Base(current)] = maxStrikes
-	s.LastResult = "rolled back from " + filepath.Base(current)
+	s.LastResult = "rolled back"
 	if err := s.write(dir); err != nil {
 		return err
 	}

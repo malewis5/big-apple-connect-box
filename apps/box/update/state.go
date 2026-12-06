@@ -7,7 +7,9 @@ import (
 	"time"
 )
 
-// state is what a box remembers between wakes, in state.json.
+// state is what a box remembers between wakes, in state.json. LastResult
+// is sent with every check-in, so it is only ever one of a few fixed
+// phrases, never an error's text: that could carry an address.
 type state struct {
 	LastCheck  time.Time      `json:"last_check"`  // when GitHub last answered
 	LastResult string         `json:"last_result"` // how the last wake that did something ended
@@ -25,12 +27,8 @@ func readState(dir string) state {
 	return s
 }
 
-// write saves the state. last_result is cut to the 100 characters a
-// check-in may carry.
+// write saves the state.
 func (s state) write(dir string) error {
-	if len(s.LastResult) > 100 {
-		s.LastResult = s.LastResult[:100]
-	}
 	data, err := json.Marshal(s)
 	if err != nil {
 		return err

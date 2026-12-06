@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,10 @@ const (
 	attestLimit  = 1 << 20
 	fetchLimit   = 10 * time.Minute
 )
+
+// errUnverified marks a download that arrived but that Sigstore didn't
+// vouch for.
+var errUnverified = errors.New("not verified")
 
 // client makes every download. It refuses an address that isn't HTTPS,
 // whether it is the first one or one a redirect leads to.
@@ -75,10 +80,10 @@ func Fetch(dir, repo, tag string) error {
 	}
 	trusted, err := trustedRoot(filepath.Join(dir, "tuf"))
 	if err != nil {
-		return fmt.Errorf("no Sigstore keys to verify with: %w", err)
+		return fmt.Errorf("%w: no Sigstore keys to verify with: %v", errUnverified, err)
 	}
 	if err := checkAttestation(trusted, subject(repo), attestation, digest); err != nil {
-		return fmt.Errorf("%s is not a release of %s: %w", tag, repo, err)
+		return fmt.Errorf("%w: %s is not a release of %s: %v", errUnverified, tag, repo, err)
 	}
 
 	return publish(tmp, final)

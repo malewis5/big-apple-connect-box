@@ -1,8 +1,10 @@
 package update
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +74,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("versions holds %q, want the one in use and the one before", got)
 	}
 	s := readState(dir)
-	if s.LastResult != "updated to v0.1.2" || time.Since(s.LastCheck) > time.Minute {
+	if s.LastResult != "updated" || time.Since(s.LastCheck) > time.Minute {
 		t.Errorf("state %+v", s)
 	}
 
@@ -87,7 +89,7 @@ func TestRun(t *testing.T) {
 	if err := Run(dir, repo, "v0.1.2"); err == nil {
 		t.Error("no error from a check that failed")
 	}
-	if got := readState(dir); !got.LastCheck.Equal(s.LastCheck) || !strings.HasPrefix(got.LastResult, "check failed") {
+	if got := readState(dir); !got.LastCheck.Equal(s.LastCheck) || got.LastResult != "check failed" {
 		t.Errorf("state after a failed check: %+v", got)
 	}
 }
@@ -107,8 +109,8 @@ func TestRunAfterAWrongClock(t *testing.T) {
 func TestInstallRefusesOlder(t *testing.T) {
 	dir := box(t, "v0.1.2", "v0.1.1")
 	for _, tag := range []string{"v0.1.2", "v0.1.1"} {
-		if err := install(dir, repo, tag); err == nil || !strings.Contains(err.Error(), "not newer") {
-			t.Errorf("%s: error %v, want a refusal", tag, err)
+		if result, err := install(dir, repo, tag); result != "install failed" || !strings.Contains(err.Error(), "not newer") {
+			t.Errorf("%s: %q, error %v: want a refusal", tag, result, err)
 		}
 	}
 	runs(t, dir, "v0.1.2")
@@ -141,8 +143,8 @@ func TestRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs(t, dir, "factory")
-	if got := readState(dir).LastResult; !strings.HasPrefix(got, "skipped v0.1.2") {
-		t.Errorf("last result %q, want v0.1.2 skipped", got)
+	if got := readState(dir).LastResult; got != "skipped" {
+		t.Errorf("last result %q, want skipped", got)
 	}
 }
 
@@ -150,11 +152,11 @@ func TestRollback(t *testing.T) {
 // version, and the next install still works. Each case blocks one step by
 // putting a folder where that step writes.
 func TestInstallCutOff(t *testing.T) {
-	for _, c := range []struct{ step, block, runs string }{
-		{"fetch", "", "v0.1.1"},
-		{"remember the version in use", "previous.new", "v0.1.1"},
-		{"flip", "stable.new", "v0.1.1"},
-		{"save the state", "state.json.new", "v0.1.2"},
+	for _, c := range []struct{ step, block, runs, result string }{
+		{"fetch", "", "v0.1.1", "fetch failed"},
+		{"remember the version in use", "previous.new", "v0.1.1", "install failed"},
+		{"flip", "stable.new", "v0.1.1", "install failed"},
+		{"save the state", "state.json.new", "v0.1.2", ""},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			github(t, "SITE/owner/box/releases/tag/v0.1.2")
@@ -170,16 +172,37 @@ func TestInstallCutOff(t *testing.T) {
 				t.Fatal("no error")
 			}
 			runs(t, dir, c.runs)
+			if got := readState(dir).LastResult; got != c.result {
+				t.Errorf("last result %q, want %q", got, c.result)
+			}
 
 			os.RemoveAll(block)
 			os.MkdirAll(filepath.Join(dir, "versions", "v0.1.3"), 0o755)
 			os.WriteFile(filepath.Join(dir, "versions", "v0.1.3", program), nil, 0o755)
-			if err := install(dir, repo, "v0.1.3"); err != nil {
-				t.Fatal(err)
+			if result, err := install(dir, repo, "v0.1.3"); result != "updated" || err != nil {
+				t.Fatal(result, err)
 			}
 			runs(t, dir, "v0.1.3")
 		})
 	}
+}
+
+// A download that arrives but isn't vouched for is told apart from one that
+// doesn't arrive.
+func TestInstallUnverified(t *testing.T) {
+	attestation, err := os.ReadFile("testdata/attestation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloads(t, map[string]http.HandlerFunc{
+		program + "_linux_" + runtime.GOARCH: text("changed"),
+		attestedBy:                           text(string(attestation)),
+	})
+	dir := box(t, "v0.1.1")
+	if result, err := install(dir, repo, "v1.2.3"); result != "verify failed" || err == nil {
+		t.Errorf("%q, error %v: want verify failed", result, err)
+	}
+	runs(t, dir, "v0.1.1")
 }
 
 func TestStateSurvivesDamage(t *testing.T) {
@@ -187,12 +210,5 @@ func TestStateSurvivesDamage(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"last_check":"2026-12-0`), 0o644)
 	if s := readState(dir); !s.LastCheck.IsZero() || s.LastResult != "" {
 		t.Errorf("state %+v, want empty", s)
-	}
-	long := state{LastResult: strings.Repeat("x", 300)}
-	if err := long.write(dir); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(readState(dir).LastResult); got != 100 {
-		t.Errorf("last result is %d characters, want 100", got)
 	}
 }
