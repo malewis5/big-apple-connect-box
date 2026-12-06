@@ -351,3 +351,15 @@ func TestStartUnknownArgument(t *testing.T) {
 		t.Error("a database was created")
 	}
 }
+
+func TestUptimeSeconds(t *testing.T) {
+	for content, want := range map[string]int{"1234.56 5678.90\n": 1234, "": 0, "soon": 0} {
+		h := &fakeHost{files: map[string]string{uptimePath: content}}
+		if got := uptimeSeconds(h); got != want {
+			t.Errorf("%q: %d seconds, want %d", content, got, want)
+		}
+	}
+	if got := uptimeSeconds(&fakeHost{}); got != 0 {
+		t.Errorf("no file: %d seconds, want 0", got)
+	}
+}

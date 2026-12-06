@@ -12,6 +12,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
@@ -34,6 +36,11 @@ const (
 // Release builds set it with -ldflags "-X main.repo=owner/name".
 var repo = "malewis5/big-apple-connect-box"
 
+// checkinURL is where the box tells the fleet page that it is alive.
+// Release builds set it with -ldflags "-X main.checkinURL=<address>". A
+// build without it tells nobody.
+var checkinURL string
+
 func main() {
 	log.SetFlags(0)
 	if err := start(os.Args[1:]); err != nil {
@@ -55,7 +62,7 @@ func start(args []string) error {
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
 	case len(args) == 1 && args[0] == "update":
-		return update.Run(".", repo, version)
+		return update.Run(".", repo, version, checkinURL, uptimeSeconds(system{}))
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
@@ -64,6 +71,15 @@ func start(args []string) error {
 		return selfTest(args[2])
 	}
 	return errors.New("usage: big-apple-connect-box [ping | update [--check | --rollback]]")
+}
+
+// uptimeSeconds returns how long the box has been up, in whole seconds, or
+// 0 when the kernel's count can't be read.
+func uptimeSeconds(h host) int {
+	text, _ := h.ReadFile(uptimePath)
+	seconds, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	uptime, _ := strconv.ParseFloat(seconds, 64)
+	return int(uptime)
 }
 
 // selfTest is what a release must pass on a box before the box switches to

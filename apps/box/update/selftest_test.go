@@ -62,7 +62,7 @@ func TestSelfTest(t *testing.T) {
 		t.Run(c.how, func(t *testing.T) {
 			dir := box(t, "v0.1.1")
 			release(t, filepath.Join(dir, "versions", "v0.1.2"), c.how)
-			if err := Run(dir, repo, "v0.1.1"); (err == nil) != (c.result == "updated") {
+			if err := Run(dir, repo, "v0.1.1", "", 0); (err == nil) != (c.result == "updated") {
 				t.Errorf("error %v", err)
 			}
 			runs(t, dir, c.runs)
@@ -84,13 +84,13 @@ func TestThreeStrikes(t *testing.T) {
 	for strikes := 1; strikes <= maxStrikes; strikes++ {
 		release(t, filepath.Join(dir, "versions", "v0.1.2"), "exit 1")
 		forget(dir)
-		if err := Run(dir, repo, "v0.1.1"); err == nil || readState(dir).Strikes["v0.1.2"] != strikes {
+		if err := Run(dir, repo, "v0.1.1", "", 0); err == nil || readState(dir).Strikes["v0.1.2"] != strikes {
 			t.Fatalf("error %v, state %+v, want %d strikes", err, readState(dir), strikes)
 		}
 	}
 	release(t, filepath.Join(dir, "versions", "v0.1.2"), "v0.1.2")
 	forget(dir)
-	if err := Run(dir, repo, "v0.1.1"); err != nil || readState(dir).LastResult != "skipped" {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil || readState(dir).LastResult != "skipped" {
 		t.Errorf("error %v, state %+v, want skipped", err, readState(dir))
 	}
 	runs(t, dir, "v0.1.1")
@@ -98,7 +98,7 @@ func TestThreeStrikes(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.3")
 	release(t, filepath.Join(dir, "versions", "v0.1.3"), "v0.1.3")
 	forget(dir)
-	if err := Run(dir, repo, "v0.1.1"); err != nil {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.3")

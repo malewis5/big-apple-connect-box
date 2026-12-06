@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,12 +16,19 @@ const (
 	maxStrikes = 3
 )
 
-// Run is one wake of the updater, in the update folder dir: at most once a
-// day it asks for the latest release and, when that is newer than version,
-// installs it. Whatever goes wrong, the box keeps running the version it
-// had.
-func Run(dir, repo, version string) error {
+// Run is one wake of the updater, in the update folder dir. It checks in
+// with the fleet page at checkinURL, unless that is empty, giving the
+// box's uptime in seconds. Then, at most once a day, it asks for the
+// latest release and, when that is newer than version, installs it.
+// Whatever goes wrong, the box keeps running the version it had.
+func Run(dir, repo, version, checkinURL string, uptime int) error {
 	s := readState(dir)
+	if checkinURL != "" {
+		// The fleet page is only told. The update never waits on it.
+		if err := checkIn(dir, checkinURL, version, uptime, s.LastResult); err != nil {
+			log.Printf("check-in failed: %v", err)
+		}
+	}
 	// A last check in the future is a clock that was wrong. It must not
 	// put off the next check.
 	if since := time.Since(s.LastCheck); since >= 0 && since < checkEvery {

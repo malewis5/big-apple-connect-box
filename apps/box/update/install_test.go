@@ -78,7 +78,7 @@ func versions(t *testing.T, dir string) string {
 func TestRun(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
-	if err := Run(dir, repo, "v0.1.1"); err != nil {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.2")
@@ -92,13 +92,13 @@ func TestRun(t *testing.T) {
 
 	// Within a day of that check, a wake asks nobody anything.
 	site = "http://127.0.0.1:1"
-	if err := Run(dir, repo, "v0.1.2"); err != nil {
+	if err := Run(dir, repo, "v0.1.2", "", 0); err != nil {
 		t.Errorf("a second run: %v", err)
 	}
 	// A check that fails is an error, and is tried again on the next wake.
 	s.LastCheck = time.Now().Add(-25 * time.Hour)
 	s.write(dir)
-	if err := Run(dir, repo, "v0.1.2"); err == nil {
+	if err := Run(dir, repo, "v0.1.2", "", 0); err == nil {
 		t.Error("no error from a check that failed")
 	}
 	if got := readState(dir); !got.LastCheck.Equal(s.LastCheck) || got.LastResult != "check failed" {
@@ -112,7 +112,7 @@ func TestRunAfterAWrongClock(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2")
 	state{LastCheck: time.Now().Add(30 * 24 * time.Hour)}.write(dir)
-	if err := Run(dir, repo, "v0.1.1"); err != nil {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.2")
@@ -136,7 +136,7 @@ func TestRollback(t *testing.T) {
 	if err := Rollback(dir); err == nil {
 		t.Error("rolled back before any update")
 	}
-	if err := Run(dir, repo, "v0.1.1"); err != nil {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.2")
@@ -151,7 +151,7 @@ func TestRollback(t *testing.T) {
 	s := readState(dir)
 	s.LastCheck = time.Time{}
 	s.write(dir)
-	if err := Run(dir, repo, "v0.1.1"); err != nil {
+	if err := Run(dir, repo, "v0.1.1", "", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "factory")
@@ -180,7 +180,7 @@ func TestInstallCutOff(t *testing.T) {
 			} else if err := os.MkdirAll(filepath.Join(block, "x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := Run(dir, repo, "v0.1.1"); err == nil {
+			if err := Run(dir, repo, "v0.1.1", "", 0); err == nil {
 				t.Fatal("no error")
 			}
 			runs(t, dir, c.runs)
