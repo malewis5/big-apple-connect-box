@@ -1,0 +1,198 @@
+package update
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// box makes an update folder that runs old, an earlier version. An old
+// that is a tag is a fetched version; any other name is a folder outside
+// versions, as the factory program is. It also holds each of the fetched
+// versions, as Fetch leaves them, so installing one downloads nothing.
+func box(t *testing.T, old string, fetched ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	target := filepath.Join(dir, old)
+	if releaseTag.MatchString(old) {
+		target = filepath.Join("versions", old)
+		fetched = append(fetched, old)
+	} else if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	} else if err := os.WriteFile(filepath.Join(target, program), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range fetched {
+		folder := filepath.Join(dir, "versions", tag)
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, program), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "stable")); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// runs checks that stable leads to a program, in the folder named want.
+func runs(t *testing.T, dir, want string) {
+	t.Helper()
+	target, _ := os.Readlink(filepath.Join(dir, "stable"))
+	if _, err := os.Stat(filepath.Join(dir, "stable", program)); err != nil || filepath.Base(target) != want {
+		t.Errorf("stable leads to %q (%v), want a program in %s", target, err, want)
+	}
+}
+
+func versions(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, "versions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return strings.Join(names, " ")
+}
+
+func TestRun(t *testing.T) {
+	github(t, "SITE/owner/box/releases/tag/v0.1.2")
+	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
+	if err := Run(dir, repo, "v0.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "v0.1.2")
+	if got := versions(t, dir); got != "v0.1.1 v0.1.2" {
+		t.Errorf("versions holds %q, want the one in use and the one before", got)
+	}
+	s := readState(dir)
+	if s.LastResult != "updated to v0.1.2" || time.Since(s.LastCheck) > time.Minute {
+		t.Errorf("state %+v", s)
+	}
+
+	// Within a day of that check, a wake asks nobody anything.
+	site = "http://127.0.0.1:1"
+	if err := Run(dir, repo, "v0.1.2"); err != nil {
+		t.Errorf("a second run: %v", err)
+	}
+	// A check that fails is an error, and is tried again on the next wake.
+	s.LastCheck = time.Now().Add(-25 * time.Hour)
+	s.write(dir)
+	if err := Run(dir, repo, "v0.1.2"); err == nil {
+		t.Error("no error from a check that failed")
+	}
+	if got := readState(dir); !got.LastCheck.Equal(s.LastCheck) || !strings.HasPrefix(got.LastResult, "check failed") {
+		t.Errorf("state after a failed check: %+v", got)
+	}
+}
+
+// A clock that was wrong can leave a last check in the future. The box
+// checks anyway, rather than wait for that day.
+func TestRunAfterAWrongClock(t *testing.T) {
+	github(t, "SITE/owner/box/releases/tag/v0.1.2")
+	dir := box(t, "v0.1.1", "v0.1.2")
+	state{LastCheck: time.Now().Add(30 * 24 * time.Hour)}.write(dir)
+	if err := Run(dir, repo, "v0.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "v0.1.2")
+}
+
+func TestInstallRefusesOlder(t *testing.T) {
+	dir := box(t, "v0.1.2", "v0.1.1")
+	for _, tag := range []string{"v0.1.2", "v0.1.1"} {
+		if err := install(dir, repo, tag); err == nil || !strings.Contains(err.Error(), "not newer") {
+			t.Errorf("%s: error %v, want a refusal", tag, err)
+		}
+	}
+	runs(t, dir, "v0.1.2")
+}
+
+// Rollback goes back to what ran before, here the factory program, and the
+// version it left is not installed again.
+func TestRollback(t *testing.T) {
+	github(t, "SITE/owner/box/releases/tag/v0.1.2")
+	dir := box(t, "factory", "v0.1.2")
+	if err := Rollback(dir); err == nil {
+		t.Error("rolled back before any update")
+	}
+	if err := Run(dir, repo, "v0.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "v0.1.2")
+	if err := Rollback(dir); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "factory")
+	if err := Rollback(dir); err == nil {
+		t.Error("rolled back twice")
+	}
+
+	s := readState(dir)
+	s.LastCheck = time.Time{}
+	s.write(dir)
+	if err := Run(dir, repo, "v0.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "factory")
+	if got := readState(dir).LastResult; !strings.HasPrefix(got, "skipped v0.1.2") {
+		t.Errorf("last result %q, want v0.1.2 skipped", got)
+	}
+}
+
+// An install that fails at any step leaves stable leading to a complete
+// version, and the next install still works. Each case blocks one step by
+// putting a folder where that step writes.
+func TestInstallCutOff(t *testing.T) {
+	for _, c := range []struct{ step, block, runs string }{
+		{"fetch", "", "v0.1.1"},
+		{"remember the version in use", "previous.new", "v0.1.1"},
+		{"flip", "stable.new", "v0.1.1"},
+		{"save the state", "state.json.new", "v0.1.2"},
+	} {
+		t.Run(c.step, func(t *testing.T) {
+			github(t, "SITE/owner/box/releases/tag/v0.1.2")
+			dir := box(t, "v0.1.1", "v0.1.2")
+			block := filepath.Join(dir, c.block)
+			if c.block == "" { // nothing fetched, and nowhere to fetch from
+				block = filepath.Join(dir, "versions", "v0.1.2")
+				os.RemoveAll(block)
+			} else if err := os.MkdirAll(filepath.Join(block, "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := Run(dir, repo, "v0.1.1"); err == nil {
+				t.Fatal("no error")
+			}
+			runs(t, dir, c.runs)
+
+			os.RemoveAll(block)
+			os.MkdirAll(filepath.Join(dir, "versions", "v0.1.3"), 0o755)
+			os.WriteFile(filepath.Join(dir, "versions", "v0.1.3", program), nil, 0o755)
+			if err := install(dir, repo, "v0.1.3"); err != nil {
+				t.Fatal(err)
+			}
+			runs(t, dir, "v0.1.3")
+		})
+	}
+}
+
+func TestStateSurvivesDamage(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"last_check":"2026-12-0`), 0o644)
+	if s := readState(dir); !s.LastCheck.IsZero() || s.LastResult != "" {
+		t.Errorf("state %+v, want empty", s)
+	}
+	long := state{LastResult: strings.Repeat("x", 300)}
+	if err := long.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(readState(dir).LastResult); got != 100 {
+		t.Errorf("last result is %d characters, want 100", got)
+	}
+}

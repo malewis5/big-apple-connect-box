@@ -1,8 +1,8 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
 // then an upload) and saves M-Lab's summary of it to scans.db. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
-// once each and saves what came back. "big-apple-connect-box update --check"
-// reports the latest release.
+// once each and saves what came back. Run as "big-apple-connect-box update",
+// it replaces itself with the latest release when there is a newer one.
 package main
 
 import (
@@ -41,44 +41,39 @@ func main() {
 }
 
 // start does what the arguments ask for: a scan when there are none, a
-// round of pings for "ping", and a look at the latest release for
-// "update --check" or "update --fetch". Anything else is an error, so that
-// a mistyped argument never runs a speed test.
+// round of pings for "ping", and one wake of the updater for "update". The
+// updater keeps its files in the working directory. "update --check" only
+// reports the latest release, and "update --rollback" goes back to the
+// version before this one. Anything else is an error, so that a mistyped
+// argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
 		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
-	case len(args) == 2 && args[0] == "update" && (args[1] == "--check" || args[1] == "--fetch"):
-		return checkUpdate(args[1] == "--fetch")
 	case len(args) == 1 && args[0] == "update":
-		return errors.New("update isn't built yet; update --check reports the latest release")
+		return update.Run(".", repo, version)
+	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
+		return checkUpdate()
+	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
+		return update.Rollback(".")
 	}
-	return errors.New("usage: big-apple-connect-box [ping | update [--check | --fetch]]")
+	return errors.New("usage: big-apple-connect-box [ping | update [--check | --rollback]]")
 }
 
 // checkUpdate prints the latest release and whether this program would
-// update to it. With fetch it also downloads and verifies a newer release
-// into versions, in the working directory, and stops there: nothing runs
-// it.
-func checkUpdate(fetch bool) error {
+// update to it. It changes nothing.
+func checkUpdate() error {
 	tag, newer, err := update.Check(repo, version)
 	if err != nil {
 		return err
 	}
-	if !newer {
+	if newer {
+		fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
+	} else {
 		fmt.Printf("latest release %s is not an update for this build (%s)\n", tag, version)
-		return nil
 	}
-	fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
-	if !fetch {
-		return nil
-	}
-	if err := update.Fetch(".", repo, tag); err != nil {
-		return err
-	}
-	fmt.Printf("%s is verified and saved in versions/%s\n", tag, tag)
 	return nil
 }
 
