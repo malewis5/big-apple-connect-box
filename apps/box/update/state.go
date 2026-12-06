@@ -22,7 +22,10 @@ func readState(dir string) state {
 	var s state
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
 	if err != nil || json.Unmarshal(data, &s) != nil {
-		return state{}
+		s = state{}
+	}
+	if s.Strikes == nil {
+		s.Strikes = map[string]int{}
 	}
 	return s
 }

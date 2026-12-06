@@ -342,7 +342,7 @@ func TestRunTestCannotConnect(t *testing.T) {
 // through to a scan, which is a real speed test.
 func TestStartUnknownArgument(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}} {
+	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}, {"selftest"}, {"selftest", "--attestation"}} {
 		if err := start(args); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: error %v, want the usage", args, err)
 		}

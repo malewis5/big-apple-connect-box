@@ -41,6 +41,11 @@ func Run(dir, repo, version string) error {
 		// be installed isn't downloaded every hour.
 		s.LastCheck = time.Now()
 		s.LastResult, err = install(dir, repo, tag)
+		// A release that fails its own test here three times is left
+		// alone. A test that was killed isn't the release's doing.
+		if s.LastResult == "selftest failed" && !errors.Is(err, errKilled) {
+			s.Strikes[tag]++
+		}
 	}
 	if err != nil {
 		err = fmt.Errorf("%s: %w", s.LastResult, err)
@@ -50,8 +55,9 @@ func Run(dir, repo, version string) error {
 	return errors.Join(err, s.write(dir))
 }
 
-// install fetches release tag and makes it the version the box runs. The
-// version it replaces is kept, as previous, for Rollback. It returns the
+// install fetches release tag, has it test itself, and makes it the
+// version the box runs. The version it replaces is kept, as previous, for
+// Rollback. It returns the
 // phrase for how it ended, and the error for the log.
 func install(dir, repo, tag string) (string, error) {
 	current, err := os.Readlink(filepath.Join(dir, "stable"))
@@ -66,6 +72,9 @@ func install(dir, repo, tag string) (string, error) {
 		return "verify failed", err
 	case err != nil:
 		return "fetch failed", err
+	}
+	if err := selfTest(dir, tag); err != nil {
+		return "selftest failed", err
 	}
 	err = link(dir, "previous", current)
 	if err == nil {
@@ -134,9 +143,6 @@ func Rollback(dir string) error {
 		return errors.New("there is no earlier version to go back to")
 	}
 	s := readState(dir)
-	if s.Strikes == nil {
-		s.Strikes = map[string]int{}
-	}
 	s.Strikes[filepath.Base(current)] = maxStrikes
 	s.LastResult = "rolled back"
 	if err := s.write(dir); err != nil {

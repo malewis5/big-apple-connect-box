@@ -45,6 +45,9 @@ func TestSelfContainedBoundary(t *testing.T) {
 	allowedExecFiles := map[string]string{
 		// Temporary: runs the system ping until it is rewritten in Go.
 		"host.go": "runs ping",
+		// The running release runs the next one's self-test before
+		// switching to it.
+		"update/selftest.go": "runs a new release's self-test",
 	}
 
 	osPrefixes := []string{

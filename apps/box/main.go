@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
@@ -44,7 +45,8 @@ func main() {
 // round of pings for "ping", and one wake of the updater for "update". The
 // updater keeps its files in the working directory. "update --check" only
 // reports the latest release, and "update --rollback" goes back to the
-// version before this one. Anything else is an error, so that a mistyped
+// version before this one. "selftest" is run by the updater, on a release
+// it has just fetched. Anything else is an error, so that a mistyped
 // argument never runs a speed test.
 func start(args []string) error {
 	switch {
@@ -58,8 +60,33 @@ func start(args []string) error {
 		return checkUpdate()
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
 		return update.Rollback(".")
+	case len(args) == 3 && args[0] == "selftest" && args[1] == "--attestation":
+		return selfTest(args[2])
 	}
 	return errors.New("usage: big-apple-connect-box [ping | update [--check | --rollback]]")
+}
+
+// selfTest is what a release must pass on a box before the box switches to
+// it. The release it would replace runs it, in the update folder, and
+// reads the version from the first line it prints. The test creates the
+// database from nothing in a scratch folder, which the updater clears if
+// the test is cut off, then checks that this program could update the box
+// in its turn. /tmp is not used: the box's units may not write there.
+func selfTest(attestation string) error {
+	fmt.Println(version)
+	scratch, err := os.MkdirTemp("versions", "tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	db, err := openDB(filepath.Join(scratch, databasePath))
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return err
+	}
+	return update.VerifySelf(".", repo, attestation)
 }
 
 // checkUpdate prints the latest release and whether this program would

@@ -21,24 +21,36 @@ func box(t *testing.T, old string, fetched ...string) string {
 	if releaseTag.MatchString(old) {
 		target = filepath.Join("versions", old)
 		fetched = append(fetched, old)
-	} else if err := os.MkdirAll(target, 0o755); err != nil {
-		t.Fatal(err)
-	} else if err := os.WriteFile(filepath.Join(target, program), nil, 0o755); err != nil {
-		t.Fatal(err)
+	} else {
+		release(t, target, old)
 	}
 	for _, tag := range fetched {
-		folder := filepath.Join(dir, "versions", tag)
-		if err := os.MkdirAll(folder, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(folder, program), nil, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		release(t, filepath.Join(dir, "versions", tag), tag)
 	}
 	if err := os.Symlink(target, filepath.Join(dir, "stable")); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// release makes folder look like a fetched release. Its program is this
+// test binary, which TestMain has do what the attestation file says: print
+// that as its version, or fail in the way it names.
+func release(t *testing.T, folder, how string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err == nil {
+		err = os.MkdirAll(folder, 0o755)
+	}
+	if err == nil {
+		err = os.Symlink(exe, filepath.Join(folder, program))
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(folder, attestedBy), []byte(how), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // runs checks that stable leads to a program, in the folder named want.
@@ -177,8 +189,7 @@ func TestInstallCutOff(t *testing.T) {
 			}
 
 			os.RemoveAll(block)
-			os.MkdirAll(filepath.Join(dir, "versions", "v0.1.3"), 0o755)
-			os.WriteFile(filepath.Join(dir, "versions", "v0.1.3", program), nil, 0o755)
+			release(t, filepath.Join(dir, "versions", "v0.1.3"), "v0.1.3")
 			if result, err := install(dir, repo, "v0.1.3"); result != "updated" || err != nil {
 				t.Fatal(result, err)
 			}
