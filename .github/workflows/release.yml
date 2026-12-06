@@ -56,13 +56,14 @@ jobs:
         env:
           CGO_ENABLED: "0"
           VERSION: ${{ needs.release-please.outputs.tag_name }}
+          CHECKIN_URL: ${{ vars.CHECKIN_URL }}
         run: |
           mkdir -p dist
           for target in linux/arm64 linux/amd64; do
             os=${target%/*} arch=${target#*/}
             name=big-apple-connect-box_${os}_${arch}
             GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-X main.version=$VERSION" \
+              -ldflags "-s -w -X main.version=$VERSION -X main.repo=$GITHUB_REPOSITORY -X main.checkinURL=$CHECKIN_URL" \
               -o "dist/$name" .
             stage=$(mktemp -d)
             cp "dist/$name" "$stage/big-apple-connect-box"
