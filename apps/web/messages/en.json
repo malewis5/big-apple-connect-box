@@ -442,7 +442,7 @@
             "p1": "Measurements are saved to a file named scans.db on your computer, and that file stays there. Because it holds your public internet address, please share it only with people you trust.",
             "p2": "Measuring a connection means using it, so the program contacts the outside services below, and each of them receives your public internet address just as any website you visit does:",
             "p3": "Measurement Lab runs the speed test (NDT7) and publishes the results of every test it runs, including the internet address tested, as open data for research. Each minute, the program also pings 1.1.1.1 and 8.8.8.8 and looks up cloudflare.com and google.com through your computer's configured DNS resolver.",
-            "p4": "About once an hour, a box also tells this website that it is working. It sends a random number that stands for the box, the version of its program, its kind of processor, how long it has been running and how its last update went. The website saves those under a scrambled copy of the number, with the time. It does not save the box's internet address."
+            "p4": "About once an hour, a box also tells this website that it is working. It sends a random number that stands for the box, the version of its program, how long it has been running and a few fixed words for how its last update went. The website saves those under a scrambled copy of the number, with the hour, and forgets a box it hasn't heard from in 90 days. It does not save the box's internet address."
           },
           "links": {
             "mlab": {

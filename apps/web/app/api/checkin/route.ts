@@ -1,26 +1,27 @@
 import { createClient } from "redis";
 import { checkin, type Box } from "./checkin.ts";
 
-// The Redis store connected to the Vercel project sets REDIS_URL. Each
-// check-in opens a connection and closes it. Without a retry, a store that
-// is down fails the check-in at once, where a retrying client would hold the
-// request open long after the box has given up.
-//
-// One record per box in the hash `boxes`. The time of the first check-in is
-// kept apart in `first_seen`, where HSETNX never overwrites it.
+// One record per box, in a Redis hash named for where the site runs, so a
+// preview deployment never writes into production's boxes.
+const BOXES = `boxes:${process.env.VERCEL_ENV ?? "development"}`;
+
+// Answers whether the box was saved. The Redis store connected to the Vercel
+// project sets REDIS_URL. Each check-in opens a connection and closes it, with
+// no retry: that would hold the request open long after the box has given up.
 async function save(key: string, box: Box) {
-  const now = new Date().toISOString();
+  // The hour only, so a record can't be matched by its time to the host's own
+  // list of requests, which has each sender's address.
+  const last_seen = new Date().toISOString().slice(0, 13) + ":00:00Z";
   const client = await createClient({ url: process.env.REDIS_URL, socket: { reconnectStrategy: false } })
-    // A failure also reaches the caller as a thrown error, which Next.js
-    // logs. An error event nobody listens for would end the process.
+    // An error event nobody listens for would end the process.
     .on("error", () => {})
     .connect();
   try {
-    await client
-      .multi()
-      .hSetNX("first_seen", key, now)
-      .hSet("boxes", key, JSON.stringify({ ...box, last_seen: now }))
-      .exec();
+    // Any 32 hex characters pass as a new box, so past 10,000 only a box already
+    // there is written (FXX). Redis drops a box 90 days after its last check-in.
+    const mode = (await client.hLen(BOXES)) >= 10_000 ? "FXX" : undefined;
+    const fields = { [key]: JSON.stringify({ ...box, last_seen }) };
+    return (await client.hSetEx(BOXES, fields, { expiration: { type: "EX", value: 90 * 86_400 }, mode })) === 1;
   } finally {
     client.destroy();
   }
