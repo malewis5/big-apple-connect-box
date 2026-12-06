@@ -1,6 +1,7 @@
 package update
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,5 +91,31 @@ func TestFetchLeftovers(t *testing.T) {
 	left, _ := os.ReadDir(filepath.Join(dir, "versions"))
 	if len(left) != 1 || left[0].Name() != "v1.2.3" {
 		t.Errorf("versions holds %v, want only v1.2.3", left)
+	}
+}
+
+// The measuring account runs what the update account installs, so anyone
+// must be able to enter the folder and run the program.
+func TestInstalledModes(t *testing.T) {
+	downloads(t, map[string]http.HandlerFunc{program: text("program")})
+	versions := t.TempDir()
+	tmp, err := os.MkdirTemp(versions, "tmp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := site + "/" + repo + "/releases/download/v1.2.3/" + program
+	if _, err := download(context.Background(), from, filepath.Join(tmp, program), 0o755, programLimit); err != nil {
+		t.Fatal(err)
+	}
+	final := filepath.Join(versions, "v1.2.3")
+	if err := publish(tmp, final); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{final, filepath.Join(final, program)} {
+		if info, err := os.Stat(path); err != nil {
+			t.Error(err)
+		} else if info.Mode().Perm() != 0o755 {
+			t.Errorf("%s: mode %v, want 0755", path, info.Mode().Perm())
+		}
 	}
 }
