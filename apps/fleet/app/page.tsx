@@ -1,3 +1,5 @@
+import { Progress, ProgressLabel } from "@ui-sdk/react/progress";
+import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -58,53 +60,56 @@ async function Boxes() {
   await connection();
   const [boxes, latest] = await Promise.all([readBoxes(), latestTag()]);
   if (boxes.length === 0) return <p>No box has checked in yet.</p>;
+  // On a narrow screen the table scrolls sideways; the scroll area lets the
+  // keyboard reach it. Its content part is the table itself, because the
+  // stylesheet styles a table directly inside vbg-table-wrap.
   return (
-    <div className="vbg-table-wrap">
-      <table>
-        <caption>
-          {boxes.length === 1 ? "1 box" : `${boxes.length} boxes`}, most recently seen first. The latest release is{" "}
-          {latest ?? "unknown"}. Stale means no check-in for 26 hours.
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Box</th>
-            <th scope="col">Version</th>
-            <th scope="col" className="vbg-numeric">
-              Last seen
-            </th>
-            <th scope="col" className="vbg-numeric">
-              Uptime
-            </th>
-            <th scope="col">Last result</th>
-          </tr>
-        </thead>
-        <tbody>
-          {boxes.map((box) => {
-            // Digits compare as numbers, so v0.1.9 is behind v0.1.10.
-            const behind = latest !== null && box.version.localeCompare(latest, "en", { numeric: true }) < 0;
-            return (
-              <tr key={box.key}>
-                <th scope="row" className="vbg-mono">
-                  {box.key.slice(0, 8)}
-                </th>
-                <td>
-                  {box.version}
-                  {behind && <strong> behind</strong>}
-                </td>
-                <td className="vbg-numeric">
-                  {box.age > STALE_HOURS && <strong>stale </strong>}
-                  <time dateTime={box.last_seen} title={box.last_seen}>
-                    {box.age} h ago
-                  </time>
-                </td>
-                <td className="vbg-numeric">{duration(box.uptime_s)}</td>
-                <td>{box.last_result}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ScrollArea>
+      <ScrollAreaViewport className="vbg-table-wrap" role="region" aria-label="Boxes">
+        <ScrollAreaContent render={<table />}>
+          <caption>
+            {boxes.length === 1 ? "1 box" : `${boxes.length} boxes`}, most recently seen first. The latest release
+            is {latest ?? "unknown"}. Stale means no check-in for 26 hours.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Box</th>
+              <th scope="col">Version</th>
+              <th scope="col" className="vbg-numeric">
+                Last seen
+              </th>
+              <th scope="col" className="vbg-numeric">
+                Uptime
+              </th>
+              <th scope="col">Last result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {boxes.map((box) => {
+              // Digits compare as numbers, so v0.1.9 is behind v0.1.10.
+              const behind = latest !== null && box.version.localeCompare(latest, "en", { numeric: true }) < 0;
+              return (
+                <tr key={box.key}>
+                  <th scope="row" className="vbg-mono">
+                    {box.key.slice(0, 8)}
+                  </th>
+                  <td>
+                    {box.version}
+                    {behind && <strong> behind</strong>}
+                  </td>
+                  <td className="vbg-numeric">
+                    {box.age > STALE_HOURS && <strong>stale </strong>}
+                    <time dateTime={box.last_seen}>{box.age} h ago</time>
+                  </td>
+                  <td className="vbg-numeric">{duration(box.uptime_s)}</td>
+                  <td>{box.last_result}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </ScrollAreaContent>
+      </ScrollAreaViewport>
+    </ScrollArea>
   );
 }
 
@@ -112,7 +117,13 @@ export default function Page() {
   return (
     <main>
       <h1 className="vbg-title">Big Apple Connect Box fleet</h1>
-      <Suspense fallback={<p>Reading the store…</p>}>
+      <Suspense
+        fallback={
+          <Progress value={null}>
+            <ProgressLabel>Reading the store…</ProgressLabel>
+          </Progress>
+        }
+      >
         <Boxes />
       </Suspense>
     </main>
