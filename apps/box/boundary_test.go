@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -11,8 +12,9 @@ import (
 )
 
 // TestSelfContainedBoundary enforces the box's OS and dependency boundary on
-// all non-test Go files. Adding a new external dependency, shelling out, or
-// reading a new OS path requires an intentional allowlist update here.
+// all non-test Go files in this module, subpackages included. Adding a new
+// external dependency, starting a process, or reading a new OS path requires
+// an intentional allowlist update here.
 //
 // Unused allowlist entries also fail the test so the boundary stays tight.
 func TestSelfContainedBoundary(t *testing.T) {
@@ -32,23 +34,45 @@ func TestSelfContainedBoundary(t *testing.T) {
 		"/sys/class/net/":                    true,
 	}
 
+	// Files allowed to import os/exec, each with the reason. An entry names
+	// one file, not a package, so a new file that starts processes needs
+	// its own. syscall and os.StartProcess stay banned everywhere.
+	allowedExecFiles := map[string]string{
+		// Temporary: runs the system ping until it is rewritten in Go.
+		"host.go": "runs ping",
+	}
+
 	osPrefixes := []string{
 		"/bin/", "/dev/", "/etc/", "/proc/", "/run/", "/sys/", "/usr/", "/var/",
 	}
 
-	matches, err := filepath.Glob("*.go")
+	var matches []string
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			base := d.Name()
+			if path != "." && (strings.HasPrefix(base, ".") || base == "testdata" || base == "node_modules" || base == "dist") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			matches = append(matches, filepath.ToSlash(path))
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	usedExternal := map[string]bool{}
 	usedOSPaths := map[string]bool{}
+	usedExec := map[string]bool{}
 
 	fset := token.NewFileSet()
 	for _, name := range matches {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
 		file, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
@@ -66,8 +90,12 @@ func TestSelfContainedBoundary(t *testing.T) {
 			switch {
 			case pkg == "C":
 				t.Errorf("%s: cgo import %q is not allowed (keep the box a pure-Go static binary)", name, pkg)
+			case pkg == "os/exec" && allowedExecFiles[name] != "":
+				usedExec[name] = true
 			case pkg == "os/exec" || pkg == "syscall":
 				t.Errorf("%s: import %q is not allowed (keep the box self-contained)", name, pkg)
+			case pkg == modulePath || strings.HasPrefix(pkg, modulePath+"/"):
+				// This module's own packages are checked as files above.
 			case pkg == "os":
 				alias := "os"
 				if imp.Name != nil {
@@ -126,7 +154,15 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Errorf("allowedOSPaths entry %q is unused; remove it", p)
 		}
 	}
+	for f := range allowedExecFiles {
+		if !usedExec[f] {
+			t.Errorf("allowedExecFiles entry %q is unused; remove it", f)
+		}
+	}
 }
+
+// modulePath is this module's import path, from go.mod.
+const modulePath = "github.com/malewis5/big-apple-connect-box/apps/box"
 
 // isExternalImport reports whether pkg is a third-party module path rather than
 // a Go standard library package (first path segment contains a dot).
