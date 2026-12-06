@@ -171,8 +171,13 @@ the version tag and a draft GitHub Release. The release workflow tests and
 builds the tagged commit, packages the binaries and systemd files, and
 generates checksums and third-party notices.
 
+It also builds the golden image, `big-apple-connect-box_raspberry-pi.img.xz`:
+the official Raspberry Pi OS Lite with that release installed
+(`image/build.sh`, checked by `image/test.sh`). Flash it to a card as it is,
+with no OS customisation, and the box needs nothing more.
+
 The publish job verifies the checksums, generates the GitHub build attestation
-and checks both Linux archives against it. It uploads the files and
+and checks both Linux archives and the image against it. It uploads the files and
 `attestation.json` to the draft, then publishes it. If a build or upload
 fails, use **Re-run failed jobs** on the original Actions run to finish the
 draft.

@@ -30,7 +30,7 @@ jobs:
   build:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
-    timeout-minutes: 15
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,6 +71,14 @@ jobs:
             tar -czf "dist/$name.tar.gz" -C "$stage" .
             rm -rf "$stage"
           done
+      # The golden image holds this release's own arm64 program. It joins
+      # dist/ before the checksums are made, so it is checksummed, attested
+      # and uploaded like every other file.
+      - name: Build and check the golden image
+        run: |
+          image=dist/big-apple-connect-box_raspberry-pi.img.xz
+          sudo sh ../../image/build.sh dist/big-apple-connect-box_linux_arm64 "$image"
+          sudo sh ../../image/test.sh "$image"
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the programs.
@@ -117,13 +125,13 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-checksums: dist/checksums.txt
-      - name: Verify both installation archives with the public bundle
+      - name: Verify the installation archives and the image with the public bundle
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          for arch in arm64 amd64; do
-            gh attestation verify "dist/big-apple-connect-box_linux_${arch}.tar.gz" \
+          for file in dist/*.tar.gz dist/*.img.xz; do
+            gh attestation verify "$file" \
               --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
