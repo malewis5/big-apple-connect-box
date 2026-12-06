@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/m-lab/ndt7-client-go v0.10.1
 	github.com/m-lab/tcp-info v1.10.1
+	golang.org/x/mod v0.43.0
 	modernc.org/sqlite v1.64.0
 )
 

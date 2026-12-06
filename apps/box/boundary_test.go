@@ -22,6 +22,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	allowedExternalImports := map[string]bool{
 		"github.com/m-lab/ndt7-client-go":      true,
 		"github.com/m-lab/ndt7-client-go/spec": true,
+		"golang.org/x/mod/semver":              true,
 		"modernc.org/sqlite":                   true,
 	}
 

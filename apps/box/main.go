@@ -1,7 +1,8 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
 // then an upload) and saves M-Lab's summary of it to scans.db. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
-// once each and saves what came back.
+// once each and saves what came back. "big-apple-connect-box update --check"
+// reports the latest release.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
+	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
 const (
@@ -27,6 +29,10 @@ const (
 	minDuration = 9 * time.Second
 )
 
+// repo is the GitHub repository whose releases this program updates from.
+// Release builds set it with -ldflags "-X main.repo=owner/name".
+var repo = "malewis5/big-apple-connect-box"
+
 func main() {
 	log.SetFlags(0)
 	if err := start(os.Args[1:]); err != nil {
@@ -34,17 +40,37 @@ func main() {
 	}
 }
 
-// start does what the arguments ask for: a scan when there are none, and a
-// round of pings for "ping". Anything else is an error, so that a mistyped
-// argument never runs a speed test.
+// start does what the arguments ask for: a scan when there are none, a
+// round of pings for "ping", and a look at the latest release for
+// "update --check". Anything else is an error, so that a mistyped argument
+// never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
 		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
+	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
+		return checkUpdate()
+	case len(args) == 1 && args[0] == "update":
+		return errors.New("update isn't built yet; update --check reports the latest release")
 	}
-	return errors.New("usage: big-apple-connect-box [ping]")
+	return errors.New("usage: big-apple-connect-box [ping | update [--check]]")
+}
+
+// checkUpdate prints the latest release and whether this program would
+// update to it. It changes nothing.
+func checkUpdate() error {
+	tag, newer, err := update.Check(repo, version)
+	if err != nil {
+		return err
+	}
+	if newer {
+		fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
+	} else {
+		fmt.Printf("latest release %s is not an update for this build (%s)\n", tag, version)
+	}
+	return nil
 }
 
 // run runs one scan with client and saves it to the database at path. A scan
