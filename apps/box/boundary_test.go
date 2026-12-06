@@ -28,6 +28,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	// OS filesystem paths the program is allowed to reference directly.
 	allowedOSPaths := map[string]bool{
 		"/etc/resolv.conf":                   true,
+		"/proc/net/route":                    true,
 		"/proc/sys/kernel/random/boot_id":    true,
 		"/proc/uptime":                       true,
 		"/run/systemd/timesync/synchronized": true,

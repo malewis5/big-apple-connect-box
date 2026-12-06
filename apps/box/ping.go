@@ -108,7 +108,7 @@ func pingRound(h host) ([]Ping, error) {
 	}
 
 	targets := internetTargets
-	if router := defaultRouter(h.Run("ip", "route", "show", "default")); router != "" {
+	if router, _ := defaultRoute(h); router != "" {
 		targets = append([]string{router}, targets...)
 	}
 	var pings []Ping
@@ -121,17 +121,6 @@ func pingRound(h host) ([]Ping, error) {
 		pings = append(pings, p)
 	}
 	return pings, nil
-}
-
-// defaultRouter reads the router's address from `ip route show default`:
-//
-//	default via 192.168.0.1 dev eth0 proto dhcp src 192.168.0.105 metric 100
-//
-// It returns "" when there is no such route. That includes ip failing: a
-// round then has no ping of a router, the same as with no route.
-func defaultRouter(output string) string {
-	router, _ := defaultRoute(output)
-	return router
 }
 
 // What ping prints for a reply, and in its closing count.

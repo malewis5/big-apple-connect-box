@@ -56,7 +56,7 @@ Each run records:
   `DownloadUUID`, `DownloadThroughput` (Mbit/s), `DownloadLatency` (ms),
   `DownloadRetransmission` (%), `UploadUUID`, `UploadThroughput` (Mbit/s), and
   `UploadLatency` (ms). Unset values are stored as `NULL`, never `0`.
-- Box link metadata from `ip route show default` and `/sys/class/net/<iface>`:
+- Box link metadata from the default route in `/proc/net/route` and `/sys/class/net/<iface>`:
   `interface` (e.g. `eth0`, `wlan0`), `link_type` (`ethernet`, `wifi`, or Linux
   `DEVTYPE`), and `link_speed_mbps` (negotiated Ethernet speed in Mbit/s, such
   as `1000` or `100`).
@@ -67,7 +67,7 @@ Each `ping` round reads the box state once — `clock_synchronized`
 (`/run/systemd/timesync/synchronized`), box wall clock (`at`), kernel `boot_id`
 (`/proc/sys/kernel/random/boot_id`), and kernel `uptime` (`/proc/uptime`) — then:
 
-1. Pings the default router (when `ip route show default` has one), `1.1.1.1`,
+1. Pings the default router (when `/proc/net/route` has one), `1.1.1.1`,
    and `8.8.8.8` with one packet and a 2-second timeout (`ping -n -c 1 -W 2`).
 2. Looks up `cloudflare.com` and `google.com` (2-second timeout each) through
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
