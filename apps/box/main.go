@@ -42,34 +42,43 @@ func main() {
 
 // start does what the arguments ask for: a scan when there are none, a
 // round of pings for "ping", and a look at the latest release for
-// "update --check". Anything else is an error, so that a mistyped argument
-// never runs a speed test.
+// "update --check" or "update --fetch". Anything else is an error, so that
+// a mistyped argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
 		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
-	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
-		return checkUpdate()
+	case len(args) == 2 && args[0] == "update" && (args[1] == "--check" || args[1] == "--fetch"):
+		return checkUpdate(args[1] == "--fetch")
 	case len(args) == 1 && args[0] == "update":
 		return errors.New("update isn't built yet; update --check reports the latest release")
 	}
-	return errors.New("usage: big-apple-connect-box [ping | update [--check]]")
+	return errors.New("usage: big-apple-connect-box [ping | update [--check | --fetch]]")
 }
 
 // checkUpdate prints the latest release and whether this program would
-// update to it. It changes nothing.
-func checkUpdate() error {
+// update to it. With fetch it also downloads and verifies a newer release
+// into versions, in the working directory, and stops there: nothing runs
+// it.
+func checkUpdate(fetch bool) error {
 	tag, newer, err := update.Check(repo, version)
 	if err != nil {
 		return err
 	}
-	if newer {
-		fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
-	} else {
+	if !newer {
 		fmt.Printf("latest release %s is not an update for this build (%s)\n", tag, version)
+		return nil
 	}
+	fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
+	if !fetch {
+		return nil
+	}
+	if err := update.Fetch(".", repo, tag); err != nil {
+		return err
+	}
+	fmt.Printf("%s is verified and saved in versions/%s\n", tag, tag)
 	return nil
 }
 
