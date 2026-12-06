@@ -56,6 +56,14 @@ In Resend, once:
 
 Send updates as Resend Broadcasts; they add the unsubscribe link themselves.
 
+## Check-ins
+
+A box posts to `/api/checkin` about once an hour (`app/api/checkin/`). The
+site keeps its version, processor kind, uptime and last update result under
+`sha256` of the box's id, and never its internet address, program name or the
+id itself. The records are in a Redis store connected to the Vercel project,
+which sets `REDIS_URL`.
+
 ## Analytics events
 
 Besides page views, the site records these custom events in Vercel Web
