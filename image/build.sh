@@ -1,0 +1,56 @@
+#!/bin/sh
+# Builds the golden image: the official Raspberry Pi OS Lite with the Big
+# Apple Connect Box installed. Flash it to a card and the box needs nothing
+# more. Run as root on Linux:
+#
+#	sudo sh image/build.sh big-apple-connect-box_linux_arm64 box.img.xz
+#
+# Files are copied in and nothing in the image is run, so this works the
+# same on an x86 machine. The official image holds no SSH host keys and no
+# machine id, and grows to fill its card on first boot. This leaves all of
+# that alone, so every box makes its own.
+set -eu
+[ $# -eq 2 ] || { echo "usage: $0 PROGRAM OUT.img.xz" >&2; exit 2; }
+
+# The official image to build on. A newer one needs both lines changed.
+url=https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-05/2026-12-05-raspios-trixie-arm64-lite.img.xz
+sha256=995fcc1c74bc91003f861cc381847328ac2f9718bf9b3bcf972dbb11862f1a2b
+
+deploy=$(dirname "$0")/../apps/box/deploy
+work=$(mktemp -d)
+loop=
+cleanup() {
+	umount "$work/root" 2>/dev/null || true
+	[ -z "$loop" ] || losetup -d "$loop"
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+curl -fsSL -o "$work/box.img.xz" "$url"
+echo "$sha256  $work/box.img.xz" | sha256sum --check
+xz -d "$work/box.img.xz"
+
+# The second partition is the root file system.
+loop=$(losetup --find --show --partscan "$work/box.img")
+mkdir "$work/root"
+mount "${loop}p2" "$work/root"
+
+# install.sh takes the program from its own folder.
+cp -r "$deploy" "$work/deploy"
+install -m 755 "$1" "$work/deploy/big-apple-connect-box"
+DESTDIR=$work/root sh "$work/deploy/install.sh"
+
+# Two things in the official image must never start on a box. At first boot
+# it asks for a user name and password on the screen and waits for a
+# keyboard. And SSH, off in the image, is turned on by that same boot:
+# systemd turns on every service it finds the first time it starts. Nobody
+# logs in to a box, and no account in the image has a password. A masked
+# unit can't be started or turned on.
+for unit in userconfig.service ssh.service ssh.socket; do
+	ln -sf /dev/null "$work/root/etc/systemd/system/$unit"
+done
+
+umount "$work/root"
+losetup -d "$loop"
+loop=
+xz -T0 -c "$work/box.img" > "$2"

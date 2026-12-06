@@ -1,0 +1,67 @@
+#!/bin/sh
+# Checks a golden image made by build.sh: everything a box needs is in it,
+# and nothing that would make two boxes alike or let someone in. Run as root
+# on Linux:
+#
+#	sudo sh image/test.sh box.img.xz
+set -eu
+[ $# -eq 1 ] || { echo "usage: $0 IMAGE.img.xz" >&2; exit 2; }
+
+name=big-apple-connect-box
+work=$(mktemp -d)
+loop=
+cleanup() {
+	cd /
+	umount "$work/root" 2>/dev/null || true
+	[ -z "$loop" ] || losetup -d "$loop"
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+xz -dc "$1" > "$work/box.img"
+loop=$(losetup --find --show --partscan --read-only "$work/box.img")
+mkdir "$work/root"
+mount -o ro "${loop}p2" "$work/root"
+cd "$work/root"
+
+failed=0
+check() {
+	what=$1
+	shift
+	if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; failed=1; fi
+}
+# True when none of the paths exist.
+no() { ! ls -d "$@" >/dev/null 2>&1; }
+# True when a link in the image points at a file in the image.
+linked() { [ -f "./$(readlink "$1")" ]; }
+
+program=usr/lib/$name/factory/$name
+check "the program is in the factory folder" test -x "$program"
+# Byte 18 of a Linux program names its processor: b7 is 64-bit ARM. Any
+# other program would leave every box flashed from this image dead.
+check "the program is for 64-bit ARM" test "$(od -An -tx1 -j18 -N1 "$program" | tr -d ' ')" = b7
+check "the accounts file" test -f usr/lib/sysusers.d/$name.conf
+check "the update folder and link file" test -f usr/lib/tmpfiles.d/$name.conf
+check "the file that lets the program ping" test -f usr/lib/sysctl.d/$name.conf
+# systemd makes the accounts only on a boot it takes for the first since
+# /usr changed. This file would tell it there is nothing to do.
+check "first boot will make the accounts" no etc/.updated
+for unit in $name $name-ping $name-update; do
+	check "$unit.service" test -f etc/systemd/system/$unit.service
+	check "$unit.timer is on" linked etc/systemd/system/timers.target.wants/$unit.timer
+done
+check "the clock is waited for" linked etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service
+
+# The user name question and SSH: see build.sh.
+for unit in userconfig.service ssh.service ssh.socket; do
+	check "$unit can never start" test "$(readlink etc/systemd/system/$unit)" = /dev/null
+done
+check "no account has a password" sh -c '! grep -q -v -E "^[^:]*:[!*]" etc/shadow'
+
+check "no SSH host keys" no etc/ssh/ssh_host_*
+check "no machine id" test "$(cat etc/machine-id)" = uninitialized
+check "no Wi-Fi or other network settings" no etc/NetworkManager/system-connections/*
+check "no scans, versions or box id" no var/lib/$name var/lib/$name-update
+check "no logs" test -z "$(find var/log -type f -size +0)"
+
+exit $failed
