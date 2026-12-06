@@ -63,7 +63,9 @@ jobs:
             os=${target%/*} arch=${target#*/}
             name=big-apple-connect-box_${os}_${arch}
             GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=$VERSION -X main.repo=$GITHUB_REPOSITORY -X main.checkinURL=$CHECKIN_URL" \
+              -ldflags "-s -w -X main.version=$VERSION \
+                -X main.repo=$GITHUB_REPOSITORY -X main.repoID=$GITHUB_REPOSITORY_ID \
+                -X main.ownerID=$GITHUB_REPOSITORY_OWNER_ID -X main.checkinURL=$CHECKIN_URL" \
               -o "dist/$name" .
             stage=$(mktemp -d)
             cp "dist/$name" "$stage/big-apple-connect-box"
