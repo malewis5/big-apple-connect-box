@@ -67,7 +67,7 @@ jobs:
               -o "dist/$name" .
             stage=$(mktemp -d)
             cp "dist/$name" "$stage/big-apple-connect-box"
-            cp deploy/install.sh deploy/*.service deploy/*.timer "$stage/"
+            cp deploy/* "$stage/"
             tar -czf "dist/$name.tar.gz" -C "$stage" .
             rm -rf "$stage"
           done

@@ -1,0 +1,39 @@
+[Unit]
+Description=Big Apple Connect Box: check in and install a newer version if there is one
+Documentation=https://github.com/malewis5/big-apple-connect-box
+
+# Wait for the clock, as the speed test does. A download is checked against
+# certificates and signatures that are only valid for a time, and a Raspberry
+# Pi starts every boot with the wrong one.
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+
+# The stable link is the only path the units run. If it ever points at
+# nothing, no unit can start and no update can arrive to mend it, so point
+# it back at the program the box came with. tmpfiles.conf makes the link
+# only when it is missing, and only at start-up.
+ExecStartPre=/bin/sh -c 'test -x stable/big-apple-connect-box || ln -sfn /usr/lib/big-apple-connect-box/factory stable'
+ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box update
+
+# Its own account, which owns the installed versions and nothing else. The
+# account that measures can run them but not change them.
+User=big-apple-connect-box-update
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+# Versions, the stable link and the program's notes are kept in the working
+# directory: /var/lib/big-apple-connect-box-update.
+StateDirectory=big-apple-connect-box-update
+WorkingDirectory=%S/big-apple-connect-box-update
+
+# ProtectSystem makes /tmp read-only. This gives the program an empty /tmp
+# of its own, so a version that writes a scratch file there still works.
+PrivateTmp=true
+
+# A download may take ten minutes and the new version's self-test two. Stop
+# a wake that hangs. The program counts a stopped wake as no failure.
+TimeoutStartSec=15min

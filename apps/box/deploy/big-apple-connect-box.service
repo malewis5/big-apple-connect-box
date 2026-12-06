@@ -11,7 +11,9 @@ After=network-online.target time-sync.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/big-apple-connect-box
+# The stable link points at the version in use: the one the box came with
+# until the update program installs a newer one.
+ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box
 
 # Its own account, with nothing else on the system writable.
 User=big-apple-connect-box

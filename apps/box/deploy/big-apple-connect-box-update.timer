@@ -1,0 +1,16 @@
+[Unit]
+Description=Wake the Big Apple Connect Box update program every hour
+Documentation=https://github.com/malewis5/big-apple-connect-box
+
+[Timer]
+# Counted from start-up and then from the last wake. The program decides
+# what a wake does, so a new version can change how often it looks for one
+# without changing this file, which a box in someone's home keeps for good.
+OnBootSec=10min
+OnUnitActiveSec=1h
+
+# So that boxes started together don't all ask at the same moment.
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

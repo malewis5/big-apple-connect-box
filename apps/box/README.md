@@ -6,6 +6,7 @@ quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
 - [Systemd installation](#systemd-installation)
+- [What is frozen](#what-is-frozen)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
 - [Outside services](#outside-services)
@@ -25,23 +26,47 @@ rather than a long-lived daemon.
 
 ## Systemd installation
 
-`deploy/install.sh` installs the binary to `/usr/local/bin/big-apple-connect-box`,
-creates an unprivileged `big-apple-connect-box` system user, installs four
-systemd unit/timer files, and enables `systemd-time-wait-sync.service`:
+`deploy/install.sh` installs the program, two accounts that can't log in,
+three timers and the services they start. Run it as root from a folder that
+holds it, the program and the other files in `deploy/` (a release archive is
+such a folder):
 
 ```sh
-sudo sh deploy/install.sh
+sudo sh install.sh
 ```
 
-- `big-apple-connect-box.timer` triggers `big-apple-connect-box.service` (waits
-  for `network-online.target` and `time-sync.target` so scan timestamps are
-  accurate).
-- `big-apple-connect-box-ping.timer` triggers `big-apple-connect-box-ping.service`
-  every minute starting 30 seconds after boot, without waiting for the network
-  or NTP sync so offline periods and restarts are recorded accurately.
-- Data is stored in `/var/lib/big-apple-connect-box/scans.db`. Re-running
-  `install.sh` upgrades the binary in place and preserves existing data; new
-  columns are migrated automatically on first open.
+- `big-apple-connect-box.timer` runs a speed test at random times, six hours
+  apart on average, as M-Lab asks of unattended clients. The test waits for
+  the network and for the clock to be set.
+- `big-apple-connect-box-ping.timer` runs a round of pings every minute from
+  30 seconds after boot. It waits for neither, so time without a connection
+  is recorded too.
+- `big-apple-connect-box-update.timer` wakes the update program every hour.
+- Data is stored in `/var/lib/big-apple-connect-box/scans.db` and kept when
+  `install.sh` runs again.
+
+With `DESTDIR` set, `install.sh` writes the same files under that folder and
+starts nothing. The golden image is built that way.
+
+## What is frozen
+
+Nobody can log in to a box once it is in someone's home. A box can replace
+its program, and nothing else. Every box ever flashed depends on these for
+good:
+
+- **Units:** the six files in `deploy/` ending `.service` and `.timer`.
+- **Accounts:** `big-apple-connect-box` measures, `big-apple-connect-box-update`
+  updates (`deploy/sysusers.conf`).
+- **Paths:** the units run
+  `/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box`.
+  `stable` is a link to `versions/<tag>` in the same folder, or to
+  `/usr/lib/big-apple-connect-box/factory`, the program in the image, until
+  the first update (`deploy/tmpfiles.conf`). Scans stay in
+  `/var/lib/big-apple-connect-box/scans.db`.
+- **Release names:** each release must carry the program as
+  `big-apple-connect-box_linux_arm64` and its attestation as
+  `attestation.json`, signed by `.github/workflows/release.yml` on `main` of
+  this repository. Rename any of the three and no box can update again.
 
 ## What a scan records
 
