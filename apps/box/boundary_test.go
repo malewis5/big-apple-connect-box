@@ -22,6 +22,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 	allowedExternalImports := map[string]bool{
 		"github.com/m-lab/ndt7-client-go":      true,
 		"github.com/m-lab/ndt7-client-go/spec": true,
+		"golang.org/x/net/icmp":                true,
+		"golang.org/x/net/ipv4":                true,
 		"modernc.org/sqlite":                   true,
 	}
 
@@ -38,10 +40,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	// Files allowed to import os/exec, each with the reason. An entry names
 	// one file, not a package, so a new file that starts processes needs
 	// its own. syscall and os.StartProcess stay banned everywhere.
-	allowedExecFiles := map[string]string{
-		// Temporary: runs the system ping until it is rewritten in Go.
-		"host.go": "runs ping",
-	}
+	allowedExecFiles := map[string]string{}
 
 	osPrefixes := []string{
 		"/bin/", "/dev/", "/etc/", "/proc/", "/run/", "/sys/", "/usr/", "/var/",

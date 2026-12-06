@@ -257,7 +257,7 @@ func TestRunFailed(t *testing.T) {
 	noRoute := errors.New("no route to host")
 	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
 
-	err := run(path, client, piHost(map[string]string{}))
+	err := run(path, client, piHost())
 
 	const reason = "download: no route to host\nupload: no route to host"
 	if want := "scan 1 failed: " + reason; err == nil || err.Error() != want {
@@ -290,7 +290,7 @@ func TestRunPassed(t *testing.T) {
 		spec.TestUpload:   uploaded(10 * time.Second),
 	}}
 
-	if err := run(path, client, piHost(map[string]string{})); err != nil {
+	if err := run(path, client, piHost()); err != nil {
 		t.Errorf("error %v, want none", err)
 	}
 	want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
@@ -303,7 +303,7 @@ func TestRunPassed(t *testing.T) {
 // test is run.
 func TestRunCannotOpenDatabase(t *testing.T) {
 	client := &fakeClient{}
-	err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client, piHost(map[string]string{}))
+	err := run(filepath.Join(t.TempDir(), "missing", "scans.db"), client, piHost())
 	if err == nil {
 		t.Error("no error, want one")
 	}

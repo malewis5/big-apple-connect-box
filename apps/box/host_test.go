@@ -2,35 +2,30 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"runtime"
 	"testing"
 	"time"
 )
 
-// Run returns everything a command printed, on either output and whatever
-// its exit status, since ping prints its reason for failing and then fails.
-func TestSystemRun(t *testing.T) {
-	if got, want := (system{}).Run("sh", "-c", "echo printed; echo complained >&2; exit 2"), "printed\ncomplained\n"; got != want {
-		t.Errorf("output %q, want %q", got, want)
+// A Linux machine answers a ping of itself. Other systems need not, and a
+// Mac's firewall can be set not to. Where the kernel lets no one open the
+// socket a ping needs, there is nothing to test either.
+func TestSystemPing(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the box runs Linux")
 	}
-}
-
-// Commands print in English, which is what pingResult reads.
-func TestSystemRunInEnglish(t *testing.T) {
-	t.Setenv("LC_ALL", "de_DE.UTF-8")
-	if got := (system{}).Run("sh", "-c", "echo $LC_ALL"); got != "C\n" {
-		t.Errorf("LC_ALL %q, want C", got)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	rtt, err := (system{}).Ping(ctx, "127.0.0.1")
+	if errors.Is(err, fs.ErrPermission) {
+		t.Skip(err)
 	}
-}
-
-// A command that can't be run gives the reason, so it is saved like any
-// other output.
-func TestSystemRunMissingCommand(t *testing.T) {
-	got := (system{}).Run("no-such-command-on-this-box")
-	if !strings.Contains(got, "no-such-command-on-this-box") || !strings.Contains(got, "not found") {
-		t.Errorf("output %q, want the reason it couldn't be run", got)
+	if err != nil || rtt <= 0 || rtt > time.Second {
+		t.Errorf("round trip %s, error %v: want a reply", rtt, err)
 	}
 }
 

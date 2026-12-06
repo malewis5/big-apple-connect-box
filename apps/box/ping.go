@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"regexp"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +18,8 @@ const (
 	// systemd's time service creates this file when it first sets the clock
 	// from a time server after the box starts.
 	synchronizedPath = "/run/systemd/timesync/synchronized"
+	// How long a ping waits for its reply.
+	pingTimeout = 2 * time.Second
 )
 
 // internetTargets are the internet addresses a round pings: Cloudflare's and
@@ -37,11 +41,9 @@ type Ping struct {
 	Uptime            float64  // seconds since the box started
 	Version           string   // the build of this program
 	Target            string   // the address pinged
-	Received          int      // replies ping counted; 0 too when it printed no count
+	Received          int      // 1 when a reply came, else 0
 	RTT               *float64 // the reply's round-trip time in ms
-	// Output is what ping printed, or why it couldn't be run, kept when
-	// there was no reply time to read.
-	Output string
+	Output            string   // why there was no reply; see noReply
 }
 
 // runPings runs one round of pings and DNS lookups on h and saves them to the
@@ -64,7 +66,7 @@ func runPings(path string, h host) error {
 	// the log.
 	var results []string
 	for _, p := range pings {
-		result := "no reply"
+		result := p.Output
 		if p.RTT != nil {
 			result = strconv.FormatFloat(*p.RTT, 'f', -1, 64) + " ms"
 		}
@@ -115,31 +117,32 @@ func pingRound(h host) ([]Ping, error) {
 	for _, target := range targets {
 		p := round
 		p.Target = target
-		// One packet, waiting up to 2 seconds for its reply. -n prints
-		// addresses as they are, so ping makes no name lookup of its own.
-		p.Received, p.RTT, p.Output = pingResult(h.Run("ping", "-n", "-c", "1", "-W", "2", target))
+		ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
+		rtt, err := h.Ping(ctx, target)
+		cancel()
+		if err == nil {
+			ms := float64(rtt.Microseconds()) / 1000
+			p.Received, p.RTT = 1, &ms
+		} else {
+			p.Output = noReply(err)
+		}
 		pings = append(pings, p)
 	}
 	return pings, nil
 }
 
-// What ping prints for a reply, and in its closing count.
-var (
-	pingTime     = regexp.MustCompile(`time=([0-9.]+) ms`)
-	pingReceived = regexp.MustCompile(`([0-9]+) received`)
-)
-
-// pingResult reads what ping printed for one packet: how many replies it
-// counted and the reply's round-trip time in ms. When there is no reply time
-// to read, it returns the whole of what ping printed, to be kept as it is.
-func pingResult(output string) (received int, rtt *float64, kept string) {
-	if m := pingReceived.FindStringSubmatch(output); m != nil {
-		received, _ = strconv.Atoi(m[1])
+// noReply says why a ping got no reply, in one of a fixed set of wordings
+// that rows can be counted by. The kernel's own errors are told apart by
+// their text, which Go fixes whatever the box's language.
+func noReply(err error) string {
+	switch reason := err.Error(); {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return "no reply"
+	case strings.HasSuffix(reason, "no route to host"):
+		return "host unreachable"
+	case strings.HasSuffix(reason, "network is unreachable"):
+		return "network unreachable"
+	default:
+		return "ping not run: " + reason
 	}
-	if m := pingTime.FindStringSubmatch(output); m != nil && received > 0 {
-		if ms, err := strconv.ParseFloat(m[1], 64); err == nil {
-			return received, &ms, ""
-		}
-	}
-	return received, nil, strings.TrimSpace(output)
 }

@@ -18,13 +18,16 @@ import (
 const reasoning = `
 WITH
 -- A round is the pings that share one reading of the boot id and uptime.
--- A ping was sent if it got a reply or ping printed its count; ping ran if
--- it was sent or ping said the address or the network was unreachable.
+-- Why a ping got no reply is worded in two ways: as the system's ping printed
+-- it, in rows saved before the program sent its own pings, and as the program
+-- words it since. A ping was sent if it got a reply, if ping printed its
+-- count, or if it says no reply or host unreachable; ping ran if it was sent
+-- or it says the network was unreachable.
 rounds AS (
 	SELECT boot_id, uptime, min(id) AS id, max(at) AS at, max(clock_synchronized) AS synced,
 	       max(CASE WHEN target NOT IN ('1.1.1.1', '8.8.8.8') THEN received END) AS router,
 	       max(CASE WHEN target IN ('1.1.1.1', '8.8.8.8') THEN received END) AS internet,
-	       max(output IS NULL OR output LIKE '%packets transmitted%' OR output LIKE '%unreachable%') AS ran
+	       max(output IS NULL OR output LIKE '%packets transmitted%' OR output LIKE '%unreachable%' OR output = 'no reply') AS ran
 	FROM pings GROUP BY boot_id, uptime
 ),
 -- When each start-up began: the time of its latest round saved after the
@@ -78,11 +81,22 @@ func TestReasoning(t *testing.T) {
 		return at
 	}
 	const (
-		answered = "answered"
-		silent   = "silent"
-		noRoute  = "no route"
-		notRun   = "not run"
+		answered    = "answered"
+		silent      = "silent"
+		unreachable = "unreachable"
+		noRoute     = "no route"
+		notRun      = "not run"
 	)
+	// What a ping with no reply saved: first as the system's ping printed
+	// it, which rows from older builds hold, then as the program words it
+	// now. Rounds take the two in turn, so every conclusion below is drawn
+	// from both.
+	wording := map[string][2]string{
+		silent:      {"1 packets transmitted, 0 received, 100% packet loss, time 0ms", "no reply"},
+		unreachable: {"From 192.168.0.105 icmp_seq=1 Destination Host Unreachable\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms", "host unreachable"},
+		noRoute:     {"ping: connect: Network is unreachable", "network unreachable"},
+		notRun:      {`exec: "ping": executable file not found in $PATH`, "ping not run: socket: permission denied"},
+	}
 	// round saves one round at the true time at, of a start-up that began at
 	// started. The box's clock is slow by the amount given.
 	round := func(bootID string, started, at time.Time, synchronized bool, slow time.Duration, router, one, eight string) {
@@ -97,12 +111,8 @@ func TestReasoning(t *testing.T) {
 				continue
 			case answered:
 				ping.Received, ping.RTT = 1, number(0.3)
-			case silent:
-				ping.Output = "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
-			case noRoute:
-				ping.Output = "ping: connect: Network is unreachable"
-			case notRun:
-				ping.Output = `exec: "ping": executable file not found in $PATH`
+			default:
+				ping.Output = wording[p.result][at.Minute()%2]
 			}
 			pings = append(pings, ping)
 		}
@@ -123,11 +133,11 @@ func TestReasoning(t *testing.T) {
 		case hm == "11:00": // one address misses once
 			one = silent
 		case hm == "11:05": // both miss, for a single round
-			one, eight = silent, silent
+			one, eight = silent, unreachable
 		case hm >= "11:10" && hm <= "11:14": // the cable is out for 5 minutes
 			router, one, eight = "", noRoute, noRoute
 		case hm == "11:20" || hm == "11:25": // both miss, either side of missing rounds
-			one, eight = silent, silent
+			one, eight = silent, unreachable
 		case hm >= "11:21" && hm <= "11:24": // no round is saved for 4 minutes
 			continue
 		}
@@ -220,7 +230,7 @@ func TestReasoning(t *testing.T) {
 		{
 			"how many pings each address was sent, and how many it left unanswered",
 			`SELECT target, sum(sent), sum(sent AND received = 0)
-			 FROM (SELECT target, received, output IS NULL OR output LIKE '%packets transmitted%' AS sent FROM pings)
+			 FROM (SELECT target, received, output IS NULL OR output LIKE '%packets transmitted%' OR output IN ('no reply', 'host unreachable') AS sent FROM pings)
 			 GROUP BY target ORDER BY target`,
 			[][]any{{"1.1.1.1", int64(120), int64(42)}, {"192.168.0.1", int64(120), int64(0)}, {"8.8.8.8", int64(120), int64(41)}},
 		},

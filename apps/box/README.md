@@ -68,7 +68,13 @@ Each `ping` round reads the box state once — `clock_synchronized`
 (`/proc/sys/kernel/random/boot_id`), and kernel `uptime` (`/proc/uptime`) — then:
 
 1. Pings the default router (when `/proc/net/route` has one), `1.1.1.1`,
-   and `8.8.8.8` with one packet and a 2-second timeout (`ping -n -c 1 -W 2`).
+   and `8.8.8.8` with one packet and a 2-second timeout. The program sends
+   the pings itself and times the replies; it runs no `ping` command. It
+   needs no privilege where the kernel's `net.ipv4.ping_group_range` covers
+   its group, as it does on Raspberry Pi OS. A ping with no reply saves
+   `no reply`, `host unreachable`, `network unreachable` or
+   `ping not run: <reason>` as its `output`. Rows from builds up to 0.1.2
+   hold what the system's `ping` printed.
 2. Looks up `cloudflare.com` and `google.com` (2-second timeout each) through
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
    configured `nameservers`, whether the lookup resolved, latency in ms, or the

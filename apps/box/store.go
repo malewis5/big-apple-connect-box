@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS pings (
 	uptime             REAL    NOT NULL, -- the kernel's seconds since the box started
 	version            TEXT    NOT NULL, -- the build of this program
 	target             TEXT    NOT NULL, -- the address pinged
-	received           INTEGER NOT NULL, -- replies ping counted; 0 too when it printed no count
+	received           INTEGER NOT NULL, -- 1 when a reply came, else 0
 	rtt_ms             REAL,             -- the reply's round-trip time
-	output             TEXT              -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	output             TEXT              -- why there was no reply: no reply, host unreachable, network unreachable, or ping not run: <reason>. Rows from builds that ran the system's ping hold what it printed
 ) STRICT;
 
 -- One row per DNS lookup: what domain was looked up through the box's
