@@ -81,8 +81,14 @@ func Fetch(dir, repo, tag string) error {
 		return fmt.Errorf("%s is not a release of %s: %w", tag, repo, err)
 	}
 
-	// The measuring account runs the program, so it must be able to enter
-	// the folder. Everything is on disk before the folder gets its name.
+	return publish(tmp, final)
+}
+
+// publish gives the finished folder tmp its name, final. The measuring
+// account runs the program, so the folder is opened to it first: one made
+// by MkdirTemp is closed to all but its owner. Everything is on disk
+// before the folder gets its name.
+func publish(tmp, final string) error {
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return err
 	}
@@ -92,7 +98,7 @@ func Fetch(dir, repo, tag string) error {
 	if err := os.Rename(tmp, final); err != nil {
 		return err
 	}
-	return syncDir(versions)
+	return syncDir(filepath.Dir(final))
 }
 
 // download saves what is at url to a new file at path, with the given
