@@ -72,8 +72,8 @@ Each `ping` round reads the box state once — `clock_synchronized`
    the pings itself and times the replies; it runs no `ping` command. It
    needs no privilege where the kernel's `net.ipv4.ping_group_range` covers
    its group, as it does on Raspberry Pi OS. A ping with no reply saves
-   `no reply`, `host unreachable`, `network unreachable` or
-   `ping not run: <reason>` as its `output`. Rows from builds up to 0.1.2
+   `no reply`, `network unreachable` or `ping not run: <reason>` as its
+   `output`. Rows from builds up to 0.1.2
    hold what the system's `ping` printed.
 2. Looks up `cloudflare.com` and `google.com` (2-second timeout each) through
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the

@@ -21,8 +21,8 @@ WITH
 -- Why a ping got no reply is worded in two ways: as the system's ping printed
 -- it, in rows saved before the program sent its own pings, and as the program
 -- words it since. A ping was sent if it got a reply, if ping printed its
--- count, or if it says no reply or host unreachable; ping ran if it was sent
--- or it says the network was unreachable.
+-- count, or if it says no reply; ping ran if it was sent or it says the
+-- network was unreachable.
 rounds AS (
 	SELECT boot_id, uptime, min(id) AS id, max(at) AS at, max(clock_synchronized) AS synced,
 	       max(CASE WHEN target NOT IN ('1.1.1.1', '8.8.8.8') THEN received END) AS router,
@@ -90,10 +90,11 @@ func TestReasoning(t *testing.T) {
 	// What a ping with no reply saved: first as the system's ping printed
 	// it, which rows from older builds hold, then as the program words it
 	// now. Rounds take the two in turn, so every conclusion below is drawn
-	// from both.
+	// from both. The program isn't told when something on the way answers
+	// that an address can't be reached, so that is no reply to it.
 	wording := map[string][2]string{
 		silent:      {"1 packets transmitted, 0 received, 100% packet loss, time 0ms", "no reply"},
-		unreachable: {"From 192.168.0.105 icmp_seq=1 Destination Host Unreachable\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms", "host unreachable"},
+		unreachable: {"From 192.168.0.105 icmp_seq=1 Destination Host Unreachable\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms", "no reply"},
 		noRoute:     {"ping: connect: Network is unreachable", "network unreachable"},
 		notRun:      {`exec: "ping": executable file not found in $PATH`, "ping not run: socket: permission denied"},
 	}
@@ -230,7 +231,7 @@ func TestReasoning(t *testing.T) {
 		{
 			"how many pings each address was sent, and how many it left unanswered",
 			`SELECT target, sum(sent), sum(sent AND received = 0)
-			 FROM (SELECT target, received, output IS NULL OR output LIKE '%packets transmitted%' OR output IN ('no reply', 'host unreachable') AS sent FROM pings)
+			 FROM (SELECT target, received, output IS NULL OR output LIKE '%packets transmitted%' OR output = 'no reply' AS sent FROM pings)
 			 GROUP BY target ORDER BY target`,
 			[][]any{{"1.1.1.1", int64(120), int64(42)}, {"192.168.0.1", int64(120), int64(0)}, {"8.8.8.8", int64(120), int64(41)}},
 		},

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -117,9 +116,7 @@ func pingRound(h host) ([]Ping, error) {
 	for _, target := range targets {
 		p := round
 		p.Target = target
-		ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
-		rtt, err := h.Ping(ctx, target)
-		cancel()
+		rtt, err := h.Ping(target)
 		if err == nil {
 			ms := float64(rtt.Microseconds()) / 1000
 			p.Received, p.RTT = 1, &ms
@@ -132,15 +129,14 @@ func pingRound(h host) ([]Ping, error) {
 }
 
 // noReply says why a ping got no reply, in one of a fixed set of wordings
-// that rows can be counted by. The kernel's own errors are told apart by
-// their text, which Go fixes whatever the box's language.
+// that rows can be counted by. The kernel's two ways of refusing to send,
+// for want of a route, are told apart from other errors by their text,
+// which Go fixes whatever the box's language.
 func noReply(err error) string {
 	switch reason := err.Error(); {
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return "no reply"
-	case strings.HasSuffix(reason, "no route to host"):
-		return "host unreachable"
-	case strings.HasSuffix(reason, "network is unreachable"):
+	case strings.HasSuffix(reason, "network is unreachable"), strings.HasSuffix(reason, "no route to host"):
 		return "network unreachable"
 	default:
 		return "ping not run: " + reason

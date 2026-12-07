@@ -48,12 +48,9 @@ func (h *fakeHost) ReadFile(path string) (string, error) {
 }
 
 // Ping's replies take 283 µs, as the Raspberry Pi's router's did.
-func (h *fakeHost) Ping(ctx context.Context, target string) (time.Duration, error) {
+func (h *fakeHost) Ping(target string) (time.Duration, error) {
 	h.pinged = append(h.pinged, target)
 	h.calls = append(h.calls, "ping "+target)
-	if deadline, _ := ctx.Deadline(); time.Until(deadline).Round(time.Second) != 2*time.Second {
-		return 0, errors.New("the wait for a reply is not 2 seconds")
-	}
 	return 283 * time.Microsecond, h.pings[target]
 }
 
@@ -106,10 +103,10 @@ func piHost() *fakeHost {
 
 // Why a ping gets no reply, as Go hands on what the kernel said.
 var (
-	errTimeout     = &net.OpError{Op: "read", Net: "udp4", Err: os.ErrDeadlineExceeded}
-	errUnreachable = &net.OpError{Op: "write", Net: "udp4", Err: os.NewSyscallError("sendto", syscall.EHOSTUNREACH)}
-	errNoRoute     = &net.OpError{Op: "write", Net: "udp4", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
-	errNotAllowed  = os.NewSyscallError("socket", syscall.EACCES)
+	errTimeout    = &net.OpError{Op: "read", Net: "udp4", Err: os.ErrDeadlineExceeded}
+	errNoRoute    = &net.OpError{Op: "write", Net: "udp4", Err: os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+	errRefused    = &net.OpError{Op: "write", Net: "udp4", Err: os.NewSyscallError("sendto", syscall.EHOSTUNREACH)}
+	errNotAllowed = os.NewSyscallError("socket", syscall.EACCES)
 )
 
 // Every ping without a reply is saved in one of a fixed set of wordings.
@@ -119,8 +116,8 @@ func TestNoReply(t *testing.T) {
 		want string
 	}{
 		{errTimeout, "no reply"},
-		{errUnreachable, "host unreachable"},
 		{errNoRoute, "network unreachable"},
+		{errRefused, "network unreachable"}, // a route that turns the packet away
 		{errNotAllowed, "ping not run: socket: permission denied"},
 	} {
 		if got := noReply(c.err); got != c.want {
