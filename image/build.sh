@@ -30,10 +30,17 @@ curl -fsSL -o "$work/box.img.xz" "$url"
 echo "$sha256  $work/box.img.xz" | sha256sum --check
 xz -d "$work/box.img.xz"
 
-# The second partition is the root file system.
+# The second partition is the root file system. Its device can be missing
+# for a moment after losetup returns, while the kernel and udev read the
+# partition table, so the mount is tried again for up to ten seconds.
 loop=$(losetup --find --show --partscan "$work/box.img")
 mkdir "$work/root"
-mount "${loop}p2" "$work/root"
+tries=0
+until mount "${loop}p2" "$work/root"; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 10 ] || { echo "gave up: can't mount ${loop}p2" >&2; exit 1; }
+	sleep 1
+done
 
 # install.sh takes the program from its own folder.
 cp -r "$deploy" "$work/deploy"
