@@ -41,8 +41,10 @@ export function changes(last: Box | null, box: Box): Event[] {
 // Saves a check-in and answers whether it was taken. One read, then one write
 // that Redis does as a whole or not at all.
 export async function save(client: Awaited<ReturnType<typeof connect>>, env: string, key: string, box: Box, now: Date) {
-  // The hour only, so nothing kept can be matched by its time to the host's
-  // own list of requests, which has each sender's address.
+  // The hour only. The host has its own list of requests, with each sender's
+  // address, and an exact time would point at one line of it. An hour points
+  // at every request made in it: many in a big fleet, but in a small one a
+  // new box's first hour may hold a single new address.
   const at = now.toISOString().slice(0, 13) + ":00:00Z";
   const hour = Date.parse(at) / 1000;
   const [boxes, fleet, own, days] = [`boxes:${env}`, `events:${env}`, `events:${env}:${key}`, `days:${env}:${key}`];
