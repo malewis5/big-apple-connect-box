@@ -3,14 +3,17 @@
 # Apple Connect Box installed. Flash it to a card and the box needs nothing
 # more. Run as root on Linux:
 #
-#	sudo sh image/build.sh big-apple-connect-box_linux_arm64 box.img.xz
+#	sudo sh image/build.sh big-apple-connect-box_linux_arm64 box.img
+#
+# The image is left as it is, not compressed, so that test.sh can check it
+# without unpacking it first. A release compresses it after that.
 #
 # Files are copied in and nothing in the image is run, so this works the
 # same on an x86 machine. The official image holds no SSH host keys and no
 # machine id, and grows to fill its card on first boot. This leaves all of
 # that alone, so every box makes its own.
 set -eu
-[ $# -eq 2 ] || { echo "usage: $0 PROGRAM OUT.img.xz" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: $0 PROGRAM OUT.img" >&2; exit 2; }
 
 # The official image to build on. A newer one needs both lines changed.
 url=https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-05/2026-12-05-raspios-trixie-arm64-lite.img.xz
@@ -63,4 +66,4 @@ done
 umount "$work/root"
 losetup -d "$loop"
 loop=
-xz -T0 -c "$work/box.img" > "$2"
+mv "$work/box.img" "$2"

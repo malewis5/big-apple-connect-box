@@ -1,11 +1,12 @@
 #!/bin/sh
 # Checks a golden image made by build.sh: everything a box needs is in it,
 # and nothing that would make two boxes alike or let someone in. Run as root
-# on Linux:
+# on Linux, on the image as build.sh leaves it or as a release ships it:
 #
+#	sudo sh image/test.sh box.img
 #	sudo sh image/test.sh box.img.xz
 set -eu
-[ $# -eq 1 ] || { echo "usage: $0 IMAGE.img.xz" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "usage: $0 IMAGE.img[.xz]" >&2; exit 2; }
 
 name=big-apple-connect-box
 work=$(mktemp -d)
@@ -18,8 +19,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-xz -dc "$1" > "$work/box.img"
-loop=$(losetup --find --show --partscan --read-only "$work/box.img")
+# A published image is compressed and is unpacked first. One that build.sh
+# has just made is checked where it is.
+case $1 in
+*.xz) image=$work/box.img; xz -dc "$1" > "$image" ;;
+*) image=$1 ;;
+esac
+loop=$(losetup --find --show --partscan --read-only "$image")
 mkdir "$work/root"
 # The partition's device can be missing for a moment after losetup returns,
 # while the kernel and udev read the partition table, so the mount is tried

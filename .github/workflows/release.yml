@@ -108,9 +108,17 @@ jobs:
       # and uploaded like every other file.
       - name: Build and check the golden image
         run: |
-          image=dist/big-apple-connect-box_raspberry-pi.img.xz
+          image=dist/big-apple-connect-box_raspberry-pi.img
           sudo sh ../../image/build.sh dist/big-apple-connect-box_linux_arm64 "$image"
           sudo sh ../../image/test.sh "$image"
+          # The image is checked before it is compressed, so it is written
+          # to disk once. What ships is the compressed file, so that file,
+          # unpacked, must be the checked image to the last byte. Level 2
+          # takes well under half the time of xz's usual level 6 for a file
+          # 14% larger, and only someone flashing a card downloads it.
+          tested=$(sha256sum < "$image")
+          sudo xz -T0 -2 "$image"
+          test "$(xz -dc "$image.xz" | sha256sum)" = "$tested"
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the programs.
