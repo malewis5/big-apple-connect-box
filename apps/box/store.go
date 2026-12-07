@@ -76,17 +76,6 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 ) STRICT;
 `
 
-// scanMigrations adds columns introduced after the initial scans table to
-// databases created by older builds.
-var scanMigrations = []struct {
-	column string
-	ddl    string
-}{
-	{"interface", "ALTER TABLE scans ADD COLUMN interface TEXT"},
-	{"link_type", "ALTER TABLE scans ADD COLUMN link_type TEXT"},
-	{"link_speed_mbps", "ALTER TABLE scans ADD COLUMN link_speed_mbps INTEGER"},
-}
-
 // A Scan is one run of the M-Lab test.
 type Scan struct {
 	StartedAt   time.Time
@@ -102,8 +91,7 @@ type Scan struct {
 	Link
 }
 
-// openDB opens the database at path, creating its tables and applying any
-// backwards-compatible column additions if needed.
+// openDB opens the database at path, creating its tables if needed.
 func openDB(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout("+busyTimeout+")")
 	if err != nil {
@@ -113,44 +101,7 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("create tables in %s: %w", path, err)
 	}
-	if err := migrateScans(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("migrate %s: %w", path, err)
-	}
 	return db, nil
-}
-
-func migrateScans(db *sql.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(scans)`)
-	if err != nil {
-		return err
-	}
-	have := map[string]bool{}
-	for rows.Next() {
-		var cid int
-		var name, colType string
-		var notNull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			rows.Close()
-			return err
-		}
-		have[name] = true
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, m := range scanMigrations {
-		if !have[m.column] {
-			if _, err := db.Exec(m.ddl); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // save stores a scan and returns its id.
