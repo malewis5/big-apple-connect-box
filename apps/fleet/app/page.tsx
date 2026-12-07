@@ -31,7 +31,7 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
     Stale: boxes.filter((box) => box.stale).length,
   };
   return (
-    <>
+    <div className="vbg-stack" data-gap="group">
       <div className="vbg-stat-strip">
         {Object.entries(counts).map(([label, count]) => (
           <div className="vbg-stat" key={label}>
@@ -98,7 +98,7 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
           </ScrollArea>
         </TabsPanel>
       </Tabs>
-    </>
+    </div>
   );
 }
 
