@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { checkin, type Box } from "./checkin.ts";
 import * as route from "./route.ts";
 
-const valid = { id: "0123456789abcdef0123456789abcdef", version: "v0.1.3", uptime_s: 1234, last_result: "up to date" };
+const valid = { id: "0123456789abcdef0123456789abcdef", version: "v0.1.3", uptime_s: 93_784, last_result: "up to date" };
 
 // Posts a body and reports the status and what was saved. With `full`, the store takes nothing.
 async function post(body: unknown, full = false) {
@@ -16,11 +16,22 @@ async function post(body: unknown, full = false) {
   return { status: response.status, saved };
 }
 
-test("saves a valid check-in under sha256(id), without the id", async () => {
+test("saves a valid check-in under sha256(id), without the id and with the uptime in whole hours", async () => {
   // From: printf 0123456789abcdef0123456789abcdef | shasum -a 256
   const key = "3eb1bd439947eb762998e566ccc2e099c791118b2f40579cc4f7da2b5061b7f9";
-  const box = { version: "v0.1.3", uptime_s: 1234, last_result: "up to date" };
+  const box = { version: "v0.1.3", uptime_s: 26 * 3600, last_result: "up to date" };
   assert.deepEqual(await post(valid), { status: 204, saved: [[key, box]] });
+});
+
+test("takes each of the box's nine phrases, and none", async () => {
+  const phrases =
+    "|up to date|updated|check failed|fetch failed|verify failed|selftest failed|install failed|skipped|rolled back";
+  for (const last_result of phrases.split("|"))
+    assert.equal((await post({ ...valid, last_result })).status, 204, last_result);
+});
+
+test("takes an uptime of ten years", async () => {
+  assert.equal((await post({ ...valid, uptime_s: 315_360_000 })).status, 204);
 });
 
 test("takes a body of exactly 1 KB", async () => {
@@ -47,7 +58,9 @@ const invalid: Record<string, unknown> = {
   "a negative uptime": { ...valid, uptime_s: -1 },
   "a fractional uptime": { ...valid, uptime_s: 1.5 },
   "an uptime that is text": { ...valid, uptime_s: "1234" },
-  "a last_result over 40 characters": { ...valid, last_result: "x".repeat(41) },
+  "an uptime over ten years": { ...valid, uptime_s: 315_360_001 },
+  "a last_result that is not one of the box's phrases": { ...valid, last_result: "owner please call this number" },
+  "a phrase in capitals": { ...valid, last_result: "Up to date" },
   "a last_result with an address in it": { ...valid, last_result: "dial tcp 192.0.2.1:443" },
   "a last_result that is not text": { ...valid, last_result: null },
 };
