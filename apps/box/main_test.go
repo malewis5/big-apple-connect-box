@@ -360,8 +360,9 @@ func TestVersion(t *testing.T) {
 
 // The updater has finished before anything of the check-in runs, and its
 // error is what the wake returns. A release tests its updater and not its
-// check-in before a box switches to it, so a check-in that crashes, even
-// one that brings the program down, must find the update already done.
+// check-in before a box switches to it, so a check-in that hangs or
+// crashes, even one that brings the program down, must find the update
+// already done.
 func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 	oldRun, oldCheckIn := runUpdate, checkIn
 	t.Cleanup(func() { runUpdate, checkIn = oldRun, oldCheckIn })
@@ -373,6 +374,18 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
 	}
 
+	// A check-in that never returns: the update is done when it starts.
+	updated = false
+	entered, release, done := make(chan bool), make(chan bool), make(chan bool)
+	checkIn = func(string, string, string, int) { entered <- updated; <-release }
+	go func() { start([]string{"update"}); close(done) }()
+	if !<-entered {
+		t.Error("the check-in ran before the updater had finished")
+	}
+	close(release)
+	<-done
+
+	// One that panics: the same.
 	updated = false
 	checkIn = func(string, string, string, int) {
 		if !updated {
