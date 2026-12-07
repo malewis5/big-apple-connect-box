@@ -280,7 +280,7 @@ func TestReasoningDNS(t *testing.T) {
 			}
 			lookups = append(lookups, l)
 		}
-		if err := saveRound(db, pings, lookups); err != nil {
+		if err := saveRound(db, pings, lookups, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}

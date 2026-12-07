@@ -19,6 +19,9 @@ const (
 	synchronizedPath = "/run/systemd/timesync/synchronized"
 	// How long a ping waits for its reply.
 	pingTimeout = 2 * time.Second
+	// How long a round is kept. Kept for ever, the rounds fill the 512 MB
+	// that the units allow a file in 21 months, and nothing more is saved.
+	keep = 365 * 24 * time.Hour
 )
 
 // internetTargets are the internet addresses a round pings: Cloudflare's and
@@ -80,7 +83,7 @@ func runPings(path string, h host) error {
 		dnsResults = append(dnsResults, l.Name+" "+result)
 	}
 	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
-	return saveRound(db, pings, lookups)
+	return saveRound(db, pings, lookups, pings[0].At.Add(-keep))
 }
 
 // pingRound pings the router, if the box has a route to one, and then each

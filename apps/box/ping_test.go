@@ -248,6 +248,36 @@ func TestRunPings(t *testing.T) {
 	}
 }
 
+// A round from over a year ago is deleted, so that the database stops
+// growing. A round saved while the clock was wrong goes or stays with the
+// rounds saved around it.
+func TestRunPingsKeepsAYear(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	host := piHost()
+	start, unset := host.now, time.Unix(0, 0)
+	for _, at := range []time.Time{start, unset, start.Add(2 * time.Hour), unset, start.Add(keep + time.Hour)} {
+		host.now = at
+		if err := runPings(path, host); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	want := [][]any{{"2026-11-20T17:41:00.000Z"}, {"1970-01-01T00:00:00.000Z"}, {"2027-11-20T16:41:00.000Z"}}
+	for _, query := range []string{
+		`SELECT at FROM pings WHERE target = '1.1.1.1' ORDER BY id`,
+		`SELECT at FROM dns_lookups WHERE name = 'google.com' ORDER BY id`,
+	} {
+		if got := readRows(t, db, query); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got  %v\n want %v", query, got, want)
+		}
+	}
+}
+
 // When the database can't be opened there is nowhere to save a round, so
 // nothing is pinged.
 func TestRunPingsCannotOpenDatabase(t *testing.T) {

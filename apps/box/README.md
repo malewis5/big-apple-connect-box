@@ -79,7 +79,9 @@ Each `ping` round reads the box state once — `clock_synchronized`
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
    configured `nameservers`, whether the lookup resolved, latency in ms, or the
    error.
-3. Saves all pings and DNS lookups of the round in a single SQLite transaction.
+3. Saves all pings and DNS lookups of the round in a single SQLite transaction,
+   which first deletes the rounds from over a year ago. The file stops growing
+   at about a year of rounds (near 300 MB). Speed tests are kept for ever.
 
 ## The database
 
