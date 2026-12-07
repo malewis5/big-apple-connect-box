@@ -100,6 +100,15 @@ func selfTest() error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
+	// The scratch box verifies with the Sigstore keys this box has saved,
+	// in tuf beside versions, so the test doesn't need Sigstore's key
+	// server when good keys are already here.
+	if err := os.MkdirAll("tuf", 0o755); err != nil {
+		return err
+	}
+	if err := os.Symlink(filepath.Join("..", "..", "tuf"), filepath.Join(scratch, "tuf")); err != nil {
+		return err
+	}
 	db, err := openDB(filepath.Join(scratch, databasePath))
 	if err != nil {
 		return err

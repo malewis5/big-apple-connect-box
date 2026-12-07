@@ -46,7 +46,7 @@ func forget(dir string) {
 // The box switches to a release only if its self-test exits 0. A definite
 // failure costs the release a strike and its folder. A test that couldn't
 // reach GitHub or Sigstore, ran out of time or was killed costs it
-// nothing, and the next wake tries again.
+// nothing. Either way the box waits a day before it tries again.
 func TestSelfTest(t *testing.T) {
 	selfTestLimit = 500 * time.Millisecond
 	t.Cleanup(func() { selfTestLimit = 12 * time.Minute })
@@ -71,8 +71,8 @@ func TestSelfTest(t *testing.T) {
 			}
 			runs(t, dir, c.runs)
 			s := readState(dir)
-			if s.LastResult != c.result || s.Strikes["v0.1.2"] != c.strikes || s.LastCheck.IsZero() != c.again {
-				t.Errorf("state %+v, want %q, %d strikes, try again %v", s, c.result, c.strikes, c.again)
+			if s.LastResult != c.result || s.Strikes["v0.1.2"] != c.strikes || time.Since(s.LastCheck) > time.Minute {
+				t.Errorf("state %+v, want %q, %d strikes and a check made now", s, c.result, c.strikes)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "versions", "v0.1.2")); (err == nil) != (c.strikes == 0) {
 				t.Errorf("the release's folder: %v, want it kept unless there was a strike", err)
@@ -110,9 +110,10 @@ func TestThreeStrikes(t *testing.T) {
 }
 
 // The new program's side: it passes when a scratch box updates to the
-// program's own version. Not getting the release's files is told apart
-// from ending on another version. The scratch release would fail a
-// self-test, which shows that none is run inside one.
+// program's own version. Not getting the release's files, or finding
+// that a newer release has come out, is told apart from failing. The
+// scratch release would fail a self-test, which shows that none is run
+// inside one.
 func TestSelfTestScratchBox(t *testing.T) {
 	old := trustedRoot
 	trustedRoot = savedRoot
@@ -124,7 +125,8 @@ func TestSelfTestScratchBox(t *testing.T) {
 		pass, again   bool
 	}{
 		{"its own release", "v0.1.2", true, true, false},
-		{"another release is the latest", "v0.1.1", true, false, false},
+		{"a newer release came out meanwhile", "v0.1.1", true, false, true},
+		{"the latest release is an older one", "v0.1.3", true, false, false},
 		{"the release can't be fetched", "v0.1.2", false, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
