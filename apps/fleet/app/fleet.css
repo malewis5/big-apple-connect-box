@@ -46,6 +46,7 @@ body {
   white-space: nowrap;
 }
 .vbg-viz-mark {
+  display: inline-block;
   width: 0.875em;
   height: 0.875em;
   margin-inline-end: 0.35em;
