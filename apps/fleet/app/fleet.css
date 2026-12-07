@@ -43,15 +43,13 @@ body {
    unless its state has a colour: ink for good, amber for behind, red for a
    failure. The name stays in the text's colour. */
 .vbg-custom-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
   white-space: nowrap;
 }
 .vbg-viz-mark {
-  flex: none;
   width: 0.875em;
   height: 0.875em;
+  margin-inline-end: 0.35em;
+  vertical-align: -0.1em;
   fill: none;
   stroke: var(--vbg-text-secondary);
   stroke-width: 1.5;

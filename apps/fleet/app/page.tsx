@@ -91,7 +91,8 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
                         {box.version} {box.behind && <Mark of="behind">behind</Mark>}
                       </td>
                       <td className="vbg-numeric">
-                        {box.stale && <Mark of="stale">stale</Mark>} <time dateTime={box.last_seen}>{box.age} h ago</time>
+                        {box.stale && <Mark of="stale">stale </Mark>}
+                        <time dateTime={box.last_seen}>{box.age} h ago</time>
                       </td>
                       <td className="vbg-numeric">{duration(box.uptime_s)}</td>
                       <td>{box.failing ? <Mark of="failing">{box.last_result}</Mark> : box.last_result}</td>
