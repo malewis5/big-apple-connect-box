@@ -67,6 +67,14 @@ good:
   `big-apple-connect-box_linux_arm64` and its attestation as
   `attestation.json`, signed by `.github/workflows/release.yml` on `main` of
   this repository. Rename any of the three and no box can update again.
+- **The repository:** never rename it or transfer it to another owner. Every
+  box asks this repository, by name, for its updates, and accepts only what
+  this repository and this owner signed.
+- **Two commands of the program:** `version` prints the version and exits 0;
+  the update unit runs it to tell whether the program in use can start.
+  `selftest` is how the program in use asks a new version whether it can
+  update itself: exit 0 is yes, 75 is "could not reach GitHub or Sigstore,
+  ask again later", anything else is no.
 
 ## What a scan records
 
