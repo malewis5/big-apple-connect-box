@@ -37,6 +37,11 @@ jobs:
     defaults:
       run:
         working-directory: apps/box
+    # One set of build settings for vet, the tests and the build: the tests
+    # run what ships, and the amd64 build reuses what they compiled.
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -trimpath
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -44,6 +49,17 @@ jobs:
           persist-credentials: false
       - name: Check that the tag matches the workflow source commit
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      # A box takes a release only from the repository and owner with these
+      # two numbers, and a program built with an empty one checks neither.
+      # GitHub sets both; stop before anything is built if it ever doesn't.
+      - name: Check that GitHub gave the repository's and owner's numbers
+        run: |
+          for id in "$GITHUB_REPOSITORY_ID" "$GITHUB_REPOSITORY_OWNER_ID"; do
+            case $id in '' | *[!0-9]*)
+              echo "GITHUB_REPOSITORY_ID or GITHUB_REPOSITORY_OWNER_ID is empty or not a number" >&2
+              exit 1 ;;
+            esac
+          done
       # No cache: every release is built from freshly downloaded modules,
       # which Go checks against go.sum.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -54,7 +70,6 @@ jobs:
       - run: go test -count=1 ./...
       - name: Build for Linux
         env:
-          CGO_ENABLED: "0"
           VERSION: ${{ needs.release-please.outputs.tag_name }}
           # Where boxes check in. For the real repository the address is
           # written here, so it can only change through main. Any other
@@ -71,7 +86,7 @@ jobs:
           for target in linux/arm64 linux/amd64; do
             os=${target%/*} arch=${target#*/}
             name=big-apple-connect-box_${os}_${arch}
-            GOOS=$os GOARCH=$arch go build -trimpath \
+            GOOS=$os GOARCH=$arch go build \
               -ldflags "-s -w -X main.version=$VERSION \
                 -X main.repo=$GITHUB_REPOSITORY -X main.repoID=$GITHUB_REPOSITORY_ID \
                 -X main.ownerID=$GITHUB_REPOSITORY_OWNER_ID -X main.checkinURL=$CHECKIN_URL" \
@@ -112,6 +127,9 @@ jobs:
           path: apps/box/dist/
           if-no-files-found: error
           overwrite: true
+          # The big files are compressed already, and the publish job checks
+          # every checksum, so compressing them again only costs time.
+          compression-level: 0
 
   publish:
     needs: [release-please, build]
@@ -163,11 +181,25 @@ jobs:
           cp "$BUNDLE" dist/attestation.json
           gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-      # What every box does before it trusts a new version, done here first:
-      # the new program fetches this release as a box would, verifies it and
-      # installs it in a scratch folder. If it can't, no box will take this
-      # release. A published release can't be withdrawn, so the fix is a
-      # newer one, and this step is how someone finds out.
+
+  # What every box does before it trusts a new version, done here first:
+  # the new program fetches this release as a box would, verifies it and
+  # installs it in a scratch folder. If it can't, no box will take this
+  # release. A published release can't be withdrawn, so the fix is a
+  # newer one, and this job is how someone finds out.
+  #
+  # It is a job of its own, with no permissions, so that the program just
+  # built never runs where a release can be signed or written.
+  selftest:
+    needs: publish
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-files
+          path: dist
       - name: Check that a box can take this release
         run: |
           set -euo pipefail
