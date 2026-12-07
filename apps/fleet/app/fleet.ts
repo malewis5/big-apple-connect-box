@@ -5,12 +5,10 @@ import { readBoxes } from "./store";
 // without a check-in, plus two hours of slack, it is stale.
 export const STALE_HOURS = 26;
 
-// 93,784 seconds as "1 d 2 h": the two largest units.
+// 93,600 seconds as "1 d 2 h". The endpoint keeps uptime in whole hours.
 export function duration(seconds: number) {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const min = Math.floor((seconds % 3600) / 60);
-  return d ? `${d} d ${h} h` : h ? `${h} h ${min} min` : `${min} min`;
+  const hours = Math.floor(seconds / 3600);
+  return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
 
 // Where GitHub sends /releases/latest when the newest release is vX.Y.Z.
