@@ -22,8 +22,8 @@ body {
 }
 
 /* Where the default look and the design disagree, the design wins: the list
-   of pages has no indent, a tab that is a link has no underline, and a table
-   has no box around it. */
+   of pages has no indent, a tab that is a link has no underline, and what
+   scrolls has no box around it and no look of its own. */
 [data-slot="navigation-menu-list"] {
   margin: 0;
   padding: 0;
@@ -33,6 +33,10 @@ body {
 }
 [data-slot="scroll-area"] {
   border: 0;
+  font-size: inherit;
+}
+[data-slot="scroll-area-content"] {
+  padding: 0;
 }
 
 /* The default look has nothing for a timeline yet. Each event is its words,
@@ -44,6 +48,8 @@ body {
   grid-template-columns: max-content 1fr;
   column-gap: var(--vbg-space-3);
   padding: 0 0 var(--vbg-space-4) var(--vbg-space-6);
+  /* Inside, so a scroll area doesn't cut the focus ring off. */
+  outline-offset: -2px;
 }
 [data-slot="timeline-title"] {
   grid-column: 1 / -1;
@@ -72,4 +78,30 @@ body {
 }
 [data-slot="timeline-item"]:last-child > [data-slot="timeline-connector"] {
   display: none;
+}
+
+/* A box's last 30 days, one bar a day, as tall as its share of 24 check-ins.
+   Each bar sits in the button its tooltip hangs on. */
+.vbg-custom-days {
+  display: flex;
+  gap: 2px;
+  height: var(--vbg-space-16);
+}
+.vbg-custom-days > button {
+  flex: 1;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--vbg-border-subtle);
+}
+.vbg-custom-days span {
+  width: 100%;
+  background: var(--vbg-text-primary);
+}
+
+/* A box's events scroll inside their own area once there are many. */
+.vbg-custom-events {
+  max-height: 30rem;
 }

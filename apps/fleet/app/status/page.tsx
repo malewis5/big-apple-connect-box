@@ -119,7 +119,7 @@ async function Status() {
 
 export default function Page() {
   return (
-    <Frame current="/status">
+    <Frame title="Status">
       <Status />
     </Frame>
   );

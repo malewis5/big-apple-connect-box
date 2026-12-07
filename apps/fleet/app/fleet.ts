@@ -5,6 +5,14 @@ import { readBoxes } from "./store";
 // without a check-in, plus two hours of slack, it is stale.
 export const STALE_HOURS = 26;
 
+// 93,784 seconds as "1 d 2 h": the two largest units.
+export function duration(seconds: number) {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const min = Math.floor((seconds % 3600) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${min} min` : `${min} min`;
+}
+
 // Where GitHub sends /releases/latest when the newest release is vX.Y.Z.
 const LATEST = /^https:\/\/github\.com\/malewis5\/big-apple-connect-box\/releases\/tag\/(v\d+\.\d+\.\d+)$/;
 

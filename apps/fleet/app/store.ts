@@ -47,3 +47,25 @@ export async function readFleetEvents(most: number) {
   const kept = await read((client) => client.zRange(`events:${ENV}`, 0, most - 1, { REV: true }));
   return kept.map((value) => JSON.parse(value) as BoxEvent);
 }
+
+// What a box's hash looks like. Nothing else is ever put into a key.
+export const isHash = (text: string) => /^[0-9a-f]{64}$/.test(text);
+
+// Whether a box has checked in under this hash.
+export const hasBox = async (key: string) =>
+  isHash(key) && Boolean(await read((client) => client.hExists(`boxes:${ENV}`, key)));
+
+// A box's events, newest first, and how many check-ins arrived on each of
+// the last 30 UTC days, today last; or null for anything that isn't a hash.
+export async function readHistory(key: string) {
+  if (!isHash(key)) return null;
+  const [events, kept] = await read((client) =>
+    Promise.all([client.lRange(`events:${ENV}:${key}`, 0, -1), client.hGetAll(`days:${ENV}:${key}`)]),
+  );
+  const now = Date.now();
+  const days = Array.from({ length: 30 }, (_, back) => {
+    const date = new Date(now - (29 - back) * 86_400_000).toISOString().slice(0, 10);
+    return { date, count: Number(kept[date] ?? 0) };
+  });
+  return { events: events.map((value) => JSON.parse(value) as BoxEvent), days };
+}

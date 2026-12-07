@@ -12,8 +12,9 @@ const PAGES = { "/": "Fleet", "/status": "Status" };
 
 // What every page shares: the app's name, the way between its pages, the
 // page's title, and a bar that moves until the store has answered. A page
-// says which one it is; nothing here reads the address.
-export function Frame({ current, children }: { current: keyof typeof PAGES; children: React.ReactNode }) {
+// says its title, and the page of that name is marked as the current one;
+// nothing here reads the address.
+export function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
       <a className="vbg-skip-link" href="#main">
@@ -26,7 +27,7 @@ export function Frame({ current, children }: { current: keyof typeof PAGES; chil
             <NavigationMenuList>
               {Object.entries(PAGES).map(([href, name]) => (
                 <NavigationMenuItem key={href}>
-                  <NavigationMenuLink current={href === current} render={<Link href={href} />}>
+                  <NavigationMenuLink current={name === title} render={<Link href={href} />}>
                     {name}
                   </NavigationMenuLink>
                 </NavigationMenuItem>
@@ -36,7 +37,7 @@ export function Frame({ current, children }: { current: keyof typeof PAGES; chil
         </div>
       </header>
       <main id="main">
-        <h1 className="vbg-title">{PAGES[current]}</h1>
+        <h1 className="vbg-title">{title}</h1>
         <Suspense
           fallback={
             <Progress value={null}>

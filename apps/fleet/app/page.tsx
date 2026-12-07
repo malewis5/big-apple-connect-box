@@ -1,21 +1,13 @@
 import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import Link from "next/link";
-import { readFleet, STALE_HOURS } from "./fleet";
+import { duration, readFleet, STALE_HOURS } from "./fleet";
 import { Frame } from "./frame";
 
 // The table can show every box or only those with one of the marks. Which one
 // is in the address (/?show=stale), so it can be bookmarked and sent.
 const SHOW = { all: "All", behind: "Behind", stale: "Stale", failing: "Failing" };
 type Show = keyof typeof SHOW;
-
-// 93,784 seconds as "1 d 2 h": the two largest units.
-function duration(seconds: number) {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const min = Math.floor((seconds % 3600) / 60);
-  return d ? `${d} d ${h} h` : h ? `${h} h ${min} min` : `${min} min`;
-}
 
 async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const asked = (await searchParams).show;
@@ -104,7 +96,7 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
 
 export default function Page({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   return (
-    <Frame current="/">
+    <Frame title="Fleet">
       <Boxes searchParams={searchParams} />
     </Frame>
   );
