@@ -6,7 +6,6 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
-	"github.com/m-lab/tcp-info/tcp"
 )
 
 func TestMakeSummary(t *testing.T) {
@@ -18,9 +17,7 @@ func TestMakeSummary(t *testing.T) {
 				AppInfo: &spec.AppInfo{NumBytes: 12_500_000, ElapsedTime: 1_000_000},
 			},
 			Server: spec.Measurement{
-				TCPInfo: &spec.TCPInfo{LinuxTCPInfo: tcp.LinuxTCPInfo{
-					BytesSent: 100_000, BytesRetrans: 1_000, MinRTT: 12_500,
-				}},
+				TCPInfo: &spec.TCPInfo{BytesSent: 100_000, BytesRetrans: 1_000, MinRTT: 12_500},
 			},
 		},
 		spec.TestUpload: {
@@ -29,8 +26,7 @@ func TestMakeSummary(t *testing.T) {
 			Server: spec.Measurement{
 				TCPInfo: &spec.TCPInfo{
 					// 2.5 MB in 1 s is 20 Mbit/s.
-					LinuxTCPInfo: tcp.LinuxTCPInfo{BytesReceived: 2_500_000, MinRTT: 15_000},
-					ElapsedTime:  1_000_000,
+					BytesReceived: 2_500_000, MinRTT: 15_000, ElapsedTime: 1_000_000,
 				},
 			},
 		},

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"math"
 	"strings"
 	"time"
 )
@@ -64,8 +63,7 @@ func dnsRound(h host, round Ping) []DNSLookup {
 			l.Error = "no addresses returned"
 		default:
 			l.Resolved = true
-			ms := math.Round(float64(elapsed.Microseconds())) / 1000
-			l.RTT = &ms
+			l.RTT = new(float64(elapsed.Microseconds()) / 1000)
 		}
 		lookups = append(lookups, l)
 	}
@@ -76,11 +74,7 @@ func dnsRound(h host, round Ping) []DNSLookup {
 // joined with commas in the order they appear.
 func parseNameservers(content string) string {
 	var servers []string
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-			continue
-		}
+	for line := range strings.SplitSeq(content, "\n") {
 		if f := strings.Fields(line); len(f) >= 2 && f[0] == "nameserver" {
 			servers = append(servers, f[1])
 		}

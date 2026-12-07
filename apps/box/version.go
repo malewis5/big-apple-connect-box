@@ -35,9 +35,7 @@ func versionOf(info *debug.BuildInfo, ok bool) string {
 	if revision == "" {
 		return "dev"
 	}
-	if len(revision) > 12 {
-		revision = revision[:12]
-	}
+	revision = revision[:min(len(revision), 12)]
 	if dirty {
 		revision += "+dirty"
 	}

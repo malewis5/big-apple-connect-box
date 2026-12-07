@@ -21,27 +21,23 @@ func TestSave(t *testing.T) {
 	// A time outside UTC is stored as UTC.
 	started := time.Date(2026, 11, 19, 10, 4, 5, 123_000_000, time.FixedZone("EST", -5*60*60))
 	passed := Scan{
-		StartedAt:   started,
-		CompletedAt: started.Add(21 * time.Second),
-		Version:     "5d607fc5af54",
-		Passed:      true,
-		Summary: Summary{
-			ServerFQDN:             text("ndt-mlab1-lga05.mlab-oti.measurement-lab.org"),
-			ServerIP:               text("198.51.100.7"),
-			ClientIP:               text("203.0.113.5"),
-			DownloadUUID:           text("dl-uuid"),
-			DownloadThroughput:     number(93.5),
-			DownloadLatency:        number(12.5),
-			DownloadRetransmission: number(0.25),
-			UploadUUID:             text("ul-uuid"),
-			UploadThroughput:       number(21.25),
-			UploadLatency:          number(15.75),
-		},
-		Link: Link{
-			Interface: text("eth0"),
-			Type:      text("ethernet"),
-			SpeedMbps: intPtr(1000),
-		},
+		StartedAt:              started,
+		CompletedAt:            started.Add(21 * time.Second),
+		Version:                "5d607fc5af54",
+		Passed:                 true,
+		ServerFQDN:             text("ndt-mlab1-lga05.mlab-oti.measurement-lab.org"),
+		ServerIP:               text("198.51.100.7"),
+		ClientIP:               text("203.0.113.5"),
+		DownloadUUID:           text("dl-uuid"),
+		DownloadThroughput:     new(93.5),
+		DownloadLatency:        new(12.5),
+		DownloadRetransmission: new(0.25),
+		UploadUUID:             text("ul-uuid"),
+		UploadThroughput:       new(21.25),
+		UploadLatency:          new(15.75),
+		Interface:              text("eth0"),
+		Type:                   text("ethernet"),
+		SpeedMbps:              new(1000),
 	}
 	failed := Scan{
 		StartedAt:   started,
@@ -151,7 +147,7 @@ func TestSavePings(t *testing.T) {
 		Version:           "cc63008199f7",
 	}
 	router, internet := round, round
-	router.Target, router.Received, router.RTT = "192.168.0.1", 1, number(0.283)
+	router.Target, router.Received, router.RTT = "192.168.0.1", 1, new(0.283)
 	internet.Target, internet.Output = "1.1.1.1", "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
 	// A later round, before the clock was set.
 	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
@@ -230,7 +226,7 @@ func TestSavePingsAllOrNone(t *testing.T) {
 	}
 	defer db.Close()
 
-	good := Ping{At: time.Now(), BootID: "be4c", Uptime: 60, Target: "192.168.0.1", Received: 1, RTT: number(0.283)}
+	good := Ping{At: time.Now(), BootID: "be4c", Uptime: 60, Target: "192.168.0.1", Received: 1, RTT: new(0.283)}
 	bad := good
 	bad.Target, bad.Uptime = "1.1.1.1", math.NaN() // not a number, which the uptime column refuses
 	if err := saveRound(db, []Ping{good, bad}, nil, time.Time{}); err == nil {
@@ -248,5 +244,3 @@ func TestSavePingsAllOrNone(t *testing.T) {
 		t.Errorf("%d pings and %d dns_lookups saved, want none", p, d)
 	}
 }
-
-func intPtr(v int) *int { return &v }

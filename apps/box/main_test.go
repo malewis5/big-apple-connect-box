@@ -13,7 +13,6 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
-	"github.com/m-lab/tcp-info/tcp"
 	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
@@ -75,8 +74,8 @@ func uploaded(d time.Duration) *ndt7.LatestMeasurements {
 	return &ndt7.LatestMeasurements{
 		ConnectionInfo: &spec.ConnectionInfo{UUID: "ul-uuid", Client: "203.0.113.5:54322", Server: "198.51.100.7:443"},
 		Server: spec.Measurement{TCPInfo: &spec.TCPInfo{
-			LinuxTCPInfo: tcp.LinuxTCPInfo{BytesReceived: int64(2_500_000 * d.Seconds())},
-			ElapsedTime:  d.Microseconds(),
+			BytesReceived: int64(2_500_000 * d.Seconds()),
+			ElapsedTime:   d.Microseconds(),
 		}},
 	}
 }
@@ -126,8 +125,8 @@ func TestDuration(t *testing.T) {
 	upload := &ndt7.LatestMeasurements{
 		Client: spec.Measurement{AppInfo: &spec.AppInfo{ElapsedTime: 1}},
 		Server: spec.Measurement{TCPInfo: &spec.TCPInfo{
-			LinuxTCPInfo: tcp.LinuxTCPInfo{BytesReceived: 1},
-			ElapsedTime:  3_200_000,
+			BytesReceived: 1,
+			ElapsedTime:   3_200_000,
 		}},
 	}
 	for _, c := range []struct {
