@@ -72,7 +72,7 @@ func TestFetchRefuses(t *testing.T) {
 			downloads(t, c.files)
 			trustedRoot = c.keys
 			dir := t.TempDir()
-			err := fetch(dir, Repo{Name: repo}, "v1.2.3")
+			err := fetch(dir, Repo{repo, "1", "1"}, "v1.2.3")
 			if err == nil || !strings.Contains(err.Error(), c.want) || errors.Is(err, errUnverified) != c.unverified {
 				t.Errorf("error %v, want one about %q, unverified %v", err, c.want, c.unverified)
 			}

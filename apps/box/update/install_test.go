@@ -172,7 +172,7 @@ func TestInstallUnverified(t *testing.T) {
 		attestedBy:                           text(string(attestation)),
 	})
 	dir := box(t, "v0.1.1")
-	if result, err := install(dir, Repo{Name: repo}, "v1.2.3", true); result != "verify failed" || err == nil {
+	if result, err := install(dir, Repo{repo, "1", "1"}, "v1.2.3", true); result != "verify failed" || err == nil {
 		t.Errorf("%q, error %v: want verify failed", result, err)
 	}
 	runs(t, dir, "v0.1.1")

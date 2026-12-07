@@ -81,6 +81,12 @@ func sigstoreKeys(cache string, saved bool) (root.TrustedMaterial, error) {
 // to that workflow in that repository, and entered in the public log. It
 // is a variable so that the tests can install releases of their own.
 var checkAttestation = func(trusted root.TrustedMaterial, repo Repo, attestation, digest []byte, name string) error {
+	// The verifier below doesn't compare an id it is given empty. A build
+	// that lost one would then trust the name alone, so it trusts nothing.
+	if repo.Name == "" || repo.ID == "" || repo.OwnerID == "" {
+		return fmt.Errorf("this build doesn't know its repository's name and both ids (name %q, id %q, owner id %q), so it can verify no release",
+			repo.Name, repo.ID, repo.OwnerID)
+	}
 	var b bundle.Bundle
 	if err := b.UnmarshalJSON(attestation); err != nil {
 		return err

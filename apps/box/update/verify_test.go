@@ -45,6 +45,12 @@ func TestCheckAttestation(t *testing.T) {
 		{"another repository", Repo{real.Name + "-staging", real.ID, real.OwnerID}, amd64, amd64Name, false},
 		{"another repository id", Repo{real.Name, "1455771624", real.OwnerID}, amd64, amd64Name, false},
 		{"another owner id", Repo{real.Name, real.ID, "29663601"}, amd64, amd64Name, false},
+		// The verifier doesn't compare an id it is given empty, so a build
+		// that lost one would trust the name alone.
+		{"no repository id", Repo{real.Name, "", real.OwnerID}, amd64, amd64Name, false},
+		{"no owner id", Repo{real.Name, real.ID, ""}, amd64, amd64Name, false},
+		{"neither id", Repo{Name: real.Name}, amd64, amd64Name, false},
+		{"no repository name", Repo{"", real.ID, real.OwnerID}, amd64, amd64Name, false},
 	} {
 		digest, err := hex.DecodeString(c.digest)
 		if err != nil {
