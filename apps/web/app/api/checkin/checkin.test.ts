@@ -6,15 +6,20 @@ import * as route from "./route.ts";
 const valid = { id: "0123456789abcdef0123456789abcdef", version: "v0.1.3", uptime_s: 93_784, last_result: "up to date" };
 
 // Posts a body and reports the status and what was saved. With `full`, the store takes nothing.
-async function post(body: unknown, full = false) {
+async function post(body: unknown, full = false, type = "application/json") {
   const saved: [string, Box][] = [];
   const request = new Request("https://example.test/api/checkin", {
     method: "POST",
+    headers: { "content-type": type },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
   const response = await checkin(request, async (key, box) => !full && saved.push([key, box]) > 0);
   return { status: response.status, saved };
 }
+
+test("takes a check-in only as application/json", async () => {
+  assert.deepEqual(await post(valid, false, "text/plain"), { status: 400, saved: [] });
+});
 
 test("saves a valid check-in under sha256(id), without the id and with the uptime in whole hours", async () => {
   // From: printf 0123456789abcdef0123456789abcdef | shasum -a 256

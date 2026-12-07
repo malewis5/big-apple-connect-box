@@ -83,7 +83,8 @@ hour a box tells the project's website that it is working: a random number for
 the box, its program's version, how long it has been running and a few fixed
 words for how its last update went. The website keeps the last three, a short
 history of when a box's version or result changed, and how many check-ins
-arrived each day for 30 days. It keeps no internet address.
+arrived each day for 30 days. It saves no internet address with them; its
+host's own list of requests does hold each sender's address.
 
 A few outside services are used to take the measurements. The speed test runs
 against [M-Lab](https://www.measurementlab.net), which publishes its test

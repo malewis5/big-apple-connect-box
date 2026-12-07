@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
 // A box's check-in: four facts about itself, posted about once an hour. Three
-// are kept, under a hash of the box's id. Nothing here reads a header, so the
-// sender's internet address and program name never reach the store or a log.
+// are kept, under a hash of the box's id. The only header read here is the
+// content type, so the sender's internet address and program name never reach
+// the store or a log of ours.
 
 export type Box = { version: string; uptime_s: number; last_result: string };
 
@@ -47,11 +48,13 @@ function parse(text: string): ({ id: string } & Box) | null {
   return { id, version, uptime_s: uptime_s - (uptime_s % 3600), last_result };
 }
 
-// Answers 204 once the check-in is saved, 400 for any other body or one over
-// 1 KB, and 503 when `save` says the store is full. `save` never gets the id.
+// Answers 204 once the check-in is saved, 400 for any other body, one over
+// 1 KB or one not sent as JSON, and 503 when `save` says the store is full. `save` never gets the id.
 export async function checkin(request: Request, save: (key: string, box: Box) => Promise<boolean>) {
+  // A web page can't make its visitors' browsers send this type unasked.
+  const json = request.headers.get("content-type") === "application/json";
   const bytes = await request.arrayBuffer();
-  const body = bytes.byteLength <= 1024 ? parse(new TextDecoder().decode(bytes)) : null;
+  const body = json && bytes.byteLength <= 1024 ? parse(new TextDecoder().decode(bytes)) : null;
   if (!body) return new Response(null, { status: 400 });
   const { id, ...box } = body;
   const saved = await save(createHash("sha256").update(id).digest("hex"), box);
