@@ -1,8 +1,6 @@
-import { Progress, ProgressLabel } from "@ui-sdk/react/progress";
 import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import Link from "next/link";
-import { Suspense } from "react";
 import { readFleet, STALE_HOURS } from "./fleet";
 import { Frame } from "./frame";
 
@@ -20,8 +18,6 @@ function duration(seconds: number) {
 }
 
 async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  // Reading the address waits for a request, so nothing is read from the
-  // store while the site is built.
   const asked = (await searchParams).show;
   const show: Show = asked && asked in SHOW ? (asked as Show) : "all";
   const { boxes, latest } = await readFleet();
@@ -109,15 +105,7 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
 export default function Page({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   return (
     <Frame current="/">
-      <Suspense
-        fallback={
-          <Progress value={null}>
-            <ProgressLabel>Reading the store…</ProgressLabel>
-          </Progress>
-        }
-      >
-        <Boxes searchParams={searchParams} />
-      </Suspense>
+      <Boxes searchParams={searchParams} />
     </Frame>
   );
 }

@@ -4,12 +4,15 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from "@ui-sdk/react/navigation-menu";
+import { Progress, ProgressLabel } from "@ui-sdk/react/progress";
 import Link from "next/link";
+import { Suspense } from "react";
 
 const PAGES = { "/": "Fleet" };
 
-// What every page shares: the app's name, the way between its pages, and the
-// page's title. A page says which one it is; nothing here reads the address.
+// What every page shares: the app's name, the way between its pages, the
+// page's title, and a bar that moves until the store has answered. A page
+// says which one it is; nothing here reads the address.
 export function Frame({ current, children }: { current: keyof typeof PAGES; children: React.ReactNode }) {
   return (
     <>
@@ -34,7 +37,15 @@ export function Frame({ current, children }: { current: keyof typeof PAGES; chil
       </header>
       <main id="main">
         <h1 className="vbg-title">{PAGES[current]}</h1>
-        {children}
+        <Suspense
+          fallback={
+            <Progress value={null}>
+              <ProgressLabel>Reading the store…</ProgressLabel>
+            </Progress>
+          }
+        >
+          {children}
+        </Suspense>
       </main>
     </>
   );
