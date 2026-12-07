@@ -59,5 +59,9 @@ systemctl daemon-reload
 # changed file.
 systemctl restart "$name.timer" "$name-ping.timer" "$name-update.timer"
 
+# Write it all to the card now. A power cut in the next few seconds could
+# otherwise leave the program an empty file.
+sync
+
 echo "Installed. Scans and pings are saved to /var/lib/$name/scans.db."
 systemctl list-timers "$name.timer" "$name-ping.timer" "$name-update.timer" --no-pager
