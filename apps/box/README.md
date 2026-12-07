@@ -1,7 +1,7 @@
 # The measuring program
 
 This is the Linux / Raspberry Pi program that measures a home internet
-connection and saves raw results to `scans.db`. For the project's goals and
+connection and saves raw results to a private monthly database. For the project's goals and
 quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
@@ -17,8 +17,8 @@ quick-start download commands, see the [main README](../../README.md).
 ## Usage
 
 ```sh
-./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it to scans.db
-./big-apple-connect-box ping   # run one round of pings + DNS lookups and save it to scans.db
+./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
+./big-apple-connect-box ping   # run one round of pings + DNS lookups and save it locally
 ```
 
 Each invocation does one job and exits. Scheduling is handled by systemd timers
@@ -42,7 +42,7 @@ sudo sh install.sh
   30 seconds after boot. It waits for neither, so time without a connection
   is recorded too.
 - `big-apple-connect-box-update.timer` wakes the update program every hour.
-- Data is stored in `/var/lib/big-apple-connect-box/scans.db` and kept when
+- Data is stored in `/var/lib/big-apple-connect-box/scans-YYYY-MM.db` and kept when
   `install.sh` runs again.
 - Earlier versions kept the program in `/usr/local/bin/big-apple-connect-box`.
   `install.sh` removes that file: nothing runs it any more.
@@ -64,7 +64,7 @@ good:
   `stable` is a link to `versions/<tag>` in the same folder, or to
   `/usr/lib/big-apple-connect-box/factory`, the program in the image, until
   the first update (`deploy/tmpfiles.conf`). Scans stay in
-  `/var/lib/big-apple-connect-box/scans.db`.
+  `/var/lib/big-apple-connect-box/scans-YYYY-MM.db`.
 - **Release names:** each release must carry the program as
   `big-apple-connect-box_linux_arm64` and its attestation as
   `attestation.json`, signed by `.github/workflows/release.yml` on `main` of
@@ -114,14 +114,27 @@ Each `ping` round reads the box state once — `clock_synchronized`
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
    configured `nameservers`, whether the lookup resolved, latency in ms, or the
    error.
-3. Saves all pings and DNS lookups of the round in a single SQLite transaction,
-   which first deletes the rounds from over a year ago. The file stops growing
-   at about a year of rounds (near 300 MB). Speed tests are kept for ever.
+3. Saves all pings and DNS lookups of the round in a single SQLite transaction.
 
 ## The database
 
-`scans.db` is a SQLite database with three `STRICT` tables: `scans`, `pings`,
-and `dns_lookups`.
+Each UTC month has its own `scans-YYYY-MM.db`, with three `STRICT` tables:
+`scans`, `pings`, and `dns_lookups`. SQLite uses a write-ahead log. Only the
+measuring account can read these files. Once the clock is synchronized,
+measurements remove files for months older than 12 months. A legacy `scans.db`
+from an older installation stays private and unchanged.
+
+The updater reads `health.json` instead of the database. It contains timestamps,
+counts, database size and an error category, never addresses or error text.
+`pings_24h` counts *rounds*, not targets. A successful internet ping with a
+synchronized clock sets `last_ping_ok_at`.
+
+By default each measurement leaves a stripped, compressed summary in `outbox/`.
+At most 100 are kept. To stop new summaries without disabling local measurements,
+put `{"share_data":false}` in `config.json` in the measuring folder (mode `0640`).
+A missing file or field means sharing is on; an unreadable or malformed setting
+queues nothing. The outbox excludes IP addresses, interface names, UUIDs, and
+raw errors. This setting does not change what the speed test sends to M-Lab.
 
 Stored rows hold only raw observations — no derived outage conclusions. Using
 `boot_id`, `uptime`, and `clock_synchronized`, queries can reconstruct exact
@@ -174,7 +187,7 @@ go test ./...
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/big-apple-connect-box .
 ```
 
-The program uses five external Go modules:
+The program uses these external Go modules:
 
 - [`ndt7-client-go`](https://github.com/m-lab/ndt7-client-go): M-Lab's NDT7
   client, for the speed test.
@@ -184,8 +197,10 @@ The program uses five external Go modules:
 - [`golang.org/x/net`](https://pkg.go.dev/golang.org/x/net): sends the pings.
 - [`golang.org/x/mod`](https://pkg.go.dev/golang.org/x/mod): compares version
   numbers.
+- [`x509roots/fallback`](https://pkg.go.dev/golang.org/x/crypto/x509roots/fallback): trusted roots when there is no system certificate pool.
+- [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys): serializes the two measuring services while they save.
 
-Only the tests use a sixth, [`tcp-info`](https://github.com/m-lab/tcp-info).
+Only the tests import [`tcp-info`](https://github.com/m-lab/tcp-info).
 
 ## Releases
 

@@ -1,5 +1,5 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
-// then an upload) and saves M-Lab's summary of it to scans.db. Run as
+// then an upload) and saves M-Lab's summary of it to the monthly database. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
 // once each and saves what came back. "big-apple-connect-box update" asks,
 // at most once a day, whether there is a newer release; with --check it
@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -18,12 +19,12 @@ import (
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
 	"github.com/malewis5/big-apple-connect-box/apps/box/update"
+	_ "golang.org/x/crypto/x509roots/fallback" // TLS roots when no system pool is available
 )
 
 const (
-	databasePath = "scans.db"
-	clientName   = "big-apple-connect-box" // reported to M-Lab, with version
-	testTimeout  = 55 * time.Second        // M-Lab's ndt7-client default
+	clientName  = "big-apple-connect-box" // reported to M-Lab, with version
+	testTimeout = 55 * time.Second        // M-Lab's ndt7-client default
 
 	// minDuration is M-Lab's own rule for a complete test: its published
 	// data counts only tests that ran at least 9 seconds. A full download or
@@ -80,12 +81,12 @@ func main() {
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
-		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
+		return run(".", mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println(version)
 		return nil
 	case len(args) == 1 && args[0] == "ping":
-		return runPings(databasePath, system{})
+		return runPings(".", system{})
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
@@ -132,7 +133,7 @@ func selfTest() error {
 	if err := os.Symlink(filepath.Join("..", "..", "tuf"), filepath.Join(scratch, "tuf")); err != nil {
 		return err
 	}
-	db, err := openDB(filepath.Join(scratch, databasePath))
+	db, err := openDB(monthlyPath(scratch, time.Now()))
 	if err != nil {
 		return err
 	}
@@ -157,20 +158,24 @@ func checkUpdate() error {
 	return nil
 }
 
-// run runs one scan with client and saves it to the database at path. A scan
-// that failed is saved too, and then returned as an error.
-func run(path string, client tester, h host) error {
-	db, err := openDB(path)
-	if err != nil {
+// Don't spend household bandwidth on a speed test if we can't save it.
+func run(dir string, client tester, h host) error {
+	_, syncErr := h.ReadFile(synchronizedPath)
+	started := h.Now()
+	path := monthlyPath(dir, started)
+	if err := checkDatabase(dir, path, started); err != nil {
 		return err
 	}
-	defer db.Close()
-
 	link := readLink(h)
-	scan, testErr := runTest(client)
+	scan, testErr := runTest(client, started, h.Now)
 	scan.Link = link
 	report(scan)
-	id, err := save(db, scan)
+	var id int64
+	err := record(dir, path, scan.CompletedAt, syncErr == nil, scanBatch(scan), func(db *sql.DB) error {
+		var err error
+		id, err = save(db, scan)
+		return err
+	})
 	if err != nil {
 		return errors.Join(testErr, err)
 	}
@@ -199,11 +204,11 @@ func (m mlab) ServerFQDN() string { return m.FQDN }
 
 // runTest runs the download and then the upload, as M-Lab's ndt7-client
 // does. The scan passed when the error is nil.
-func runTest(client tester) (Scan, error) {
+func runTest(client tester, started time.Time, now func() time.Time) (Scan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
 
-	scan := Scan{StartedAt: time.Now(), Version: version}
+	scan := Scan{StartedAt: started, Version: version}
 	var errs []error
 	for _, t := range []struct {
 		kind  spec.TestKind
@@ -226,7 +231,7 @@ func runTest(client tester) (Scan, error) {
 				t.kind, d.Round(100*time.Millisecond), minDuration))
 		}
 	}
-	scan.CompletedAt = time.Now()
+	scan.CompletedAt = now()
 
 	scan.Summary = makeSummary(client.ServerFQDN(), client.Results())
 	err := errors.Join(errs...)

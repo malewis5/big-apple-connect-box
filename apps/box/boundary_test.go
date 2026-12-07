@@ -27,6 +27,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 		"github.com/sigstore/sigstore-go/pkg/root":               true,
 		"github.com/sigstore/sigstore-go/pkg/tuf":                true,
 		"github.com/sigstore/sigstore-go/pkg/verify":             true,
+		"golang.org/x/crypto/x509roots/fallback":                 true,
+		"golang.org/x/sys/unix":                                  true, // lock measuring writes across the two oneshot services
 		"golang.org/x/mod/semver":                                true,
 		"golang.org/x/net/icmp":                                  true,
 		"golang.org/x/net/ipv4":                                  true,

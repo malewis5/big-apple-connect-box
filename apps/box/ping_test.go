@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"io/fs"
 	"net"
@@ -102,27 +102,6 @@ func piHost() *fakeHost {
 	}
 }
 
-// runRound runs one round on host and saves it to the database at path.
-func runRound(t *testing.T, path string, host *fakeHost) {
-	t.Helper()
-	if err := runPings(path, host); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// checkRoundTimes checks when the rounds left in both tables were saved.
-func checkRoundTimes(t *testing.T, db *sql.DB, want [][]any) {
-	t.Helper()
-	for _, query := range []string{
-		`SELECT at FROM pings WHERE target = '1.1.1.1' ORDER BY id`,
-		`SELECT at FROM dns_lookups WHERE name = 'google.com' ORDER BY id`,
-	} {
-		if got := readRows(t, db, query); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s:\n got  %v\n want %v", query, got, want)
-		}
-	}
-}
-
 // Why a ping gets no reply, as Go hands on what the kernel said.
 var (
 	errTimeout    = &net.OpError{Op: "read", Net: "udp4", Err: os.ErrDeadlineExceeded}
@@ -156,7 +135,7 @@ func TestPingRound(t *testing.T) {
 	host.pings = map[string]error{"1.1.1.1": errTimeout}
 	began := host.now
 
-	pings, err := pingRound(host)
+	pings, err := pingRound(host, roundStamp(host))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +169,7 @@ func TestPingRoundNoRoute(t *testing.T) {
 	delete(host.files, "/proc/net/route")
 	began := host.now
 
-	pings, err := pingRound(host)
+	pings, err := pingRound(host, roundStamp(host))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +188,7 @@ func TestPingRoundClockNotSynchronized(t *testing.T) {
 	host := piHost()
 	delete(host.files, "/run/systemd/timesync/synchronized")
 
-	pings, err := pingRound(host)
+	pings, err := pingRound(host, roundStamp(host))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +208,7 @@ func TestPingRoundUnreadableBox(t *testing.T) {
 	for _, missing := range []string{"/proc/sys/kernel/random/boot_id", "/proc/uptime"} {
 		host := piHost()
 		delete(host.files, missing)
-		pings, err := pingRound(host)
+		pings, err := pingRound(host, roundStamp(host))
 		if err == nil || len(pings) != 0 || len(host.pinged) != 0 {
 			t.Errorf("without %s: %d pings, pinged %q, error %v; want an error and nothing pinged", missing, len(pings), host.pinged, err)
 		}
@@ -239,12 +218,13 @@ func TestPingRoundUnreadableBox(t *testing.T) {
 // A run saves its round of pings and DNS lookups. Pings that got no reply or
 // lookups that failed are what it is there to record, so they are not an error.
 func TestRunPings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
+	dir := t.TempDir()
+	path := monthlyPath(dir, piHost().now)
 	host := piHost()
 	host.pings = map[string]error{"1.1.1.1": errTimeout, "8.8.8.8": errNoRoute}
 	host.lookups["google.com"] = fakeLookup{err: errors.New("i/o timeout")}
 
-	if err := runPings(path, host); err != nil {
+	if err := runPings(dir, host); err != nil {
 		t.Errorf("error %v, want none", err)
 	}
 
@@ -266,144 +246,6 @@ func TestRunPings(t *testing.T) {
 	}
 }
 
-// A round from over a year ago is deleted, so that the database stops
-// growing. A round saved while the clock was wrong goes or stays with the
-// rounds saved around it.
-func TestRunPingsKeepsAYear(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	host := piHost()
-	start, unset := host.now, time.Unix(0, 0)
-	for _, at := range []time.Time{start, unset, start.Add(2 * time.Hour), unset, start.Add(3 * time.Hour), start.Add(keep + time.Hour)} {
-		host.now = at
-		runRound(t, path, host)
-	}
-
-	db := testDB(t, path)
-	want := [][]any{{"2026-11-20T17:41:00.000Z"}, {"1970-01-01T00:00:00.000Z"}, {"2026-11-20T18:41:00.000Z"}, {"2027-11-20T16:41:00.000Z"}}
-	checkRoundTimes(t, db, want)
-}
-
-// A clock that runs years ahead for a while must not empty the tables. Each
-// round saved under it takes out two old rounds and no more, so most of what
-// the box had is still there when the clock is right again.
-func TestRunPingsClockAhead(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	host := piHost()
-	start := host.now
-	ahead := start.Add(2 * keep)
-	var times []time.Time
-	for i := range 6 {
-		times = append(times, start.Add(time.Duration(i)*time.Minute))
-	}
-	times = append(times, ahead, ahead.Add(time.Minute), start.Add(6*time.Minute))
-	for _, at := range times {
-		host.now = at
-		runRound(t, path, host)
-	}
-
-	db := testDB(t, path)
-	var want [][]any
-	for _, at := range times[4:] { // the first four rounds went, two for each round saved ahead
-		want = append(want, []any{at.UTC().Format(timeFormat)})
-	}
-	checkRoundTimes(t, db, want)
-}
-
-// Expiring rows are deleted a whole round at a time, never sliced in half
-// when a 2-row round (no route) and 3-row rounds (with a router) meet.
-func TestRunPingsDeletesWholeRounds(t *testing.T) {
-	t.Run("2-row current round against 3-row old rounds", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "scans.db")
-		host := piHost()
-		start := host.now
-		for i, at := range []time.Time{start, start.Add(time.Minute)} {
-			host.now = at
-			host.files["/proc/uptime"] = uptimeFile
-			if i == 1 {
-				host.files["/proc/uptime"] = "57690.62 230240.11\n"
-				host.pings = map[string]error{"1.1.1.1": errTimeout, "8.8.8.8": errTimeout}
-			}
-			runRound(t, path, host)
-		}
-		// Now the cable is unplugged (2-row round, limit 4) a year later.
-		delete(host.files, "/proc/net/route")
-		host.files["/proc/uptime"] = "57750.62 230240.11\n"
-		host.pings = map[string]error{"1.1.1.1": errNoRoute, "8.8.8.8": errNoRoute}
-		host.now = start.Add(keep + time.Hour)
-		runRound(t, path, host)
-
-		db := testDB(t, path)
-		// Round 1 went whole; round 2 kept all three rows including the router.
-		got := readRows(t, db, `SELECT at, target FROM pings ORDER BY id`)
-		second := start.Add(time.Minute).UTC().Format(timeFormat)
-		third := start.Add(keep + time.Hour).UTC().Format(timeFormat)
-		want := [][]any{
-			{second, "192.168.0.1"}, {second, "1.1.1.1"}, {second, "8.8.8.8"},
-			{third, "1.1.1.1"}, {third, "8.8.8.8"},
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("pings:\n got  %v\n want %v", got, want)
-		}
-	})
-
-	t.Run("3-row current round against an old 2-row round followed by 3-row rounds", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "scans.db")
-		host := piHost()
-		start := host.now
-		// Round 1: no route (2 rows).
-		delete(host.files, "/proc/net/route")
-		host.pings = map[string]error{"1.1.1.1": errNoRoute, "8.8.8.8": errNoRoute}
-		runRound(t, path, host)
-		// Rounds 2 and 3: with router (3 rows each).
-		host.files["/proc/net/route"] = routeTable
-		host.pings = nil
-		host.files["/proc/uptime"] = "57690.62 230240.11\n"
-		host.now = start.Add(time.Minute)
-		runRound(t, path, host)
-		host.files["/proc/uptime"] = "57750.62 230240.11\n"
-		host.now = start.Add(2 * time.Minute)
-		host.pings = map[string]error{"1.1.1.1": errTimeout, "8.8.8.8": errTimeout}
-		runRound(t, path, host)
-		// Round 4: normal 3-row round a year later (limit 6).
-		host.pings = nil
-		host.files["/proc/uptime"] = "57810.62 230240.11\n"
-		host.now = start.Add(keep + time.Hour)
-		runRound(t, path, host)
-
-		db := testDB(t, path)
-		// Rounds 1 and 2 went whole; round 3 kept all three rows including the router.
-		got := readRows(t, db, `SELECT at, target FROM pings ORDER BY id`)
-		third := start.Add(2 * time.Minute).UTC().Format(timeFormat)
-		fourth := start.Add(keep + time.Hour).UTC().Format(timeFormat)
-		want := [][]any{
-			{third, "192.168.0.1"}, {third, "1.1.1.1"}, {third, "8.8.8.8"},
-			{fourth, "192.168.0.1"}, {fourth, "1.1.1.1"}, {fourth, "8.8.8.8"},
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("pings:\n got  %v\n want %v", got, want)
-		}
-	})
-}
-
-// A round saved before the time service has set the clock never deletes old
-// rows, even if the unsynchronized clock is years ahead.
-func TestRunPingsUnsynchronizedClockKeepsHistory(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	host := piHost()
-	start := host.now
-	runRound(t, path, host)
-	delete(host.files, "/run/systemd/timesync/synchronized")
-	host.now = start.Add(2 * keep)
-	runRound(t, path, host)
-
-	db := testDB(t, path)
-	want := [][]any{
-		{start.UTC().Format(timeFormat)},
-		{start.Add(2 * keep).UTC().Format(timeFormat)},
-	}
-	checkRoundTimes(t, db, want)
-}
-
 // When the database can't be opened there is nowhere to save a round, so
 // nothing is pinged.
 func TestRunPingsCannotOpenDatabase(t *testing.T) {
@@ -416,11 +258,12 @@ func TestRunPingsCannotOpenDatabase(t *testing.T) {
 
 // A round that can't be placed in time is an error, and saves nothing.
 func TestRunPingsUnreadableBox(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
+	dir := t.TempDir()
+	path := monthlyPath(dir, piHost().now)
 	host := piHost()
 	delete(host.files, "/proc/uptime")
 
-	if err := runPings(path, host); err == nil {
+	if err := runPings(dir, host); err == nil {
 		t.Error("no error, want one")
 	}
 	db := testDB(t, path)

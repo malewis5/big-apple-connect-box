@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -19,9 +20,6 @@ const (
 	synchronizedPath = "/run/systemd/timesync/synchronized"
 	// How long a ping waits for its reply.
 	pingTimeout = 2 * time.Second
-	// How long a round is kept. Kept for ever, the rounds fill the 512 MB
-	// that the units allow a file in 21 months, and nothing more is saved.
-	keep = 365 * 24 * time.Hour
 )
 
 // internetTargets are the internet addresses a round pings: Cloudflare's and
@@ -49,18 +47,17 @@ type Ping struct {
 }
 
 // runPings runs one round of pings and DNS lookups on h and saves them to the
-// database at path. A ping with no reply or a DNS lookup that fails is what a
+// monthly database. A ping with no reply or a DNS lookup that fails is what a
 // round is there to record, so it is not an error.
-func runPings(path string, h host) error {
-	db, err := openDB(path)
-	if err != nil {
+func runPings(dir string, h host) error {
+	round := roundStamp(h)
+	path := monthlyPath(dir, round.At)
+	if err := checkDatabase(dir, path, round.At); err != nil {
 		return err
 	}
-	defer db.Close()
-
-	pings, err := pingRound(h)
+	pings, err := pingRound(h, round)
 	if err != nil {
-		return err
+		return errors.Join(err, recordFailure(dir, round.At, "network"))
 	}
 	lookups := dnsRound(h, pings[0])
 
@@ -83,25 +80,23 @@ func runPings(path string, h host) error {
 		dnsResults = append(dnsResults, l.Name+" "+result)
 	}
 	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
-	// Only prune old rounds when the time service has set this clock, so a
-	// wrong clock after a power cut cannot erase history before NTP corrects it.
-	var old time.Time
-	if pings[0].ClockSynchronized {
-		old = pings[0].At.Add(-keep)
-	}
-	return saveRound(db, pings, lookups, old)
+	return record(dir, path, round.At, round.ClockSynchronized, pingBatch(pings, lookups), func(db *sql.DB) error {
+		return saveRound(db, pings, lookups)
+	})
+}
+
+func roundStamp(h host) Ping {
+	// Whether the clock has been set is read before the clock. Read the
+	// other way round, a clock set between the two would be saved as it was
+	// before, and marked as set.
+	_, err := h.ReadFile(synchronizedPath)
+	return Ping{ClockSynchronized: err == nil, At: h.Now(), Version: version}
 }
 
 // pingRound pings the router, if the box has a route to one, and then each
 // of internetTargets, once each. It does not wait for the network or the
 // clock: a round with no route or an unset clock is recorded as it is.
-func pingRound(h host) ([]Ping, error) {
-	// Whether the clock has been set is read before the clock. Read the
-	// other way round, a clock set between the two would be saved as it was
-	// before, and marked as set.
-	_, err := h.ReadFile(synchronizedPath)
-	round := Ping{ClockSynchronized: err == nil, At: h.Now(), Version: version}
-
+func pingRound(h host, round Ping) ([]Ping, error) {
 	bootID, err := h.ReadFile(bootIDPath)
 	if err != nil {
 		return nil, fmt.Errorf("read the boot id: %w", err)

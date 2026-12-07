@@ -2,7 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -58,6 +62,8 @@ CREATE TABLE IF NOT EXISTS pings (
 	output             TEXT              -- why there was no reply: no reply, network unreachable, or ping not run: <reason>. Rows from builds that ran the system's ping hold what it printed
 ) STRICT;
 
+CREATE INDEX IF NOT EXISTS pings_target_at ON pings(target, at);
+
 -- One row per DNS lookup: what domain was looked up through the box's
 -- configured resolver and what came back, sharing at, clock_synchronized,
 -- boot_id and uptime with the pings of the same round.
@@ -93,7 +99,19 @@ type Scan struct {
 
 // openDB opens the database at path, creating its tables if needed.
 func openDB(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout("+busyTimeout+")")
+	// SQLite gives its WAL and shared memory files the database's permissions.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && info.Mode().Perm() != 0600 {
+		err = f.Chmod(0600)
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout("+busyTimeout+")&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -128,53 +146,13 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 }
 
 // saveRound stores the pings and DNS lookups of one round in a single
-// transaction, all of them or none, and deletes the oldest rounds from
-// before old.
-func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) error {
+// transaction, all of them or none.
+func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("save round: %w", err)
 	}
 	defer tx.Rollback()
-	// Deleted first, so that this round's rows go where the old ones were
-	// and the file stops growing. Only the oldest rows are looked at, so
-	// the table is never read through, and a round takes out at most twice
-	// what it puts in: enough to catch up after a year switched off, and
-	// little enough that a clock set a year ahead costs a few old rounds
-	// for each round it stays wrong, not everything the box ever saved.
-	// Reading one row past the limit lets us leave any round that crosses
-	// it whole, so a 2-row round without a router never slices a 3-row
-	// round in half.
-	if !old.IsZero() {
-		cutoff := old.UTC().Format(timeFormat)
-		for _, t := range []struct {
-			table string
-			rows  int
-		}{{"pings", len(pings)}, {"dns_lookups", len(lookups)}} {
-			if t.rows == 0 {
-				continue
-			}
-			limit := 2 * t.rows
-			_, err := tx.Exec(`WITH oldest AS (
-					SELECT id, at, boot_id, uptime,
-					       ROW_NUMBER() OVER (ORDER BY id) AS n,
-					       MAX(at) OVER (ORDER BY id) AS newest
-					FROM `+t.table+` ORDER BY id LIMIT ?
-				)
-				DELETE FROM `+t.table+` WHERE id IN (
-					SELECT id FROM oldest
-					WHERE n <= ? AND newest < ?
-					  AND NOT EXISTS (
-						SELECT 1 FROM oldest next
-						WHERE next.n > ? AND next.at = oldest.at
-						  AND next.boot_id = oldest.boot_id AND next.uptime = oldest.uptime
-					  )
-				)`, limit+1, limit, cutoff, limit)
-			if err != nil {
-				return fmt.Errorf("delete old rounds: %w", err)
-			}
-		}
-	}
 	for _, p := range pings {
 		_, err := tx.Exec(`
 			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output)
@@ -199,6 +177,38 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("save round: %w", err)
+	}
+	return nil
+}
+
+const monthFormat = "2006-01"
+
+func monthlyPath(dir string, at time.Time) string {
+	return filepath.Join(dir, "scans-"+at.UTC().Format(monthFormat)+".db")
+}
+
+var monthFile = regexp.MustCompile(`^scans-([0-9]{4}-(?:0[1-9]|1[0-2]))\.db(?:-wal|-shm)?$`)
+
+// Only complete months older than a year can go. A clock that hasn't yet
+// been set after boot must never decide which files to delete.
+func pruneMonths(dir string, now time.Time, synchronized bool) error {
+	if !synchronized {
+		return nil
+	}
+	t := now.UTC()
+	cutoff := time.Date(t.Year()-1, t.Month(), 1, 0, 0, 0, 0, time.UTC).Format(monthFormat)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		m := monthFile.FindStringSubmatch(e.Name())
+		if !e.Type().IsRegular() || m == nil || m[1] >= cutoff {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }
