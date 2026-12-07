@@ -59,9 +59,10 @@ Send updates as Resend Broadcasts; they add the unsubscribe link themselves.
 ## Check-ins
 
 A box posts to `/api/checkin` about once an hour (`app/api/checkin/`). The
-site keeps its version, uptime and last update result for 90 days under
-`sha256` of its id, never its internet address or the id itself. The records
-are in a Redis store connected to the Vercel project, which sets `REDIS_URL`.
+site keeps its version, uptime in whole hours and last update result for 90
+days under `sha256` of its id, never its internet address or the id itself.
+The records are in a Redis store connected to the Vercel project, which sets
+`REDIS_URL`.
 
 ## Analytics events
 

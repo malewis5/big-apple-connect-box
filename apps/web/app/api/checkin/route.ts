@@ -9,8 +9,10 @@ const BOXES = `boxes:${process.env.VERCEL_ENV ?? "development"}`;
 // project sets REDIS_URL. Each check-in opens a connection and closes it, with
 // no retry: that would hold the request open long after the box has given up.
 async function save(key: string, box: Box) {
-  // The hour only, so a record can't be matched by its time to the host's own
-  // list of requests, which has each sender's address.
+  // The hour only. The host has its own list of requests, with each sender's
+  // address, and an exact time would point at one line of it. An hour points
+  // at every request made in it: many in a big fleet, but in a small one a
+  // new box's first hour may hold a single new address.
   const last_seen = new Date().toISOString().slice(0, 13) + ":00:00Z";
   const client = await createClient({ url: process.env.REDIS_URL, socket: { reconnectStrategy: false } })
     // An error event nobody listens for would end the process.

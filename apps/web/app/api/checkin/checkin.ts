@@ -6,6 +6,25 @@ import { createHash } from "node:crypto";
 
 export type Box = { version: string; uptime_s: number; last_result: string };
 
+// What a box says about its last update: nothing before the first one, or one
+// of its nine phrases. No other words are taken, so none can spell a name, a
+// street or an address.
+const RESULTS = new Set([
+  "",
+  "up to date",
+  "updated",
+  "check failed",
+  "fetch failed",
+  "verify failed",
+  "selftest failed",
+  "install failed",
+  "skipped",
+  "rolled back",
+]);
+
+// Ten years, in seconds.
+const LONGEST_UPTIME = 315_360_000;
+
 // The body as a check-in, or null unless it is exactly the four fields the
 // box sends, each of the right type and size.
 function parse(text: string): ({ id: string } & Box) | null {
@@ -19,11 +38,13 @@ function parse(text: string): ({ id: string } & Box) | null {
   const { id, version, uptime_s, last_result } = body as Record<string, unknown>;
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return null;
   if (typeof version !== "string" || !/^v\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) return null;
-  if (typeof uptime_s !== "number" || !Number.isSafeInteger(uptime_s) || uptime_s < 0) return null;
-  // One of the box's fixed phrases. Letters and spaces can't spell an
-  // internet address, a hardware address or a serial number.
-  if (typeof last_result !== "string" || !/^[a-z ]{0,40}$/.test(last_result)) return null;
-  return { id, version, uptime_s, last_result };
+  if (typeof uptime_s !== "number" || !Number.isInteger(uptime_s) || uptime_s < 0 || uptime_s > LONGEST_UPTIME)
+    return null;
+  if (typeof last_result !== "string" || !RESULTS.has(last_result)) return null;
+  // Whole hours only. To the second, two looks at the store an hour apart
+  // would give each box's exact time between check-ins, and the host's own
+  // list of requests has the same for each sender's address.
+  return { id, version, uptime_s: uptime_s - (uptime_s % 3600), last_result };
 }
 
 // Answers 204 once the check-in is saved, 400 for any other body or one over
