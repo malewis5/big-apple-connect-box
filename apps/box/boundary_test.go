@@ -35,12 +35,14 @@ func TestSelfContainedBoundary(t *testing.T) {
 
 	// OS filesystem paths the program is allowed to reference directly.
 	allowedOSPaths := map[string]bool{
-		"/etc/resolv.conf":                   true,
-		"/proc/net/route":                    true,
-		"/proc/sys/kernel/random/boot_id":    true,
-		"/proc/uptime":                       true,
-		"/run/systemd/timesync/synchronized": true,
-		"/sys/class/net/":                    true,
+		"/etc/resolv.conf":                           true,
+		"/var/lib/big-apple-connect-box/health.json": true,
+		"/var/lib/big-apple-connect-box/outbox":      true,
+		"/proc/net/route":                            true,
+		"/proc/sys/kernel/random/boot_id":            true,
+		"/proc/uptime":                               true,
+		"/run/systemd/timesync/synchronized":         true,
+		"/sys/class/net/":                            true,
 	}
 
 	// Files allowed to import os/exec, each with the reason. An entry names

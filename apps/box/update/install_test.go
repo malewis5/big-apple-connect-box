@@ -15,9 +15,13 @@ import (
 // that is a tag is a fetched version; any other name is a folder outside
 // versions, as the factory program is. It also holds each of the fetched
 // versions, as fetch leaves them, so installing one downloads nothing.
+// Its key is one whose turn for a release comes at once.
 func box(t *testing.T, old string, fetched ...string) string {
 	t.Helper()
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "key"), []byte(noWait), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(dir, old)
 	if releaseTag.MatchString(old) {
 		target = filepath.Join("versions", old)
@@ -77,7 +81,7 @@ func TestInstall(t *testing.T) {
 	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
-	if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err != nil {
+	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.2")
@@ -120,7 +124,7 @@ func TestInstallCutOff(t *testing.T) {
 			} else if err := os.MkdirAll(filepath.Join(block, "x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err == nil {
+			if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err == nil {
 				t.Fatal("no error")
 			}
 			runs(t, dir, c.runs)

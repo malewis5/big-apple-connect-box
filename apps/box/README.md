@@ -75,8 +75,13 @@ good:
 - **Two commands of the program:** `version` prints the version and exits 0;
   the update unit runs it to tell whether the program in use can start.
   `selftest` is how the program in use asks a new version whether it can
-  update itself: exit 0 is yes, 75 is "could not reach GitHub or Sigstore,
-  ask again later", anything else is no.
+  update itself: exit 0 is yes, 75 is "could not reach Sigstore, ask again
+  later", anything else is no. It installs itself into a scratch box from a
+  server of its own on `127.0.0.1`, using the `attestation.json` beside it,
+  and downloads nothing from GitHub.
+- **The box's key:** `/var/lib/big-apple-connect-box-update/key` holds the
+  Ed25519 seed that signs every check-in and upload; the box id is the
+  SHA-256 of its public key. Delete it and the box is a new box.
 
 ## What a scan records
 

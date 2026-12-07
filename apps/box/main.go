@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
@@ -43,15 +44,23 @@ var (
 
 // checkinURL is where a box tells the fleet page that it is alive.
 // Release builds set it with -ldflags "-X main.checkinURL=<address>". A
-// build without it tells nobody.
+// build without it tells nobody. The outbox goes to /api/upload beside it.
 var checkinURL string
+
+// What the measuring account leaves for the update account: its health,
+// and the stripped scans and pings it has to share.
+const (
+	healthPath = "/var/lib/big-apple-connect-box/health.json"
+	outboxPath = "/var/lib/big-apple-connect-box/outbox"
+)
 
 // The two halves of an update wake: the updater, then the check-in. They
 // are variables so that the tests can show the first has finished before
 // anything of the second runs.
 var (
-	runUpdate = update.Run
-	checkIn   = update.CheckIn
+	runUpdate    = update.Run
+	checkIn      = update.CheckIn
+	uploadOutbox = update.UploadOutbox
 )
 
 func main() {
@@ -94,10 +103,14 @@ func start(args []string) error {
 		// may come before: one that crashed or hung there would make that
 		// release the last the box ever took. The fleet page is told
 		// afterwards, of the result just saved, whether the update worked
-		// or not. An uptime that can't be read is 0.
-		err := runUpdate(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+		// or not. An uptime that can't be read is 0. The outbox goes last;
+		// what goes wrong with it is only logged.
+		err := runUpdate(".", healthPath, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 		up, _ := uptime(system{})
-		checkIn(".", checkinURL, version, int(up))
+		checkIn(".", checkinURL, healthPath, version, int(up))
+		if err := uploadOutbox(".", outboxPath, uploadURL(checkinURL)); err != nil {
+			log.Printf("upload failed: %v", err)
+		}
 		return err
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
 		return update.Rollback(".")
@@ -108,12 +121,21 @@ func start(args []string) error {
 		"update and update --rollback work on the folder they are run from: run them in the update folder")
 }
 
+// uploadURL is where the outbox goes: /api/upload beside the check-in
+// address. A check-in address of another shape gets no uploads.
+func uploadURL(checkinURL string) string {
+	if base, ok := strings.CutSuffix(checkinURL, "/api/checkin"); ok {
+		return base + "/api/upload"
+	}
+	return ""
+}
+
 // selfTest is what a release must pass on a box before the box switches to
 // it. The version it would replace runs it, in the update folder. In a
-// scratch folder there it makes the database from nothing, then shows
-// that this program could update the box in its turn. The updater clears
-// the scratch folder if the test is cut off. /tmp is not used: the box's
-// units may not write there.
+// scratch folder there it makes the database from nothing and saves a
+// round of pings to it, then shows that this program could update the box
+// in its turn. The updater clears the scratch folder if the test is cut
+// off. /tmp is not used: the box's units may not write there.
 func selfTest() error {
 	if err := os.MkdirAll("versions", 0o755); err != nil {
 		return err
@@ -132,11 +154,17 @@ func selfTest() error {
 	if err := os.Symlink(filepath.Join("..", "..", "tuf"), filepath.Join(scratch, "tuf")); err != nil {
 		return err
 	}
+	// The database is made from nothing and takes a round of pings, the
+	// write every minute of the box's life depends on.
 	db, err := openDB(filepath.Join(scratch, databasePath))
 	if err != nil {
 		return err
 	}
-	if err := db.Close(); err != nil {
+	err = saveRound(db, []Ping{{At: time.Now(), Version: version, Target: "selftest"}}, nil, time.Time{})
+	if closeErr := db.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return err
 	}
 	return update.SelfTest(scratch, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)

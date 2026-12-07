@@ -14,6 +14,17 @@ type state struct {
 	LastCheck  time.Time      `json:"last_check"`  // when GitHub last answered
 	LastResult string         `json:"last_result"` // how the last wake that did something ended
 	Strikes    map[string]int `json:"strikes,omitempty"`
+
+	// A release just switched to is pending until the measuring account
+	// shows a good ping made by it. One still pending two hours after the
+	// switch is rolled back.
+	PendingTag   string    `json:"pending_tag,omitempty"`
+	PendingSince time.Time `json:"pending_since,omitzero"`
+
+	// When the newest release was first seen. A box waits its turn, from
+	// then, before it installs it.
+	FirstSeenTag string    `json:"first_seen_tag,omitempty"`
+	FirstSeenAt  time.Time `json:"first_seen_at,omitzero"`
 }
 
 // readState returns the saved state. A file that is missing or damaged
