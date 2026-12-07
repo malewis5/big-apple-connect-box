@@ -174,10 +174,18 @@ go test ./...
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/big-apple-connect-box .
 ```
 
-The program uses two external Go modules:
-[`modernc.org/sqlite`](https://modernc.org/sqlite) (pure-Go SQLite) and
-[`ndt7-client-go`](https://github.com/m-lab/ndt7-client-go) (M-Lab's NDT7
-client).
+The program uses five external Go modules:
+
+- [`ndt7-client-go`](https://github.com/m-lab/ndt7-client-go): M-Lab's NDT7
+  client, for the speed test.
+- [`modernc.org/sqlite`](https://modernc.org/sqlite): pure-Go SQLite.
+- [`sigstore-go`](https://github.com/sigstore/sigstore-go): checks a
+  release's attestation before the box updates itself.
+- [`golang.org/x/net`](https://pkg.go.dev/golang.org/x/net): sends the pings.
+- [`golang.org/x/mod`](https://pkg.go.dev/golang.org/x/mod): compares version
+  numbers.
+
+Only the tests use a sixth, [`tcp-info`](https://github.com/m-lab/tcp-info).
 
 ## Releases
 

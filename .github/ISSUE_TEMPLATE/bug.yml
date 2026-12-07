@@ -22,7 +22,7 @@ body:
     id: system
     attributes:
       label: System and version
-      description: For example "macOS 27 on Apple silicon, v0.0.2", or the browser and device for the website.
+      description: For example "Raspberry Pi 5 on Raspberry Pi OS Lite, v0.1.5", or the browser and device for the website.
   - type: textarea
     id: output
     attributes:

@@ -5,7 +5,12 @@
 # THIRD_PARTY_NOTICES.txt, because several of those licenses (BSD, Apache)
 # ask for their notice to travel with the program.
 #
-#   scripts/third-party-notices.sh dist/big-apple-connect-box_* > dist/THIRD_PARTY_NOTICES.txt
+#   scripts/third-party-notices.sh \
+#     dist/big-apple-connect-box_linux_arm64 \
+#     dist/big-apple-connect-box_linux_amd64 > dist/THIRD_PARTY_NOTICES.txt
+#
+# Name each program. dist/ also holds the archives and the image, which a
+# `big-apple-connect-box_*` pattern would match too.
 #
 # Run it from apps/box, so `go` finds this module. It fails if a module has
 # no license file, so a new dependency can't ship without its notice.

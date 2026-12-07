@@ -11,13 +11,13 @@ Questions, problems, corrections and pull requests are welcome.
 ## Set up
 
 [The repository](README.md#the-repository) in the README lists what to
-install and the commands to build, test and run both apps.
+install and the commands to build, test and run the apps.
 
 ## Pull requests
 
 - Changes reach `main` only through pull requests, and the maintainer
   merges them.
-- The `ci` check has to pass. It runs the lint, tests and build for the
+- The `Vercel CI` check has to pass. It runs the lint, tests and build for the
   apps your change touches. Run them yourself with `pnpm lint`, `pnpm test`
   and `pnpm build`.
 - Pull requests are squashed into one commit, and the title becomes the
