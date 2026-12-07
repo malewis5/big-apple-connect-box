@@ -2,14 +2,17 @@
 # A stand-in for a Raspberry Pi, for testing while there is no Pi to hand.
 #
 # It is a Vercel Sandbox that boots Debian 13 (what Raspberry Pi OS is built
-# from) in a container with real systemd as its first process, and installs
-# one release of the box with that release's own install.sh. So the box's
-# timers, accounts and unit sandboxing run as they do on a Pi.
+# from) in a container with real systemd as its first process. A release of
+# the box is installed in it with that release's own install.sh, the way it
+# is installed on a Pi. So the box's timers, accounts and unit sandboxing
+# run as they do on a Pi.
 #
 # What it can't show: ARM (it is x86_64, so it runs the amd64 build), a real
 # power cut, an SD card, Wi-Fi, or the clock of a Pi that boots at 1970.
 #
-#	e2e/pi.sh up NAME REPO TAG    e.g. up e2e-pi malewis5/big-apple-connect-box-staging v0.99.4
+#	e2e/pi.sh up NAME             make the stand-in: Debian, started, with no box in it
+#	e2e/pi.sh install NAME REPO TAG   install a release, over what is there
+#	                              e.g. install e2e-pi malewis5/big-apple-connect-box-staging v0.99.8
 #	e2e/pi.sh status NAME         version in use, timers, and saved pings by version
 #	e2e/pi.sh wake NAME [UNIT]    start a unit now and wait for it (default: the update unit)
 #	e2e/pi.sh logs NAME           what the box's units logged
@@ -22,7 +25,7 @@
 set -eu
 
 usage() {
-	echo "usage: $0 up NAME REPO TAG | status NAME | wake NAME [UNIT] | logs NAME | run NAME COMMAND | restart NAME | destroy NAME" >&2
+	echo "usage: $0 up NAME | install NAME REPO TAG | status NAME | wake NAME [UNIT] | logs NAME | run NAME COMMAND | restart NAME | destroy NAME" >&2
 	exit 2
 }
 [ $# -ge 2 ] || usage
@@ -53,11 +56,8 @@ inside() {
 	sandbox exec "$name" --sudo -- sh -c 'exec nsenter -a -t "$(pgrep -xo systemd)" "$@"' sh "$@"
 }
 
-# Run as root in the sandbox with REPO and TAG: builds the container's files
-# and unpacks the release where the container will see it as /root/install.
-# sqlite3 is there so that `status` can count rows; a Pi doesn't have it.
-# The download is not verified here: checking a release is the box's own
-# job, and the thing under test.
+# Run as root in the sandbox: builds the container's files. sqlite3 is
+# there so that `status` can count rows; a Pi doesn't have it.
 build='
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -65,6 +65,13 @@ apt-get install -y -qq systemd-container mmdebstrap debian-archive-keyring >/dev
 mmdebstrap --variant=minbase \
 	--include=systemd-sysv,systemd-timesyncd,dbus,ca-certificates,sqlite3 \
 	trixie /var/lib/machines/pi
+'
+
+# Run as root in the sandbox with REPO and TAG: unpacks the release where
+# the container sees it as /root/install. The download is not verified
+# here: checking a release is the box's own job, and the thing under test.
+unpack='
+rm -rf /var/lib/machines/pi/root/install
 mkdir /var/lib/machines/pi/root/install
 curl -fsSL "https://github.com/$1/releases/download/$2/big-apple-connect-box_linux_amd64.tar.gz" |
 	tar -xz --no-same-owner -C /var/lib/machines/pi/root/install
@@ -90,19 +97,23 @@ boot() {
 
 case $command in
 up)
-	[ $# -eq 2 ] || usage
+	[ $# -eq 0 ] || usage
 	sandbox create --name "$name" --timeout 2h --non-persistent
 	# A stand-in that failed half way is removed, not left running.
 	trap 'sandbox remove "$name"' EXIT
-	sandbox exec "$name" --sudo -- sh -euc "$build" sh "$1" "$2"
+	sandbox exec "$name" --sudo -- sh -euc "$build"
 	boot
+	trap - EXIT
+	;;
+install)
+	[ $# -eq 2 ] || usage
+	sandbox exec "$name" --sudo -- sh -euc "$unpack" sh "$1" "$2"
 	inside sh /root/install/install.sh
 	# No speed tests on a schedule here. A data centre's line would put
 	# misleading rows in M-Lab's public data, and each test moves gigabytes
 	# that the sandbox is billed for. `wake NAME big-apple-connect-box.service`
 	# still runs one.
 	inside systemctl disable --now big-apple-connect-box.timer
-	trap - EXIT
 	;;
 status)
 	inside readlink "$update/stable"
