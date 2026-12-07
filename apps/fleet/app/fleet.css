@@ -1,0 +1,34 @@
+/* UI SDK's components have no look of their own. This is its setup: its layer
+   first, then its default look, set to the design's colours, shape and fonts
+   (https://vercel.com/design.md). */
+@import "@ui-sdk/core/layer.css";
+@import "@ui-sdk/core/web.css";
+
+body {
+  --ui-background: var(--vbg-surface-primary);
+  --ui-foreground: var(--vbg-text-primary);
+  --ui-muted: var(--vbg-surface-secondary);
+  --ui-muted-foreground: var(--vbg-text-secondary);
+  --ui-border: var(--vbg-border-subtle);
+  --ui-input: var(--vbg-border-default);
+  --ui-primary: var(--vbg-text-primary);
+  --ui-primary-foreground: var(--vbg-surface-primary);
+  --ui-ring: var(--vbg-focus);
+  --ui-radius: var(--vbg-radius-small);
+  --ui-font-sans: var(--font-geist-sans);
+  --ui-font-mono: var(--font-geist-mono);
+}
+
+/* Where the default look and the design disagree, the design wins: the list
+   of pages has no indent, a tab that is a link has no underline, and a table
+   has no box around it. */
+[data-slot="navigation-menu-list"] {
+  margin: 0;
+  padding: 0;
+}
+[data-slot="tabs-tab"] {
+  text-decoration: none;
+}
+[data-slot="scroll-area"] {
+  border: 0;
+}
