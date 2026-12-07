@@ -45,7 +45,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 	// its own. syscall and os.StartProcess stay banned everywhere.
 	allowedExecFiles := map[string]string{
 		// Temporary: runs the system ping until it is rewritten in Go.
-		"host.go": "runs ping",
+		"host.go":            "runs ping",
+		"update/selftest.go": "runs a new release's self-test",
 	}
 
 	osPrefixes := []string{

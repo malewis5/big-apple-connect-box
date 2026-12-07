@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
@@ -42,7 +43,14 @@ var (
 
 func main() {
 	log.SetFlags(0)
-	if err := start(os.Args[1:]); err != nil {
+	err := start(os.Args[1:])
+	if errors.Is(err, update.ErrTryAgain) {
+		// The version that ran this one's self-test reads the exit code:
+		// this one says the trouble was not the program.
+		log.Print(err)
+		os.Exit(update.TryAgain)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }
@@ -51,9 +59,10 @@ func main() {
 // round of pings for "ping", one wake of the updater for "update", in the
 // folder it is run from, and a look at the latest release for
 // "update --check". "update --rollback" goes back to the version before
-// this one. "version" prints the version and nothing more: the update
-// unit runs it to see whether the program can start at all. Anything else
-// is an error, so that a mistyped argument never runs a speed test.
+// this one. "selftest" is run by the updater, on a release it has just
+// fetched. "version" prints the version and nothing more: the update unit
+// runs it to see whether the program can start at all. Anything else is
+// an error, so that a mistyped argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
@@ -69,9 +78,36 @@ func start(args []string) error {
 		return update.Run(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
 		return update.Rollback(".")
+	case len(args) == 1 && args[0] == "selftest":
+		return selfTest()
 	}
 	return errors.New("usage: big-apple-connect-box [ping | version | update [--check | --rollback]]\n" +
 		"update and update --rollback work on the folder they are run from: run them in the update folder")
+}
+
+// selfTest is what a release must pass on a box before the box switches to
+// it. The version it would replace runs it, in the update folder. In a
+// scratch folder there it makes the database from nothing, then shows
+// that this program could update the box in its turn. The updater clears
+// the scratch folder if the test is cut off. /tmp is not used: the box's
+// units may not write there.
+func selfTest() error {
+	if err := os.MkdirAll("versions", 0o755); err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp("versions", "tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	db, err := openDB(filepath.Join(scratch, databasePath))
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return err
+	}
+	return update.SelfTest(scratch, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 }
 
 // checkUpdate prints the latest release and whether this program would

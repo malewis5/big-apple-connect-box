@@ -9,10 +9,11 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// install fetches release tag and makes it the version the box runs. The
-// version it replaces is kept, as previous. It returns the phrase for how
-// it ended, and the error for the log.
-func install(dir string, repo Repo, tag string) (string, error) {
+// install fetches release tag, has it test itself if test is true, and
+// makes it the version the box runs. The version it replaces is kept, as
+// previous. It returns the phrase for how it ended, and the error for the
+// log.
+func install(dir string, repo Repo, tag string, test bool) (string, error) {
 	// The program asking may not be the one in use. Never go back from
 	// the one in use, or install it over itself.
 	current, err := os.Readlink(filepath.Join(dir, "stable"))
@@ -27,6 +28,16 @@ func install(dir string, repo Repo, tag string) (string, error) {
 		return "verify failed", err
 	case err != nil:
 		return "fetch failed", err
+	}
+	if test {
+		switch err := selfTest(dir, tag); {
+		case errors.Is(err, ErrTryAgain):
+			// Most often the new program couldn't fetch what this one just
+			// did. Whatever it was, it is no failure of the release.
+			return "fetch failed", err
+		case err != nil:
+			return "selftest failed", err
+		}
 	}
 	err = link(dir, "previous", current)
 	if err == nil {

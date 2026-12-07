@@ -79,7 +79,7 @@ func TestInstall(t *testing.T) {
 func TestInstallRefusesOlder(t *testing.T) {
 	dir := box(t, "v0.1.2", "v0.1.1")
 	for _, tag := range []string{"v0.1.2", "v0.1.1"} {
-		if result, err := install(dir, Repo{Name: repo}, tag); result != "install failed" || !strings.Contains(err.Error(), "not newer") {
+		if result, err := install(dir, Repo{Name: repo}, tag, true); result != "install failed" || !strings.Contains(err.Error(), "not newer") {
 			t.Errorf("%s: %q, error %v: want a refusal", tag, result, err)
 		}
 	}
@@ -119,7 +119,7 @@ func TestInstallCutOff(t *testing.T) {
 
 			os.RemoveAll(block)
 			release(t, filepath.Join(dir, "versions", "v0.1.3"), "v0.1.3")
-			if result, err := install(dir, Repo{Name: repo}, "v0.1.3"); result != "updated" || err != nil {
+			if result, err := install(dir, Repo{Name: repo}, "v0.1.3", true); result != "updated" || err != nil {
 				t.Fatal(result, err)
 			}
 			runs(t, dir, "v0.1.3")
@@ -139,7 +139,7 @@ func TestInstallUnverified(t *testing.T) {
 		attestedBy:                           text(string(attestation)),
 	})
 	dir := box(t, "v0.1.1")
-	if result, err := install(dir, Repo{Name: repo}, "v1.2.3"); result != "verify failed" || err == nil {
+	if result, err := install(dir, Repo{Name: repo}, "v1.2.3", true); result != "verify failed" || err == nil {
 		t.Errorf("%q, error %v: want verify failed", result, err)
 	}
 	runs(t, dir, "v0.1.1")

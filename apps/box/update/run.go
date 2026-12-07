@@ -16,6 +16,13 @@ const (
 // version, installs it. Whatever goes wrong, the box keeps running the
 // version it had.
 func Run(dir string, repo Repo, version string) error {
+	return wake(dir, repo, version, true)
+}
+
+// wake is Run. With test false it installs a release without having it
+// test itself first: a release's self-test is such a wake, and must not
+// start another.
+func wake(dir string, repo Repo, version string, test bool) error {
 	s := readState(dir)
 	// A last check in the future is a clock that was wrong. It must not
 	// put off the next check.
@@ -33,10 +40,18 @@ func Run(dir string, repo Repo, version string) error {
 	case s.Strikes[tag] >= maxStrikes:
 		s.LastCheck, s.LastResult = time.Now(), "skipped"
 	default:
+		s.LastResult, err = install(dir, repo, tag, test)
 		// A failed install waits a day too, so that a release that can't
-		// be installed isn't downloaded every hour.
-		s.LastCheck = time.Now()
-		s.LastResult, err = install(dir, repo, tag)
+		// be installed isn't downloaded every hour. A self-test that showed
+		// nothing about the release is the exception: last_check stays as
+		// it was, so the next wake tries again.
+		if !errors.Is(err, ErrTryAgain) {
+			s.LastCheck = time.Now()
+		}
+		// A release that fails its own test here three times is left alone.
+		if s.LastResult == "selftest failed" {
+			s.Strikes[tag]++
+		}
 	}
 	if err != nil {
 		err = fmt.Errorf("%s: %w", s.LastResult, err)
