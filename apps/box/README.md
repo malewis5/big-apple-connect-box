@@ -190,6 +190,10 @@ and checks both Linux archives and the image against it. It uploads the files an
 fails, use **Re-run failed jobs** on the original Actions run to finish the
 draft.
 
+Last, it runs the new program's `selftest`, as every box will before it
+trusts the release. If that step fails, boxes won't take the release:
+publish a newer one that fixes it.
+
 Published releases are
 [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 Verify a downloaded archive with

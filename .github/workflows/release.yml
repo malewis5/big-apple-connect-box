@@ -148,3 +148,14 @@ jobs:
           cp "$BUNDLE" dist/attestation.json
           gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      # What every box does before it trusts a new version, done here first:
+      # the new program fetches this release as a box would, verifies it and
+      # installs it in a scratch folder. If it can't, no box will take this
+      # release. A published release can't be withdrawn, so the fix is a
+      # newer one, and this step is how someone finds out.
+      - name: Check that a box can take this release
+        run: |
+          set -euo pipefail
+          chmod +x dist/big-apple-connect-box_linux_amd64
+          cd "$(mktemp -d)"
+          "$GITHUB_WORKSPACE/dist/big-apple-connect-box_linux_amd64" selftest
