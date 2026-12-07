@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.4...v0.1.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **box:** delete old ping rounds whole and skip pruning on unset clocks ([#113](https://github.com/malewis5/big-apple-connect-box/issues/113)) ([da79c86](https://github.com/malewis5/big-apple-connect-box/commit/da79c863b669ca3d2c73e761e0a51f8e12fcf963))
+
 ## [0.1.4](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.3...v0.1.4) (2026-12-07)
 
 
