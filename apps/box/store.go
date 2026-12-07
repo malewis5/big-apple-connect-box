@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS pings (
 	uptime             REAL    NOT NULL, -- the kernel's seconds since the box started
 	version            TEXT    NOT NULL, -- the build of this program
 	target             TEXT    NOT NULL, -- the address pinged
-	received           INTEGER NOT NULL, -- replies ping counted; 0 too when it printed no count
+	received           INTEGER NOT NULL, -- 1 when a reply came, else 0
 	rtt_ms             REAL,             -- the reply's round-trip time
-	output             TEXT              -- what ping printed, or why it couldn't be run, when there was no reply time to read
+	output             TEXT              -- why there was no reply: no reply, network unreachable, or ping not run: <reason>. Rows from builds that ran the system's ping hold what it printed
 ) STRICT;
 
 -- One row per DNS lookup: what domain was looked up through the box's
@@ -178,17 +178,28 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 
 // savePings stores the pings of one round, all of them or none.
 func savePings(db *sql.DB, pings []Ping) error {
-	return saveRound(db, pings, nil)
+	return saveRound(db, pings, nil, time.Time{})
 }
 
 // saveRound stores the pings and DNS lookups of one round in a single
-// transaction, all of them or none.
-func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup) error {
+// transaction, all of them or none, and deletes the rounds from before old.
+func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("save round: %w", err)
 	}
 	defer tx.Rollback()
+	// Deleted first, so that this round's rows go where the old ones were
+	// and the file stops growing. Ids rise with time, so the oldest row to
+	// keep is found from the old end without reading the whole table, and a
+	// round saved with an unset clock stays as long as the rounds around it.
+	for _, table := range []string{"pings", "dns_lookups"} {
+		_, err := tx.Exec(`DELETE FROM `+table+` WHERE id < (SELECT id FROM `+table+` WHERE at >= ? ORDER BY id LIMIT 1)`,
+			old.UTC().Format(timeFormat))
+		if err != nil {
+			return fmt.Errorf("delete old rounds: %w", err)
+		}
+	}
 	for _, p := range pings {
 		_, err := tx.Exec(`
 			INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output)
