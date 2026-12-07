@@ -40,8 +40,8 @@ body {
 }
 
 /* A mark is a small drawing with its name beside it. The drawing is grey
-   unless its state has a colour: ink for good, amber for behind, red for a
-   failure. The name stays in the text's colour. */
+   unless its state has a colour: ink for good, amber for behind or a
+   warning, red for a failure. The name stays in the text's colour. */
 .vbg-custom-mark {
   white-space: nowrap;
 }
@@ -61,7 +61,7 @@ body {
 .vbg-viz-mark[data-of="ok"] {
   stroke: var(--vbg-text-primary);
 }
-.vbg-viz-mark[data-of="behind"] {
+.vbg-viz-mark:is([data-of="behind"], [data-of="warning"]) {
   stroke: var(--vbg-color-warning);
 }
 .vbg-viz-mark[data-of="failing"] {

@@ -2,7 +2,7 @@ import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { notFound } from "next/navigation";
 import { Events, hour } from "../../events";
-import { duration, readFleet } from "../../fleet";
+import { duration, readFleet, resultMark } from "../../fleet";
 import { Frame } from "../../frame";
 import { Mark } from "../../mark";
 import { isHash, readHistory } from "../../store";
@@ -21,7 +21,7 @@ const said = ({ date, count }: { date: string; count: number }) =>
 // a mark or the exact hour.
 function Fact({ label, detail, children }: { label: string; detail?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="vbg-stat">
+    <div className="vbg-stat" role="group" aria-label={label}>
       <p className="vbg-stat-label">{label}</p>
       <p className="vbg-stat-value">{children}</p>
       {detail && <p className="vbg-stat-detail">{detail}</p>}
@@ -50,8 +50,14 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
           </Fact>
           <Fact
             label="Version"
+            // Only the latest release itself is marked latest: a box can run
+            // a newer one after a release is pulled.
             detail={
-              latest && <Mark of={box.behind ? "behind" : "ok"}>{box.behind ? `behind ${latest}` : "latest"}</Mark>
+              box.behind ? (
+                <Mark of="behind">behind {latest}</Mark>
+              ) : (
+                box.version === latest && <Mark of="ok">latest</Mark>
+              )
             }
           >
             {box.version}
@@ -72,7 +78,7 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
           </Fact>
           <Fact label="Uptime">{duration(box.uptime_s)}</Fact>
           <Fact label="Last result">
-            <Mark of={box.failing ? "failing" : "ok"}>{box.last_result || "none"}</Mark>
+            <Mark of={resultMark(box.last_result)}>{box.last_result || "none"}</Mark>
           </Fact>
         </div>
       </section>
@@ -92,8 +98,9 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
           <div className="vbg-custom-days">
             {days.map((day) => (
               // Pressing a bar shows its day too, for a screen with no pointer.
-              <Tooltip key={day.date} toggleable>
-                <TooltipTrigger aria-label={said(day)}>
+              // The tooltip is the bar's name, so a screen reader says it once.
+              <Tooltip key={day.date} toggleable type="label">
+                <TooltipTrigger>
                   <span style={{ height: `${(Math.min(day.count, 24) / 24) * 100}%` }} />
                 </TooltipTrigger>
                 <TooltipContent>{said(day)}</TooltipContent>

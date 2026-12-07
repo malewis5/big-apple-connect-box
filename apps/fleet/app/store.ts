@@ -30,13 +30,14 @@ async function read<T>(ask: (client: Awaited<ReturnType<typeof connect>>) => Pro
 type Kept = { version: string; uptime_s: number; last_result: string; last_seen: string };
 
 // Every box, most recently seen first, with the whole hours since then.
+// Boxes seen in the same hour go by hash, so the order holds still.
 export async function readBoxes() {
   const kept = await read((client) => client.hGetAll(`boxes:${ENV}`));
   const now = Date.now();
   return Object.entries(kept)
     .map(([key, value]) => ({ key, ...(JSON.parse(value) as Kept) }))
     .map((box) => ({ ...box, age: Math.floor((now - Date.parse(box.last_seen)) / 3_600_000) }))
-    .sort((a, b) => a.age - b.age);
+    .sort((a, b) => a.age - b.age || a.key.localeCompare(b.key));
 }
 
 // A change the endpoint saw in a check-in, with the hour it arrived. In the

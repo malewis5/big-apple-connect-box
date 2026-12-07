@@ -8,7 +8,7 @@ import {
   TimelineTitle,
 } from "@ui-sdk/react/timeline";
 import Link from "next/link";
-import { failed } from "./fleet";
+import { resultMark } from "./fleet";
 import { type Drawn, Mark } from "./mark";
 import type { BoxEvent } from "./store";
 
@@ -16,8 +16,8 @@ import type { BoxEvent } from "./store";
 export const hour = (at: string) =>
   new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
 
-// An event's mark is its kind's, but a new result gets a cross or a tick.
-const drawn = ({ type, to }: BoxEvent) => (type === "result" ? (failed(to ?? "") ? "failing" : "ok") : type) as Drawn;
+// An event's mark is its kind's, but a new result gets that result's mark.
+const drawn = ({ type, to }: BoxEvent) => (type === "result" ? resultMark(to ?? "") : type) as Drawn;
 
 // Events as a timeline, in the order given: each one's mark, its kind, what
 // changed and the hour. One from the fleet's list links to its box.

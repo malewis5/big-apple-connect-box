@@ -1,7 +1,8 @@
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
+import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import Link from "next/link";
 import { Events, hour } from "../events";
-import { readFleet, STALE_HOURS } from "../fleet";
+import { readFleet, resultMark, STALE_HOURS } from "../fleet";
 import { Frame } from "../frame";
 import { Mark } from "../mark";
 import { readFleetEvents } from "../store";
@@ -9,7 +10,7 @@ import { readFleetEvents } from "../store";
 export const metadata = { title: "Status | Big Apple Connect Box" };
 
 // A share of the fleet, as a bar with the count beside its name.
-function Share({ label, count, of }: { label: string; count: number; of: number }) {
+function Share({ label, count, of }: { label: React.ReactNode; count: number; of: number }) {
   return (
     <Meter value={count} max={of}>
       <MeterLabel>{label}</MeterLabel>
@@ -35,7 +36,7 @@ async function Status() {
     <>
       <section className="vbg-section">
         <div className="vbg-split" data-ratio="equal">
-          {latest && <Share label="Up to date" count={boxes.filter((box) => !box.behind).length} of={boxes.length} />}
+          {latest && <Share label="Up to date" count={boxes.filter((box) => box.ok).length} of={boxes.length} />}
           <Share
             label={`Seen in ${STALE_HOURS} h`}
             count={boxes.filter((box) => !box.stale).length}
@@ -55,24 +56,21 @@ async function Status() {
       </section>
       <section className="vbg-section">
         <h2>Versions</h2>
-        {/* A bar for each version, as long as its share of the fleet. The
-            latest release's is the dark one. */}
-        <ul className="vbg-bar-list">
-          {versions.map((version) => {
-            const count = boxes.filter((box) => box.version === version).length;
-            return (
-              <li className="vbg-bar" key={version} data-role={version === latest ? "primary" : undefined}>
-                <span className="vbg-bar-label">
+        {/* A meter for each version, as long as its share of the fleet. */}
+        <div className="vbg-stack">
+          {versions.map((version) => (
+            <Share
+              key={version}
+              label={
+                <>
                   {version} {version === latest && <Mark of="ok">latest</Mark>}
-                </span>
-                <span className="vbg-bar-value">{count}</span>
-                <span className="vbg-bar-track">
-                  <span className="vbg-bar-fill" style={{ inlineSize: `${(count / boxes.length) * 100}%` }} />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                </>
+              }
+              count={boxes.filter((box) => box.version === version).length}
+              of={boxes.length}
+            />
+          ))}
+        </div>
       </section>
       <section className="vbg-section">
         <h2>Failing</h2>
@@ -81,34 +79,36 @@ async function Status() {
             <Mark of="ok">None failing</Mark>
           </p>
         ) : (
-          <div className="vbg-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Box</th>
-                  <th scope="col">Last result</th>
-                  <th scope="col" className="vbg-numeric">
-                    Last seen
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {failing.map((box) => (
-                  <tr key={box.key}>
-                    <th scope="row" className="vbg-mono">
-                      <Link href={`/box/${box.key}`}>{box.key.slice(0, 8)}</Link>
+          <ScrollArea>
+            <ScrollAreaViewport className="vbg-table-wrap" role="region" aria-label="Failing boxes">
+              <ScrollAreaContent render={<table />}>
+                <thead>
+                  <tr>
+                    <th scope="col">Box</th>
+                    <th scope="col">Last result</th>
+                    <th scope="col" className="vbg-numeric">
+                      Last seen
                     </th>
-                    <td>
-                      <Mark of="failing">{box.last_result}</Mark>
-                    </td>
-                    <td className="vbg-numeric">
-                      <time dateTime={box.last_seen}>{box.age} h ago</time>
-                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {failing.map((box) => (
+                    <tr key={box.key}>
+                      <th scope="row" className="vbg-mono">
+                        <Link href={`/box/${box.key}`}>{box.key.slice(0, 8)}</Link>
+                      </th>
+                      <td>
+                        <Mark of={resultMark(box.last_result)}>{box.last_result}</Mark>
+                      </td>
+                      <td className="vbg-numeric">
+                        <time dateTime={box.last_seen}>{box.age} h ago</time>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </ScrollAreaContent>
+            </ScrollAreaViewport>
+          </ScrollArea>
         )}
       </section>
       <section className="vbg-section">

@@ -1,8 +1,8 @@
 import { cacheLife } from "next/cache";
 import { readBoxes } from "./store";
 
-// A box checks in about once an hour, and only the hour is kept. After a day
-// without a check-in, plus two hours of slack, it is stale.
+// A box checks in about once an hour, and only the hour is kept. A day
+// without a check-in, plus two hours of slack, and it is stale: 26 h or more.
 export const STALE_HOURS = 26;
 
 // 93,600 seconds as "1 d 2 h". The endpoint keeps uptime in whole hours.
@@ -25,20 +25,28 @@ async function latestTag() {
   return response?.headers.get("location")?.match(LATEST)?.[1] ?? null;
 }
 
-// The box's words for an update that did not go through.
-export const failed = (result: string) => result.endsWith("failed") || result === "rolled back";
+// The box's words for an update that did not go through. "skipped" means it
+// gave up on a release after three tries.
+export const failed = (result: string) =>
+  result.endsWith("failed") || result === "rolled back" || result === "skipped";
 
-// The latest release and every box, each with the three things the pages mark.
+// The mark a last result gets: a warning for a release given up on, a cross
+// for any other failure, a tick otherwise.
+export const resultMark = (result: string) =>
+  result === "skipped" ? "warning" : failed(result) ? "failing" : "ok";
+
+// The latest release and every box. A box is one of three things, and every
+// page counts it as that one: stale, or else behind, or else up to date. A
+// stale box's version is old news. Failing is apart from those.
 export async function readFleet() {
   const [boxes, latest] = await Promise.all([readBoxes(), latestTag()]);
   return {
     latest,
-    boxes: boxes.map((box) => ({
-      ...box,
+    boxes: boxes.map((box) => {
+      const stale = box.age >= STALE_HOURS;
       // Digits compare as numbers, so v0.1.9 is behind v0.1.10.
-      behind: latest !== null && box.version.localeCompare(latest, "en", { numeric: true }) < 0,
-      stale: box.age > STALE_HOURS,
-      failing: failed(box.last_result),
-    })),
+      const behind = !stale && latest !== null && box.version.localeCompare(latest, "en", { numeric: true }) < 0;
+      return { ...box, stale, behind, ok: !stale && !behind, failing: failed(box.last_result) };
+    }),
   };
 }
