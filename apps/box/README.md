@@ -177,7 +177,9 @@ Every version and its changes are in [CHANGELOG.md](../../CHANGELOG.md).
 with the next version and changelog. Merging the release PR on `main` creates
 the version tag and a draft GitHub Release. The release workflow tests and
 builds the tagged commit, packages the binaries and systemd files, and
-generates checksums and third-party notices.
+generates checksums and third-party notices. It stops unless the new program's
+`version` prints the tag: boxes go back to the program they came with when it
+prints nothing.
 
 It also builds the golden image, `big-apple-connect-box_raspberry-pi.img.xz`:
 the official Raspberry Pi OS Lite with that release installed

@@ -82,6 +82,12 @@ jobs:
             tar -czf "dist/$name.tar.gz" -C "$stage" .
             rm -rf "$stage"
           done
+          # Every release must print its own version. A box's update unit
+          # asks for it at each wake, and goes back to the program the box
+          # came with when nothing is printed: a release without it would
+          # be undone within the hour on every box. This also shows that
+          # the linker took the version it was given.
+          test "$(dist/big-apple-connect-box_linux_amd64 version)" = "$VERSION"
       # The golden image holds this release's own arm64 program. It joins
       # dist/ before the checksums are made, so it is checksummed, attested
       # and uploaded like every other file.
