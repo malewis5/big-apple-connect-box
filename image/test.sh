@@ -52,8 +52,9 @@ for unit in $name $name-ping $name-update; do
 done
 check "the clock is waited for" linked etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service
 
-# The user name question and SSH: see build.sh.
-for unit in userconfig.service ssh.service ssh.socket; do
+# The user name question, SSH, Avahi and Bluetooth: see build.sh.
+for unit in userconfig.service ssh.service ssh.socket \
+	avahi-daemon.service avahi-daemon.socket bluetooth.service; do
 	check "$unit can never start" test "$(readlink etc/systemd/system/$unit)" = /dev/null
 done
 check "no account has a password" sh -c '! grep -q -v -E "^[^:]*:[!*]" etc/shadow'
