@@ -63,6 +63,10 @@ func TestMonthlyRetention(t *testing.T) {
 	now := time.Date(2027, 3, 31, 23, 0, 0, 0, time.UTC)
 	expired := []string{"scans-2026-02.db", "scans-2026-02.db-wal", "scans-2026-02.db-shm", "scans-2025-12.db-wal"}
 	kept := []string{"scans-2026-03.db", "scans-2027-03.db", "scans-2028-01.db", "scans-2020-13.db", "scans.db", "scans-2020-01.db.bak"}
+	// A full year of newer monthly databases makes February eligible for deletion.
+	for i := 1; i < 12; i++ {
+		kept = append(kept, fmt.Sprintf("scans-%s.db", time.Date(now.Year(), now.Month()-time.Month(i), 1, 0, 0, 0, 0, time.UTC).Format(monthFormat)))
+	}
 	for _, name := range slices.Concat(expired, kept) {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
 			t.Fatal(err)
@@ -349,5 +353,125 @@ func TestAtomicHandoffFailure(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".handoff.tmp")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("left temporary file")
+	}
+}
+
+// One synchronized wake two years ahead creates a future shard. Twelve
+// earlier months and their sidecars must still be available afterwards.
+func TestRunPingsClockAheadKeepsHistory(t *testing.T) {
+	dir := t.TempDir()
+	h := piHost()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 13 {
+		p := monthlyPath(dir, start.AddDate(0, i, 0))
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if err := os.WriteFile(p+suffix, []byte("retained"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	h.now = start.AddDate(3, 0, 0)
+	if err := runPings(dir, h); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 13 {
+		p := monthlyPath(dir, start.AddDate(0, i, 0))
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			data, err := os.ReadFile(p + suffix)
+			if i == 0 {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("oldest file %s: %v", p+suffix, err)
+				}
+			} else if err != nil || string(data) != "retained" {
+				t.Errorf("lost %s: %v", p+suffix, err)
+			}
+		}
+	}
+	checkMode(t, monthlyPath(dir, start.AddDate(3, 0, 0)), 0600)
+}
+
+func TestUnsynchronizedPingUsesNewestDatabase(t *testing.T) {
+	dir := t.TempDir()
+	h := piHost()
+	at := h.now
+	for _, offset := range []int{-1, 0} {
+		h.now = at.AddDate(0, offset, 0)
+		if err := runPings(dir, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Neither an orphan WAL nor a similarly named file is a database.
+	for _, name := range []string{"scans-2099-01.db-wal", "scans-2099-99.db"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	epoch := time.Unix(0, 0).UTC()
+	h.now = epoch
+	delete(h.files, synchronizedPath)
+	if err := runPings(dir, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(monthlyPath(dir, epoch)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected epoch shard: %v", err)
+	}
+	db := testDB(t, monthlyPath(dir, at))
+	for _, table := range []string{"pings", "dns_lookups"} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE at=? AND clock_synchronized=0`, epoch.Format(timeFormat)).Scan(&n); err != nil || n == 0 {
+			t.Fatalf("%s lost boot observations: n=%d err=%v", table, n, err)
+		}
+	}
+}
+
+func TestOutboxKeepsNewBatchAfterClockReset(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "outbox")
+	if err := os.Mkdir(out, 0770); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxBatches {
+		name := fmt.Sprintf("%d-scan.json.gz", 1000+i)
+		if err := os.WriteFile(filepath.Join(out, name), nil, 0660); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := enqueue(dir, time.UnixMilli(1), sharedPings{Schema: 1, Kind: "pings"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil || len(entries) != 100 {
+		t.Fatalf("%d entries: %v", len(entries), err)
+	}
+	checkMode(t, filepath.Join(out, "1-pings.json.gz"), 0660)
+	if _, err := os.Stat(filepath.Join(out, "1000-scan.json.gz")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("oldest existing batch should have gone: %v", err)
+	}
+}
+
+func TestOptOutPurgesQueuedBatches(t *testing.T) {
+	dir := t.TempDir()
+	h := piHost()
+	if err := runPings(dir, h); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "outbox")
+	for _, name := range []string{"unrecognized.json.gz", "keep.txt"} {
+		if err := os.WriteFile(filepath.Join(out, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"share_data":false}`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := runPings(dir, h); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(out)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "keep.txt" {
+		t.Fatalf("remaining entries %v: %v", entries, err)
+	}
+	if got := readHealth(t, dir).Pings24h; got != 2 {
+		t.Errorf("local rounds=%d, want 2", got)
 	}
 }

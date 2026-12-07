@@ -171,10 +171,27 @@ const maxBatches = 100
 
 func enqueue(dir string, at time.Time, b batch) error {
 	share, err := shareData(dir)
-	if err != nil || !share {
+	if err != nil {
 		return err
 	}
 	out := filepath.Join(dir, "outbox")
+	if !share {
+		entries, err := os.ReadDir(out)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json.gz") {
+				if err := removeBatch(out, e.Name()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	// tmpfiles creates this on an installed box. Support standalone runs too.
 	if err := os.Mkdir(out, 0770); err == nil {
 		if err := os.Chmod(out, 0770); err != nil {
@@ -218,25 +235,24 @@ func enqueue(dir string, at time.Time, b batch) error {
 		ms++
 		name = fmt.Sprintf("%d-%s.json.gz", ms, b.kind())
 	}
-	files = append(files, file{ms, name})
 	sort.SliceStable(files, func(i, j int) bool { return files[i].ms < files[j].ms })
-	// Make room before publishing: even a power cut immediately after rename
-	// must not leave an extra batch each time.
-	keepNew := true
-	for _, f := range files[:max(0, len(files)-maxBatches)] {
-		if f.name == name {
-			keepNew = false
-			continue
-		}
-		if err := os.Remove(filepath.Join(out, f.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// Reserve one place for the observation we just made, even when every
+	// older batch was stamped by a clock that was years ahead.
+	for _, f := range files[:max(0, len(files)-(maxBatches-1))] {
+		if err := removeBatch(out, f.name); err != nil {
 			return err
 		}
-	}
-	if !keepNew {
-		return nil
 	}
 	return atomicFile(dir, filepath.Join(out, name), 0660, func(w io.Writer) error {
 		gz := gzip.NewWriter(w)
 		return errors.Join(json.NewEncoder(gz).Encode(b), gz.Close())
 	})
+}
+
+func removeBatch(out, name string) error {
+	err := os.Remove(filepath.Join(out, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // the uploader already drained it
+	}
+	return err
 }

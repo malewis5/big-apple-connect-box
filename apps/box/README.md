@@ -121,7 +121,10 @@ Each `ping` round reads the box state once — `clock_synchronized`
 Each UTC month has its own `scans-YYYY-MM.db`, with three `STRICT` tables:
 `scans`, `pings`, and `dns_lookups`. SQLite uses a write-ahead log. Only the
 measuring account can read these files. Once the clock is synchronized,
-measurements remove files for months older than 12 months. A legacy `scans.db`
+measurements remove files for months older than 12 months, but always keep the
+13 newest monthly databases in case the clock jumped forward. Before clock sync,
+new measurements go in the newest existing monthly database, keeping their
+original (unsynchronized) timestamps. A legacy `scans.db`
 from an older installation stays private and unchanged.
 
 The updater reads `health.json` instead of the database. It contains timestamps,
@@ -130,9 +133,10 @@ counts, database size and an error category, never addresses or error text.
 synchronized clock sets `last_ping_ok_at`.
 
 By default each measurement leaves a stripped, compressed summary in `outbox/`.
-At most 100 are kept. To stop new summaries without disabling local measurements,
+At most 100 are kept. To stop queuing summaries without disabling local measurements,
 put `{"share_data":false}` in `config.json` in the measuring folder (mode `0640`).
-A missing file or field means sharing is on; an unreadable or malformed setting
+The next time the measuring program checks the outbox, it removes queued batches
+when sharing is off. A missing file or field means sharing is on; an unreadable or malformed setting
 queues nothing. The outbox excludes IP addresses, interface names, UUIDs, and
 raw errors. This setting does not change what the speed test sends to M-Lab.
 

@@ -51,8 +51,8 @@ type Ping struct {
 // round is there to record, so it is not an error.
 func runPings(dir string, h host) error {
 	round := roundStamp(h)
-	path := monthlyPath(dir, round.At)
-	if err := checkDatabase(dir, path, round.At); err != nil {
+	path, err := checkDatabase(dir, round.At, round.ClockSynchronized)
+	if err != nil {
 		return err
 	}
 	pings, err := pingRound(h, round)

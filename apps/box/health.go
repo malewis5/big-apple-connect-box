@@ -46,14 +46,21 @@ func withState(dir string, fn func() error) error {
 }
 
 // Fail before starting a measurement if this month cannot accept writes.
-func checkDatabase(dir, path string, at time.Time) error {
-	return withState(dir, func() error {
+func checkDatabase(dir string, at time.Time, synchronized bool) (string, error) {
+	var path string
+	err := withState(dir, func() error {
+		var err error
+		path, err = measurementPath(dir, at, synchronized)
+		if err != nil {
+			return errors.Join(err, updateHealth(dir, at, nil, "db"))
+		}
 		db, err := openDB(path)
 		if err != nil {
 			return errors.Join(err, updateHealth(dir, at, nil, "db"))
 		}
 		return db.Close()
 	})
+	return path, err
 }
 
 func recordFailure(dir string, at time.Time, kind string) error {

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -189,8 +191,34 @@ func monthlyPath(dir string, at time.Time) string {
 
 var monthFile = regexp.MustCompile(`^scans-([0-9]{4}-(?:0[1-9]|1[0-2]))\.db(?:-wal|-shm)?$`)
 
+// ReadDir returns names in order; for YYYY-MM that is also calendar order.
+// Sidecars, symlinks and similarly named files are not databases.
+func monthDatabases(entries []os.DirEntry) []string {
+	var months []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".db") && monthFile.MatchString(e.Name()) {
+			months = append(months, e.Name())
+		}
+	}
+	return months
+}
+
+func measurementPath(dir string, at time.Time, synchronized bool) (string, error) {
+	if !synchronized {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", err
+		}
+		if months := monthDatabases(entries); len(months) > 0 {
+			return filepath.Join(dir, months[len(months)-1]), nil
+		}
+	}
+	return monthlyPath(dir, at), nil
+}
+
 // Only complete months older than a year can go. A clock that hasn't yet
-// been set after boot must never decide which files to delete.
+// been set after boot must never decide which files to delete. Even a
+// synchronized clock can jump forward: always spare the newest 13 shards.
 func pruneMonths(dir string, now time.Time, synchronized bool) error {
 	if !synchronized {
 		return nil
@@ -201,9 +229,11 @@ func pruneMonths(dir string, now time.Time, synchronized bool) error {
 	if err != nil {
 		return err
 	}
+	months := monthDatabases(entries)
+	keep := months[max(0, len(months)-13):]
 	for _, e := range entries {
 		m := monthFile.FindStringSubmatch(e.Name())
-		if !e.Type().IsRegular() || m == nil || m[1] >= cutoff {
+		if !e.Type().IsRegular() || m == nil || m[1] >= cutoff || slices.Contains(keep, "scans-"+m[1]+".db") {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {

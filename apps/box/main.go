@@ -162,8 +162,8 @@ func checkUpdate() error {
 func run(dir string, client tester, h host) error {
 	_, syncErr := h.ReadFile(synchronizedPath)
 	started := h.Now()
-	path := monthlyPath(dir, started)
-	if err := checkDatabase(dir, path, started); err != nil {
+	path, err := checkDatabase(dir, started, syncErr == nil)
+	if err != nil {
 		return err
 	}
 	link := readLink(h)
@@ -171,7 +171,7 @@ func run(dir string, client tester, h host) error {
 	scan.Link = link
 	report(scan)
 	var id int64
-	err := record(dir, path, scan.CompletedAt, syncErr == nil, scanBatch(scan), func(db *sql.DB) error {
+	err = record(dir, path, scan.CompletedAt, syncErr == nil, scanBatch(scan), func(db *sql.DB) error {
 		var err error
 		id, err = save(db, scan)
 		return err
