@@ -37,3 +37,13 @@ export async function readBoxes() {
     .map((box) => ({ ...box, age: Math.floor((now - Date.parse(box.last_seen)) / 3_600_000) }))
     .sort((a, b) => a.age - b.age);
 }
+
+// A change the endpoint saw in a check-in, with the hour it arrived. In the
+// fleet's list each one also says which box.
+export type BoxEvent = { at: string; box?: string; type: string; from?: string; to?: string };
+
+// The fleet's newest events, newest first.
+export async function readFleetEvents(most: number) {
+  const kept = await read((client) => client.zRange(`events:${ENV}`, 0, most - 1, { REV: true }));
+  return kept.map((value) => JSON.parse(value) as BoxEvent);
+}

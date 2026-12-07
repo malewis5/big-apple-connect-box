@@ -8,7 +8,7 @@ import { Progress, ProgressLabel } from "@ui-sdk/react/progress";
 import Link from "next/link";
 import { Suspense } from "react";
 
-const PAGES = { "/": "Fleet" };
+const PAGES = { "/": "Fleet", "/status": "Status" };
 
 // What every page shares: the app's name, the way between its pages, the
 // page's title, and a bar that moves until the store has answered. A page

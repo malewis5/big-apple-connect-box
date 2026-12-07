@@ -7,7 +7,9 @@
 body {
   --ui-background: var(--vbg-surface-primary);
   --ui-foreground: var(--vbg-text-primary);
-  --ui-muted: var(--vbg-surface-secondary);
+  /* The design's second surface is black on black in the dark, so the quiet
+     fill (the current page, a meter's track) is its faintest line colour. */
+  --ui-muted: var(--vbg-border-subtle);
   --ui-muted-foreground: var(--vbg-text-secondary);
   --ui-border: var(--vbg-border-subtle);
   --ui-input: var(--vbg-border-default);
@@ -31,4 +33,43 @@ body {
 }
 [data-slot="scroll-area"] {
   border: 0;
+}
+
+/* The default look has nothing for a timeline yet. Each event is its words,
+   with the hour and the box under them, and a dot beside them with a line
+   down to the next event's dot. */
+[data-slot="timeline-item"] {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--vbg-space-3);
+  padding: 0 0 var(--vbg-space-4) var(--vbg-space-6);
+}
+[data-slot="timeline-title"] {
+  grid-column: 1 / -1;
+}
+[data-slot="timeline-time"],
+[data-slot="timeline-description"] {
+  color: var(--vbg-text-secondary);
+  font-size: var(--vbg-type-compact);
+}
+[data-slot="timeline-marker"],
+[data-slot="timeline-connector"] {
+  position: absolute;
+  top: var(--vbg-space-2);
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--vbg-border-strong);
+}
+[data-slot="timeline-connector"] {
+  left: 3px;
+  width: 1px;
+  height: 100%;
+  border-radius: 0;
+  background: var(--vbg-border-default);
+}
+[data-slot="timeline-item"]:last-child > [data-slot="timeline-connector"] {
+  display: none;
 }
