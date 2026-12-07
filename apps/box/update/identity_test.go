@@ -137,3 +137,43 @@ func TestStaggerDelay(t *testing.T) {
 		t.Errorf("%d different delays over 2000 keys, want all 48", len(seen))
 	}
 }
+
+// A key file someone else could read is closed to them, and kept. One that
+// isn't a plain file, or can't be read, is an error: the box's identity is
+// never replaced over it.
+func TestBoxKeyBoundary(t *testing.T) {
+	dir := t.TempDir()
+	pub := keyed(t, dir)
+	path := filepath.Join(dir, "key")
+	os.Chmod(path, 0o644)
+	key, err := boxKey(dir)
+	if err != nil || !key.Public().(ed25519.PublicKey).Equal(pub) {
+		t.Fatalf("error %v, or another key", err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("key has mode %v, want 0600", info.Mode().Perm())
+	}
+
+	elsewhere := filepath.Join(t.TempDir(), "key")
+	os.WriteFile(elsewhere, []byte(noWait), 0o600)
+	os.Remove(path)
+	os.Symlink(elsewhere, path)
+	if _, err := boxKey(dir); err == nil {
+		t.Error("a link was taken for the key")
+	}
+	if target, err := os.Readlink(path); err != nil || target != elsewhere {
+		t.Errorf("the link was replaced: %q, %v", target, err)
+	}
+
+	if os.Getuid() != 0 {
+		os.Remove(path)
+		os.WriteFile(path, []byte(seed), 0o000)
+		if _, err := boxKey(dir); err == nil {
+			t.Error("a key that can't be read gave a key")
+		}
+		os.Chmod(path, 0o600)
+		if saved, _ := os.ReadFile(path); string(saved) != seed {
+			t.Errorf("the key was replaced with %q", saved)
+		}
+	}
+}

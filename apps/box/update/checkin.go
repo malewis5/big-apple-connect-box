@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -18,6 +19,17 @@ const checkinLimit = 10 * time.Second
 
 // maxUptime is the largest uptime a check-in sends: ten years, in seconds.
 const maxUptime = 315360000
+
+// checkinBodyLimit is the largest check-in the fleet page takes, in bytes.
+const checkinBodyLimit = 2 << 10
+
+// results are the only phrases a check-in sends for how the last wake
+// ended. A state file that says anything else, being damaged, sends "".
+var results = map[string]bool{
+	"": true, "up to date": true, "updated": true, "check failed": true, "fetch failed": true,
+	"verify failed": true, "selftest failed": true, "install failed": true, "skipped": true,
+	"rolled back": true, "waiting": true,
+}
 
 // CheckIn tells the fleet page at url that this box is alive: the version
 // it runs, how many seconds it has been up, how its last update wake
@@ -49,12 +61,19 @@ func inUse(dir, version string) string {
 }
 
 func checkIn(dir, url, healthPath, version string, uptime int) error {
+	result := readState(dir).LastResult
+	if !results[result] {
+		result = ""
+	}
 	body, _ := json.Marshal(struct { // never fails
 		Version    string  `json:"version"`
 		Uptime     int     `json:"uptime_s"`
 		LastResult string  `json:"last_result"`
 		Health     *health `json:"health"`
-	}{version, min(max(uptime, 0), maxUptime), readState(dir).LastResult, readHealth(healthPath)})
+	}{version, min(max(uptime, 0), maxUptime), result, readHealth(healthPath)})
+	if len(body) > checkinBodyLimit {
+		return fmt.Errorf("a check-in of %d bytes is over the fleet page's %d", len(body), checkinBodyLimit)
+	}
 	_, err := post(dir, url, "application/json", body)
 	return err
 }
@@ -123,31 +142,39 @@ type healthFile struct {
 // wrong.
 var lastErrors = map[string]bool{"none": true, "db": true, "network": true, "dns": true, "scan": true}
 
-// readHealthFile reads health.json at path. A file that is missing, too
-// large, damaged, or holds a word for an error that isn't one of the five
-// is no file at all.
-func readHealthFile(path string) (healthFile, bool) {
+// errDamaged marks a health file that is there but can't be used.
+var errDamaged = errors.New("damaged")
+
+// readHealthFile reads health.json at path. A file that is missing, not a
+// plain file, too large, damaged, or holds a word for an error that isn't
+// one of the five is no file at all, and the error says which. One the
+// update account may not read, as on a box whose image keeps the measuring
+// account's folder to itself, is os.ErrPermission.
+func readHealthFile(path string) (healthFile, error) {
 	var h healthFile
 	if path == "" {
-		return h, false
+		return h, os.ErrNotExist
 	}
-	f, err := os.Open(path)
+	f, _, err := openRegular(path)
 	if err != nil {
-		return h, false
+		return h, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, 4<<10))
-	if err != nil || json.Unmarshal(data, &h) != nil || !lastErrors[h.LastError] {
-		return healthFile{}, false
+	if err != nil {
+		return h, err
 	}
-	return h, true
+	if json.Unmarshal(data, &h) != nil || !lastErrors[h.LastError] {
+		return healthFile{}, fmt.Errorf("%s: %w", path, errDamaged)
+	}
+	return h, nil
 }
 
 // readHealth returns what a check-in says of the health file at path, or
 // nil when there is none yet.
 func readHealth(path string) *health {
-	h, ok := readHealthFile(path)
-	if !ok {
+	h, err := readHealthFile(path)
+	if err != nil {
 		return nil
 	}
 	return &health{

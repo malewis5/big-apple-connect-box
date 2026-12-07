@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,15 +26,39 @@ var now = time.Now
 
 // boxKey returns this box's private key. Its seed is made from
 // crypto/rand the first time it is needed and kept in the file key, which
-// only the update account can read. The key is all that tells the fleet
-// page one box from another, so it is the box's only secret. A key file
-// that is damaged is replaced, and the box is then a new box.
+// only the update account may read: a key file open to anyone else is
+// closed to them first. The key is all that tells the fleet page one box
+// from another, so it is the box's only secret. A key file that can't be
+// read is an error, never a reason for a new identity; only one whose
+// contents are damaged is replaced, and the box is then a new box.
 func boxKey(dir string) (ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, "key")
-	if saved, err := os.ReadFile(path); err == nil && validSeed.Match(saved) {
-		seed, _ := hex.DecodeString(string(saved)) // never fails: checked above
-		return ed25519.NewKeyFromSeed(seed), nil
+	f, info, err := openRegular(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return newKey(path)
 	}
+	if err != nil {
+		return nil, fmt.Errorf("the box's key: %w", err)
+	}
+	defer f.Close()
+	if info.Mode().Perm() != 0o600 {
+		if err := f.Chmod(0o600); err != nil {
+			return nil, fmt.Errorf("the box's key: %w", err)
+		}
+	}
+	saved, err := io.ReadAll(io.LimitReader(f, 2*ed25519.SeedSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("the box's key: %w", err)
+	}
+	if !validSeed.Match(saved) {
+		return newKey(path)
+	}
+	seed, _ := hex.DecodeString(string(saved)) // never fails: checked above
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// newKey makes a key and saves its seed at path.
+func newKey(path string) (ed25519.PrivateKey, error) {
 	seed := make([]byte, ed25519.SeedSize)
 	rand.Read(seed) // never fails
 	if err := writeFile(path, []byte(hex.EncodeToString(seed)), 0o600); err != nil {

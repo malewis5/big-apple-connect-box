@@ -11,9 +11,11 @@ import (
 
 // install fetches release tag, has it test itself if test is true, and
 // makes it the version the box runs. The version it replaces is kept, as
-// previous. It returns the phrase for how it ended, and the error for the
-// log.
-func install(dir string, repo Repo, tag string, test bool) (string, error) {
+// previous. The switch is saved in s as pending before it is made, with
+// the last good ping in the health file at healthPath, so that a box cut
+// off at any point still watches the new release and can go back. It
+// returns the phrase for how it ended, and the error for the log.
+func install(dir, healthPath string, repo Repo, tag string, test bool, s *state) (string, error) {
 	// The program asking may not be the one in use. Never go back from
 	// the one in use, or install it over itself.
 	current, err := os.Readlink(filepath.Join(dir, "stable"))
@@ -39,14 +41,34 @@ func install(dir string, repo Repo, tag string, test bool) (string, error) {
 			return "selftest failed", err
 		}
 	}
-	err = link(dir, "previous", current)
-	if err == nil {
-		err = link(dir, "stable", filepath.Join("versions", tag))
-	}
-	if err != nil {
+	if err := link(dir, "previous", current); err != nil {
 		return "install failed", err
 	}
+	s.PendingTag, s.PendingSince, s.PendingWakes, s.PendingBaseline = tag, now(), 0, ""
+	if h, err := readHealthFile(healthPath); err == nil {
+		s.PendingBaseline = h.LastPingOKAt
+	}
+	if err := s.write(dir); err != nil {
+		s.clearPending()
+		return "install failed", err
+	}
+	target := filepath.Join("versions", tag)
+	if err := link(dir, "stable", target); err != nil {
+		// The link may be in place though putting it on disk failed: then
+		// the release is in use, and stays pending.
+		if points(dir, "stable", target) {
+			return "updated", err
+		}
+		s.clearPending()
+		return "install failed", errors.Join(err, s.write(dir))
+	}
 	return "updated", prune(dir)
+}
+
+// points reports whether dir/name is a link to target.
+func points(dir, name, target string) bool {
+	linked, err := os.Readlink(filepath.Join(dir, name))
+	return err == nil && linked == target
 }
 
 // link makes dir/name a link to target, in one step: a new link is renamed

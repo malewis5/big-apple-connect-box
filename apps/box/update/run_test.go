@@ -1,8 +1,11 @@
 package update
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,4 +101,69 @@ func TestStagger(t *testing.T) {
 	}
 	wakeAt(102*time.Hour, "v0.1.3", "updated")
 	runs(t, dir, "v0.1.3")
+}
+
+// latestCounting stands in for GitHub with latest as the latest release,
+// and counts the times it is asked.
+func latestCounting(t *testing.T, latest string) *int {
+	t.Helper()
+	asked := new(int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*asked++
+		w.Header().Set("Location", "http://"+r.Host+"/"+repo+"/releases/tag/"+latest)
+		w.WriteHeader(http.StatusFound)
+	}))
+	old := site
+	site = server.URL
+	t.Cleanup(func() { site = old; server.Close() })
+	return asked
+}
+
+// Waking every hour, as the update unit does, a box installs a release in
+// the first wake after its turn comes, not at the next daily check, and
+// asks GitHub again only then: once more, to be sure the release is still
+// the latest.
+func TestStaggerHourly(t *testing.T) {
+	trusting(t)
+	t0 := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
+	dir := box(t, "v0.1.1", "v0.1.2")
+	keyed(t, dir) // its turn comes 31 hours after a release is first seen
+	asked := latestCounting(t, "v0.1.2")
+	health := filepath.Join(t.TempDir(), "health.json")
+	for hour := 0; hour <= 40; hour++ {
+		when := t0.Add(time.Duration(hour) * time.Hour)
+		at(t, when)
+		os.WriteFile(health, []byte(pingAt(when.Add(-time.Minute))), 0o644) // pinging every minute
+		if err := Run(dir, health, Repo{Name: repo}, inUse(dir, "v0.1.1")); err != nil {
+			t.Fatalf("hour %d: %v", hour, err)
+		}
+		want := "v0.1.1"
+		if hour >= 31 {
+			want = "v0.1.2"
+		}
+		if target, _ := os.Readlink(filepath.Join(dir, "stable")); filepath.Base(target) != want {
+			t.Fatalf("hour %d: on %s, want %s", hour, target, want)
+		}
+	}
+	if *asked != 3 { // at 0h and 24h, the daily checks, and at 31h
+		t.Errorf("GitHub asked %d times, want 3", *asked)
+	}
+}
+
+// A box that can't read its key can't tell its turn, so it keeps waiting
+// rather than go first, and says why.
+func TestStaggerWithoutAKey(t *testing.T) {
+	trusting(t)
+	github(t, "SITE/owner/box/releases/tag/v0.1.2")
+	dir := box(t, "v0.1.1", "v0.1.2")
+	os.Remove(filepath.Join(dir, "key"))
+	os.Mkdir(filepath.Join(dir, "key"), 0o700)
+	err := Run(dir, "", Repo{Name: repo}, "v0.1.1")
+	if err == nil || !strings.Contains(err.Error(), "turn") {
+		t.Errorf("error %v, want one about the box's turn", err)
+	}
+	runs(t, dir, "v0.1.1")
+	if s := readState(dir); s.LastResult != "waiting" {
+		t.Errorf("state %+v, want waiting", s)
+	}
 }

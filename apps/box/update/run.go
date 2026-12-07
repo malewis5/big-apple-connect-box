@@ -4,7 +4,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 )
 
@@ -29,12 +28,14 @@ func Run(dir, healthPath string, repo Repo, version string) error {
 // since a self-test must not start another, and it doesn't wait its turn.
 func wake(dir, healthPath string, repo Repo, version string, test bool) error {
 	s := readState(dir)
-	if rolledBack, err := confirm(dir, healthPath, &s); rolledBack || err != nil {
+	if stop, err := confirm(dir, healthPath, &s); stop || err != nil {
 		return errors.Join(err, s.write(dir))
 	}
 	// A last check in the future is a clock that was wrong. It must not
-	// put off the next check.
-	if since := now().Sub(s.LastCheck); since >= 0 && since < checkEvery {
+	// put off the next check. A box waiting its turn for a release asks
+	// again in the first wake after its turn comes, not a day later.
+	since := now().Sub(s.LastCheck)
+	if since >= 0 && since < checkEvery && !(s.LastResult == "waiting" && s.turnCome(dir)) {
 		fmt.Printf("checked %s ago; the next check is a day after that\n", since.Round(time.Second))
 		return s.write(dir)
 	}
@@ -47,18 +48,19 @@ func wake(dir, healthPath string, repo Repo, version string, test bool) error {
 		s.LastCheck, s.LastResult = now(), "up to date"
 	case s.Strikes[tag] >= maxStrikes:
 		s.LastCheck, s.LastResult = now(), "skipped"
-	case test && !s.turn(dir, tag):
-		s.LastCheck, s.LastResult = now(), "waiting"
 	default:
+		if test {
+			if due, keyErr := s.turn(dir, tag); keyErr != nil || !due {
+				s.LastCheck, s.LastResult, err = now(), "waiting", keyErr
+				break
+			}
+		}
 		// A failed install waits a day too, whatever went wrong, so that a
 		// box downloads a release at most once a day.
 		s.LastCheck = now()
-		s.LastResult, err = install(dir, repo, tag, test)
-		switch s.LastResult {
-		case "updated":
-			s.PendingTag, s.PendingSince = tag, now()
-		case "selftest failed":
-			// A release that fails its own test here three times is left alone.
+		s.LastResult, err = install(dir, healthPath, repo, tag, test, &s)
+		// A release that fails its own test here three times is left alone.
+		if s.LastResult == "selftest failed" {
 			s.Strikes[tag]++
 		}
 	}
@@ -70,19 +72,27 @@ func wake(dir, healthPath string, repo Repo, version string, test bool) error {
 	return errors.Join(err, s.write(dir))
 }
 
-// turn reports whether this box's turn for release tag has come: whether
-// its stagger delay has passed since the release was first seen. It notes
-// when a release is first seen. A box whose key can't be read waits no
-// turn, so that it never stops updating over it.
-func (s *state) turn(dir, tag string) bool {
+// turn reports whether this box's turn for release tag has come, and
+// notes when a release is first seen. A box whose key can't be read can't
+// tell its turn, so it keeps waiting: going first would undo the stagger.
+func (s *state) turn(dir, tag string) (bool, error) {
 	// A first sighting in the future is a clock that was wrong: start again.
 	if s.FirstSeenTag != tag || s.FirstSeenAt.After(now()) {
 		s.FirstSeenTag, s.FirstSeenAt = tag, now()
 	}
 	key, err := boxKey(dir)
 	if err != nil {
-		log.Printf("no key, so no turn to wait: %v", err)
-		return true
+		return false, fmt.Errorf("can't tell this box's turn: %w", err)
 	}
-	return now().Sub(s.FirstSeenAt) >= staggerDelay(key.Public().(ed25519.PublicKey))
+	return now().Sub(s.FirstSeenAt) >= staggerDelay(key.Public().(ed25519.PublicKey)), nil
+}
+
+// turnCome reports whether the turn of a box waiting for a release has
+// come, without changing anything.
+func (s state) turnCome(dir string) bool {
+	if s.FirstSeenTag == "" {
+		return false
+	}
+	due, err := s.turn(dir, s.FirstSeenTag)
+	return err == nil && due
 }

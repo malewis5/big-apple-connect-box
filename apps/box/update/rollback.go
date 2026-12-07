@@ -3,85 +3,130 @@ package update
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-// confirmWithin is how long a release just switched to has to show a good
-// ping before it is rolled back.
-const confirmWithin = 2 * time.Hour
+const (
+	// confirmWithin is how long a release just switched to has to show a
+	// good ping before it is rolled back.
+	confirmWithin = 2 * time.Hour
+	// confirmWakes is how many wakes after the switch must have seen no
+	// such ping too. The update unit wakes about once an hour, so a clock
+	// that jumps forward can't use up the two hours in one wake.
+	confirmWakes = 2
+)
+
+// errNoPrevious marks a box with nothing to go back to.
+var errNoPrevious = errors.New("there is no earlier version to go back to")
 
 // Rollback puts the box back on the version it ran before the last update.
 // The version it leaves gets the full count of strikes first, so that the
 // next wake doesn't install it again.
 func Rollback(dir string) error {
-	s := readState(dir)
-	if err := rollback(dir, &s); err != nil {
+	current, err := os.Readlink(filepath.Join(dir, "stable"))
+	if err != nil {
 		return err
 	}
-	return s.write(dir)
+	s := readState(dir)
+	return rollback(dir, &s, filepath.Base(current))
 }
 
-// rollback flips stable back to previous and records that in s, which the
-// caller saves. The version left gets its strikes in the saved state
-// before the flip, so a power cut between the two never leaves a box that
-// would install it again.
-func rollback(dir string, s *state) error {
+// rollback moves stable back to previous, away from release tag, and saves
+// that in s. Each step is saved before the next, so that a power cut at
+// any point leaves a box that finishes the job: tag's strikes first, so
+// that it is never installed again; then the flip; and only once stable is
+// seen to lead to previous does the release stop being pending.
+func rollback(dir string, s *state, tag string) error {
 	current, err := os.Readlink(filepath.Join(dir, "stable"))
 	if err != nil {
 		return err
 	}
 	previous, err := os.Readlink(filepath.Join(dir, "previous"))
-	if err != nil || previous == current {
-		return errors.New("there is no earlier version to go back to")
+	if errors.Is(err, os.ErrNotExist) || (err == nil && previous == current) {
+		return errNoPrevious
 	}
-	s.Strikes[filepath.Base(current)] = maxStrikes
-	s.LastResult = "rolled back"
-	s.PendingTag, s.PendingSince = "", time.Time{}
+	if err != nil {
+		return err
+	}
+	s.Strikes[tag] = maxStrikes
 	if err := s.write(dir); err != nil {
 		return err
 	}
-	if err := link(dir, "stable", previous); err != nil {
+	err = link(dir, "stable", previous)
+	if !points(dir, "stable", previous) {
+		return errors.Join(err, errors.New("stable still leads to "+current))
+	}
+	s.clearPending()
+	s.LastResult = "rolled back"
+	if err := s.write(dir); err != nil {
 		return err
 	}
-	fmt.Printf("now on %s; %s won't be installed again\n", previous, filepath.Base(current))
+	fmt.Printf("now on %s; %s won't be installed again\n", previous, tag)
 	return nil
 }
 
-// confirm settles a pending release. A good ping after the switch, in the
-// health file at healthPath, confirms it. With none two hours after the
-// switch the box rolls back on its own, and confirm reports true. A box
-// no longer on the pending release has nothing to settle.
-func confirm(dir, healthPath string, s *state) (rolledBack bool, err error) {
+// confirm settles a pending release, and reports whether the wake should
+// stop there. A good ping made by the release confirms it: one in the
+// health file at healthPath that is later than the switch, not later than
+// now, and not the one the file showed at the switch. With none two hours
+// and two wakes after the switch, the box rolls back. A health file the
+// update account may not read can't show anything, so the release is
+// kept, unwatched. A box that is no longer on the pending release was
+// moved off it by the update unit, because the release couldn't even
+// start, or by a rollback that was cut off: either way the release failed.
+func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 	if s.PendingTag == "" {
 		return false, nil
 	}
-	current, _ := os.Readlink(filepath.Join(dir, "stable"))
-	if current != filepath.Join("versions", s.PendingTag) {
-		s.PendingTag, s.PendingSince = "", time.Time{}
-		return false, nil
+	current, err := os.Readlink(filepath.Join(dir, "stable"))
+	if err != nil {
+		return true, fmt.Errorf("can't tell whether %s is in use: %w", s.PendingTag, err)
 	}
-	// A switch in the future is a clock that was wrong: start the wait now.
+	if current != filepath.Join("versions", s.PendingTag) {
+		fmt.Printf("the box was moved off %s, to %s; it won't be installed again\n", s.PendingTag, current)
+		s.Strikes[s.PendingTag] = maxStrikes
+		s.LastResult = "rolled back"
+		s.clearPending()
+		return true, nil
+	}
+	s.PendingWakes++
+	// A switch in the future is a clock that went back: start the wait now.
 	if s.PendingSince.After(now()) {
 		s.PendingSince = now()
 	}
-	if h, ok := readHealthFile(healthPath); ok {
-		if ping, err := time.Parse(time.RFC3339, h.LastPingOKAt); err == nil && ping.After(s.PendingSince) {
-			fmt.Printf("%s has pinged since the switch; it stays\n", s.PendingTag)
-			s.PendingTag, s.PendingSince = "", time.Time{}
-			return false, nil
-		}
-	}
-	if now().Sub(s.PendingSince) < confirmWithin {
+	h, err := readHealthFile(healthPath)
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		log.Printf("can't read the health file (%v), so %s stays without being checked", err, s.PendingTag)
+		s.clearPending()
+		return false, nil
+	case err == nil && pinged(h, s):
+		fmt.Printf("%s has pinged since the switch; it stays\n", s.PendingTag)
+		s.clearPending()
 		return false, nil
 	}
-	fmt.Printf("%s hasn't pinged in the %s since the switch; going back\n", s.PendingTag, confirmWithin)
-	if err := rollback(dir, s); err != nil {
+	if now().Sub(s.PendingSince) < confirmWithin || s.PendingWakes < confirmWakes {
+		return false, nil
+	}
+	tag := s.PendingTag
+	fmt.Printf("%s hasn't pinged in the %s since the switch; going back\n", tag, confirmWithin)
+	switch err := rollback(dir, s, tag); {
+	case errors.Is(err, errNoPrevious):
 		// Asking again each wake would change nothing.
-		tag := s.PendingTag
-		s.PendingTag, s.PendingSince = "", time.Time{}
-		return false, fmt.Errorf("roll back %s: %w", tag, err)
+		s.clearPending()
+		return true, fmt.Errorf("roll back %s: %w", tag, err)
+	case err != nil:
+		return true, fmt.Errorf("roll back %s, to be tried again next wake: %w", tag, err)
 	}
 	return true, nil
+}
+
+// pinged reports whether h shows a good ping made since the switch in s.
+func pinged(h healthFile, s *state) bool {
+	ping, err := time.Parse(time.RFC3339, h.LastPingOKAt)
+	return err == nil && h.LastPingOKAt != s.PendingBaseline &&
+		ping.After(s.PendingSince) && !ping.After(now())
 }

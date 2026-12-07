@@ -1,6 +1,7 @@
 package update
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -125,5 +126,60 @@ func TestUploadOutboxUnreachable(t *testing.T) {
 	}
 	if err := UploadOutbox(t.TempDir(), dir, ""); err != nil {
 		t.Errorf("no address: error %v", err)
+	}
+}
+
+// The fleet page takes at most 512 KiB a file.
+func TestUploadLimit(t *testing.T) {
+	if uploadLimit != 512<<10 {
+		t.Errorf("limit %d, want 512 KiB", uploadLimit)
+	}
+}
+
+// Only plain files in the outbox are sent: not a link to a file elsewhere,
+// which could be anything the update account can read, and not a pipe,
+// which would hold up the wake. They stay where they are.
+func TestUploadOutboxBoundary(t *testing.T) {
+	var sent []string
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, string(body))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	secret := filepath.Join(t.TempDir(), "key")
+	os.WriteFile(secret, []byte("secret"), 0o600)
+	dir := outbox(t, "3-scan.json.gz")
+	os.Symlink(secret, filepath.Join(dir, "1-scan.json.gz"))
+	if err := mkfifo(filepath.Join(dir, "2-scan.json.gz")); err != nil {
+		t.Skip(err)
+	}
+	err := UploadOutbox(t.TempDir(), dir, url)
+	if err == nil || !errors.Is(err, errNotRegular) {
+		t.Errorf("error %v, want refusals of the link and the pipe", err)
+	}
+	if !reflect.DeepEqual(sent, []string{"3-scan.json.gz"}) {
+		t.Errorf("sent %q, want only the plain file", sent)
+	}
+	if got := left(t, dir); !reflect.DeepEqual(got, []string{"1-scan.json.gz", "2-scan.json.gz"}) {
+		t.Errorf("left %q", got)
+	}
+}
+
+// A file the measuring account replaced while it was being sent is not the
+// one the page kept, so it stays for the next wake.
+func TestUploadOutboxReplacedMeanwhile(t *testing.T) {
+	var dir string
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		name := filepath.Join(dir, "1-scan.json.gz")
+		os.Remove(name)
+		os.WriteFile(name, []byte("newer"), 0o644)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	dir = outbox(t, "1-scan.json.gz")
+	if err := UploadOutbox(t.TempDir(), dir, url); err == nil || !strings.Contains(err.Error(), "replaced") {
+		t.Errorf("error %v, want one about the replaced file", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "1-scan.json.gz")); string(got) != "newer" {
+		t.Errorf("outbox file %q, want the newer one kept", got)
 	}
 }

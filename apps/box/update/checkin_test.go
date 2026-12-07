@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -218,5 +219,51 @@ func TestCheckInSendsTheVersionInUse(t *testing.T) {
 	CheckIn(dir, url, "", "v0.1.3", 1234)
 	if want := []string{"v0.1.3", "v0.1.4"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("sent versions %q, want %q", got, want)
+	}
+}
+
+// A health file that is a link or a pipe is no health file, and a pipe
+// never holds up the wake.
+func TestHealthFileBoundary(t *testing.T) {
+	real := healthJSON(t, `{"last_error":"none"}`)
+	link := filepath.Join(t.TempDir(), "health.json")
+	os.Symlink(real, link)
+	pipe := filepath.Join(t.TempDir(), "health.json")
+	if err := mkfifo(pipe); err != nil {
+		t.Skip(err)
+	}
+	for _, path := range []string{link, pipe} {
+		if _, err := readHealthFile(path); !errors.Is(err, errNotRegular) {
+			t.Errorf("%s: error %v, want not a regular file", path, err)
+		}
+		if h := readHealth(path); h != nil {
+			t.Errorf("%s: health %+v, want none", path, h)
+		}
+	}
+}
+
+// A state file damaged into saying something else as its last result
+// sends "", and a check-in over the fleet page's 2 KiB isn't sent.
+func TestCheckInHygiene(t *testing.T) {
+	var got []string
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = append(got, string(body))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	dir := t.TempDir()
+	state{LastResult: "dial tcp 192.168.0.1:443: refused"}.write(dir)
+	if err := checkIn(dir, url, "", "v0.1.3", 1); err != nil {
+		t.Fatal(err)
+	}
+	for phrase := range results {
+		state{LastResult: phrase}.write(dir)
+		checkIn(dir, url, "", "v0.1.3", 1)
+	}
+	if len(got) != 1+len(results) || !strings.Contains(got[0], `"last_result":""`) || strings.Contains(got[0], "192.168") {
+		t.Errorf("sent %q, want the damaged result as \"\" and every phrase as it is", got)
+	}
+	if err := checkIn(dir, url, "", strings.Repeat("v", checkinBodyLimit), 1); err == nil || len(got) != 1+len(results) {
+		t.Errorf("error %v, %d sent: want an oversized check-in refused unsent", err, len(got))
 	}
 }
