@@ -46,6 +46,10 @@ ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.ta
 # and lets the measuring account ping.
 [ -z "$root" ] || exit 0
 
+# Earlier versions kept the program here. Nothing runs it now, but it is on
+# root's PATH, where it would be taken for the program the box runs.
+rm -f "/usr/local/bin/$name"
+
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"
 /usr/lib/systemd/systemd-sysctl "/usr/lib/sysctl.d/$name.conf"

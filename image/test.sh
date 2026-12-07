@@ -21,7 +21,15 @@ trap cleanup EXIT
 xz -dc "$1" > "$work/box.img"
 loop=$(losetup --find --show --partscan --read-only "$work/box.img")
 mkdir "$work/root"
-mount -o ro "${loop}p2" "$work/root"
+# The partition's device can be missing for a moment after losetup returns,
+# while the kernel and udev read the partition table, so the mount is tried
+# again for up to ten seconds.
+tries=0
+until mount -o ro "${loop}p2" "$work/root"; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 10 ] || { echo "gave up: can't mount ${loop}p2" >&2; exit 1; }
+	sleep 1
+done
 cd "$work/root"
 
 failed=0

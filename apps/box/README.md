@@ -44,6 +44,8 @@ sudo sh install.sh
 - `big-apple-connect-box-update.timer` wakes the update program every hour.
 - Data is stored in `/var/lib/big-apple-connect-box/scans.db` and kept when
   `install.sh` runs again.
+- Earlier versions kept the program in `/usr/local/bin/big-apple-connect-box`.
+  `install.sh` removes that file: nothing runs it any more.
 
 With `DESTDIR` set, `install.sh` writes the same files under that folder and
 starts nothing. The golden image is built that way.
