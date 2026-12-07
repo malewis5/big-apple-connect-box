@@ -51,7 +51,7 @@ export async function readFleetEvents(most: number) {
 }
 
 // What a box's hash looks like. Nothing else is ever put into a key.
-export const isHash = (text: string) => /^[0-9a-f]{64}$/.test(text);
+const isHash = (text: string) => /^[0-9a-f]{64}$/.test(text);
 
 // Whether a box has checked in under this hash.
 export const hasBox = async (key: string) =>

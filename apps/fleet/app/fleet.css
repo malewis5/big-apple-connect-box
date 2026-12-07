@@ -17,7 +17,6 @@ body {
   --ui-primary-foreground: var(--vbg-surface-primary);
   --ui-ring: var(--vbg-focus);
   --ui-radius: var(--vbg-radius-small);
-  --ui-font-sans: var(--font-geist-sans);
   --ui-font-mono: var(--font-geist-mono);
 }
 

@@ -27,7 +27,7 @@ async function latestTag() {
 
 // The box's words for an update that did not go through. "skipped" means it
 // gave up on a release after three tries.
-export const failed = (result: string) =>
+const failed = (result: string) =>
   result.endsWith("failed") || result === "rolled back" || result === "skipped";
 
 // The mark a last result gets: a warning for a release given up on, a cross
