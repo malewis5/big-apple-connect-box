@@ -39,9 +39,67 @@ body {
   padding: 0;
 }
 
+/* A mark is a small drawing with its name beside it. The drawing is grey
+   unless its state has a colour: ink for good, amber for behind, red for a
+   failure. The name stays in the text's colour. */
+.vbg-custom-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+.vbg-viz-mark {
+  flex: none;
+  width: 0.875em;
+  height: 0.875em;
+  fill: none;
+  stroke: var(--vbg-text-secondary);
+  stroke-width: 1.5;
+}
+.vbg-viz-mark[data-of="ok"] {
+  stroke: var(--vbg-text-primary);
+}
+.vbg-viz-mark[data-of="behind"] {
+  stroke: var(--vbg-color-warning);
+}
+.vbg-viz-mark[data-of="failing"] {
+  stroke: var(--vbg-color-error);
+}
+
+/* The fleet as one bar. A part grows with its count but is never narrower
+   than its name, and a gap the colour of the page keeps the parts apart. */
+.vbg-custom-split {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vbg-custom-split > li {
+  display: grid;
+  flex: 1 1 0;
+  gap: var(--vbg-space-2);
+  font-size: var(--vbg-type-compact);
+}
+.vbg-custom-split .vbg-custom-mark {
+  padding-inline-end: var(--vbg-space-3);
+}
+.vbg-custom-split > li > [data-of] {
+  padding: var(--vbg-space-1) var(--vbg-space-2);
+  background: var(--vbg-text-primary);
+  color: var(--vbg-surface-primary);
+  font-weight: var(--vbg-weight-medium);
+}
+.vbg-custom-split > li > [data-of="behind"] {
+  background: var(--vbg-color-warning);
+}
+.vbg-custom-split > li > [data-of="stale"] {
+  background: var(--vbg-text-secondary);
+}
+
 /* The default look has nothing for a timeline yet. Each event is its words,
-   with the hour and the box under them, and a dot beside them with a line
-   down to the next event's dot. */
+   with the hour and the box under them, and its mark beside them with a line
+   down to the next event's mark. */
 [data-slot="timeline-item"] {
   position: relative;
   display: grid;
@@ -62,18 +120,16 @@ body {
 [data-slot="timeline-marker"],
 [data-slot="timeline-connector"] {
   position: absolute;
-  top: var(--vbg-space-2);
+  top: var(--vbg-space-1);
   left: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--vbg-border-strong);
+  /* The page's colour behind the mark, so the line stops short of it. */
+  background: var(--vbg-surface-primary);
+  line-height: 1;
 }
 [data-slot="timeline-connector"] {
-  left: 3px;
+  left: 0.4em;
   width: 1px;
   height: 100%;
-  border-radius: 0;
   background: var(--vbg-border-default);
 }
 [data-slot="timeline-item"]:last-child > [data-slot="timeline-connector"] {

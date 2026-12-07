@@ -3,6 +3,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import Link from "next/link";
 import { duration, readFleet, STALE_HOURS } from "./fleet";
 import { Frame } from "./frame";
+import { Mark } from "./mark";
 
 // The table can show every box or only those with one of the marks. Which one
 // is in the address (/?show=stale), so it can be bookmarked and sent.
@@ -13,24 +14,36 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
   const asked = (await searchParams).show;
   const show: Show = asked && asked in SHOW ? (asked as Show) : "all";
   const { boxes, latest } = await readFleet();
-  if (boxes.length === 0) return <p>No box has checked in yet.</p>;
+  if (boxes.length === 0) return <Mark of="stale">No boxes</Mark>;
   const shown = show === "all" ? boxes : boxes.filter((box) => box[show]);
-  const behind = boxes.filter((box) => box.behind).length;
-  const counts = {
-    Boxes: boxes.length,
-    "Up to date": boxes.length - behind,
-    Behind: behind,
-    Stale: boxes.filter((box) => box.stale).length,
-  };
+  // The fleet's split. A box counts once: a stale one's version is old news.
+  const stale = boxes.filter((box) => box.stale).length;
+  const behind = boxes.filter((box) => box.behind && !box.stale).length;
+  const split = [
+    { of: "ok", name: "Up to date", count: boxes.length - behind - stale },
+    { of: "behind", name: "Behind", count: behind },
+    { of: "stale", name: `Stale ${STALE_HOURS} h+`, count: stale },
+  ] as const;
   return (
     <div className="vbg-stack" data-gap="group">
-      <div className="vbg-stat-strip">
-        {Object.entries(counts).map(([label, count]) => (
-          <div className="vbg-stat" key={label}>
-            <p className="vbg-stat-label">{label}</p>
-            <p className="vbg-stat-value">{count}</p>
-          </div>
-        ))}
+      <div className="vbg-stack" data-gap="tight">
+        <p className="vbg-cluster vbg-label">
+          <span>{boxes.length === 1 ? "1 box" : `${boxes.length} boxes`}</span>
+          {latest && <span>Latest {latest}</span>}
+        </p>
+        {/* One bar for the whole fleet. Each part is as wide as its share,
+            with its count on it and its name under it. */}
+        <ul className="vbg-custom-split">
+          {split.map(
+            ({ of, name, count }) =>
+              count > 0 && (
+                <li key={of} style={{ flexGrow: count }}>
+                  <span data-of={of}>{count}</span>
+                  <Mark of={of}>{name}</Mark>
+                </li>
+              ),
+          )}
+        </ul>
       </div>
       {/* Each tab is a link, so choosing one loads the page with that address. */}
       <Tabs value={show}>
@@ -48,11 +61,6 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
           <ScrollArea>
             <ScrollAreaViewport className="vbg-table-wrap" role="region" aria-label="Boxes">
               <ScrollAreaContent render={<table />}>
-                <caption>
-                  {shown.length === 1 ? "1 box" : `${shown.length} boxes`}, most recently seen first. The latest
-                  release is {latest ?? "unknown"}. Stale means no check-in for {STALE_HOURS} hours; failing means
-                  the last update did not go through.
-                </caption>
                 <thead>
                   <tr>
                     <th scope="col">Box</th>
@@ -67,21 +75,26 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
                   </tr>
                 </thead>
                 <tbody>
+                  {shown.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>
+                        <Mark of="ok">None {show}</Mark>
+                      </td>
+                    </tr>
+                  )}
                   {shown.map((box) => (
                     <tr key={box.key}>
                       <th scope="row" className="vbg-mono">
                         <Link href={`/box/${box.key}`}>{box.key.slice(0, 8)}</Link>
                       </th>
                       <td>
-                        {box.version}
-                        {box.behind && <strong> behind</strong>}
+                        {box.version} {box.behind && <Mark of="behind">behind</Mark>}
                       </td>
                       <td className="vbg-numeric">
-                        {box.stale && <strong>stale </strong>}
-                        <time dateTime={box.last_seen}>{box.age} h ago</time>
+                        {box.stale && <Mark of="stale">stale</Mark>} <time dateTime={box.last_seen}>{box.age} h ago</time>
                       </td>
                       <td className="vbg-numeric">{duration(box.uptime_s)}</td>
-                      <td>{box.last_result}</td>
+                      <td>{box.failing ? <Mark of="failing">{box.last_result}</Mark> : box.last_result}</td>
                     </tr>
                   ))}
                 </tbody>

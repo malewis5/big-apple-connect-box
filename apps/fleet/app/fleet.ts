@@ -25,6 +25,9 @@ async function latestTag() {
   return response?.headers.get("location")?.match(LATEST)?.[1] ?? null;
 }
 
+// The box's words for an update that did not go through.
+export const failed = (result: string) => result.endsWith("failed") || result === "rolled back";
+
 // The latest release and every box, each with the three things the pages mark.
 export async function readFleet() {
   const [boxes, latest] = await Promise.all([readBoxes(), latestTag()]);
@@ -35,8 +38,7 @@ export async function readFleet() {
       // Digits compare as numbers, so v0.1.9 is behind v0.1.10.
       behind: latest !== null && box.version.localeCompare(latest, "en", { numeric: true }) < 0,
       stale: box.age > STALE_HOURS,
-      // The box's words for an update that did not go through.
-      failing: box.last_result.endsWith("failed") || box.last_result === "rolled back",
+      failing: failed(box.last_result),
     })),
   };
 }
