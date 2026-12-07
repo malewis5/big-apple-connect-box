@@ -5,17 +5,13 @@ import { Events, hour } from "../../events";
 import { duration, readFleet, resultMark } from "../../fleet";
 import { Frame } from "../../frame";
 import { Mark } from "../../mark";
-import { isHash, readHistory } from "../../store";
+import { readHistory } from "../../store";
 
 export const metadata = { title: "Box | Big Apple Connect Box" };
 
 // A date or an hour as its day: "3 Dec".
 const dayOf = (at: string) =>
   new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-
-// A day's check-ins in words: "3 Dec: 24 check-ins".
-const said = ({ date, count }: { date: string; count: number }) =>
-  `${dayOf(date)}: ${count} check-in${count === 1 ? "" : "s"}`;
 
 // One fact about the box as a tile: its name, its value and, under the value,
 // a mark or the exact hour.
@@ -31,8 +27,6 @@ function Fact({ label, detail, children }: { label: string; detail?: React.React
 
 async function Box({ params }: { params: Promise<{ hash: string }> }) {
   const { hash } = await params;
-  // Checked before the store is asked. A hash no box has gets the same answer.
-  if (!isHash(hash)) notFound();
   const [{ boxes, latest }, history] = await Promise.all([readFleet(), readHistory(hash)]);
   const box = boxes.find((box) => box.key === hash);
   if (!box || !history) notFound();
@@ -103,7 +97,9 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
                 <TooltipTrigger>
                   <span style={{ height: `${(Math.min(day.count, 24) / 24) * 100}%` }} />
                 </TooltipTrigger>
-                <TooltipContent>{said(day)}</TooltipContent>
+                <TooltipContent>
+                  {`${dayOf(day.date)}: ${day.count} check-in${day.count === 1 ? "" : "s"}`}
+                </TooltipContent>
               </Tooltip>
             ))}
           </div>
