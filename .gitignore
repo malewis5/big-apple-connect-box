@@ -16,6 +16,11 @@ node_modules/
 bin/
 dist/
 
+# What Next.js and TypeScript write in apps/web and apps/fleet
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
 # Blender output; rebuilt by design/box/build_box.py
 design/box/out/
 
