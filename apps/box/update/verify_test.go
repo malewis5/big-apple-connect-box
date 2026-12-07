@@ -1,6 +1,7 @@
 package update
 
 import (
+	_ "embed"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -20,16 +21,15 @@ const (
 	amd64     = "0e2f525cf486cddca4939df0e0cf1cf57a9310c5501660a332b1d84d1f483e87"
 )
 
+//go:embed testdata/attestation.json
+var attestation []byte
+
 func savedRoot(string) (root.TrustedMaterial, error) {
 	return root.NewTrustedRootFromPath("testdata/trusted_root.json")
 }
 
 func TestCheckAttestation(t *testing.T) {
 	trusted, err := savedRoot("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	attestation, err := os.ReadFile("testdata/attestation.json")
 	if err != nil {
 		t.Fatal(err)
 	}

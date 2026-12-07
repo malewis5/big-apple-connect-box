@@ -38,16 +38,16 @@ func TestMakeSummary(t *testing.T) {
 
 	s := makeSummary("ndt-mlab1-lga05.mlab-oti.measurement-lab.org", results)
 
-	checkText(t, "ServerFQDN", s.ServerFQDN, "ndt-mlab1-lga05.mlab-oti.measurement-lab.org")
-	checkText(t, "ServerIP", s.ServerIP, "2001:db8::7")
-	checkText(t, "ClientIP", s.ClientIP, "2001:db8::5")
-	checkText(t, "DownloadUUID", s.DownloadUUID, "dl-uuid")
-	checkNumber(t, "DownloadThroughput", s.DownloadThroughput, 100)
-	checkNumber(t, "DownloadLatency", s.DownloadLatency, 12.5)
-	checkNumber(t, "DownloadRetransmission", s.DownloadRetransmission, 1)
-	checkText(t, "UploadUUID", s.UploadUUID, "ul-uuid")
-	checkNumber(t, "UploadThroughput", s.UploadThroughput, 20)
-	checkNumber(t, "UploadLatency", s.UploadLatency, 15)
+	check(t, "ServerFQDN", s.ServerFQDN, "ndt-mlab1-lga05.mlab-oti.measurement-lab.org")
+	check(t, "ServerIP", s.ServerIP, "2001:db8::7")
+	check(t, "ClientIP", s.ClientIP, "2001:db8::5")
+	check(t, "DownloadUUID", s.DownloadUUID, "dl-uuid")
+	check(t, "DownloadThroughput", s.DownloadThroughput, 100)
+	check(t, "DownloadLatency", s.DownloadLatency, 12.5)
+	check(t, "DownloadRetransmission", s.DownloadRetransmission, 1)
+	check(t, "UploadUUID", s.UploadUUID, "ul-uuid")
+	check(t, "UploadThroughput", s.UploadThroughput, 20)
+	check(t, "UploadLatency", s.UploadLatency, 15)
 }
 
 // When nothing ran, every value is unset rather than zero.
@@ -70,7 +70,7 @@ func TestMakeSummaryPartial(t *testing.T) {
 	if s.DownloadThroughput != nil || s.DownloadRetransmission != nil {
 		t.Errorf("throughput %v, retransmission %v: want both unset", s.DownloadThroughput, s.DownloadRetransmission)
 	}
-	checkNumber(t, "DownloadLatency", s.DownloadLatency, 0)
+	check(t, "DownloadLatency", s.DownloadLatency, 0)
 	if s.DownloadUUID != nil || s.ClientIP != nil || s.UploadThroughput != nil {
 		t.Errorf("got %+v: want no UUID, address or upload", s)
 	}
@@ -86,23 +86,16 @@ func TestMakeSummaryCutsServerText(t *testing.T) {
 		spec.TestDownload: {ConnectionInfo: info},
 		spec.TestUpload:   {ConnectionInfo: info},
 	})
-	checkText(t, "ServerFQDN", s.ServerFQDN, long[:64])
-	checkText(t, "DownloadUUID", s.DownloadUUID, long[:64])
-	checkText(t, "UploadUUID", s.UploadUUID, long[:64])
-	checkText(t, "ServerIP", s.ServerIP, host)
+	check(t, "ServerFQDN", s.ServerFQDN, long[:64])
+	check(t, "DownloadUUID", s.DownloadUUID, long[:64])
+	check(t, "UploadUUID", s.UploadUUID, long[:64])
+	check(t, "ServerIP", s.ServerIP, host)
 	if s.ClientIP != nil {
 		t.Errorf("ClientIP = %q, want it unset", *s.ClientIP)
 	}
 }
 
-func checkText(t *testing.T, name string, got *string, want string) {
-	t.Helper()
-	if got == nil || *got != want {
-		t.Errorf("%s = %v, want %q", name, deref(got), want)
-	}
-}
-
-func checkNumber(t *testing.T, name string, got *float64, want float64) {
+func check[T comparable](t *testing.T, name string, got *T, want T) {
 	t.Helper()
 	if got == nil || *got != want {
 		t.Errorf("%s = %v, want %v", name, deref(got), want)

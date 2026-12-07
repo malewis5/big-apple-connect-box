@@ -143,10 +143,6 @@ func TestInstallCutOff(t *testing.T) {
 // that would pass the self-test, beside a real attestation that is for
 // another file. It is deleted, not run, and stable never leads to it.
 func TestInstallWrongProgram(t *testing.T) {
-	attestation, err := os.ReadFile("testdata/attestation.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	downloads(t, nil) // and the true release can't be fetched in its place
 	dir := box(t, "v0.1.1")
 	found := filepath.Join(dir, "versions", "v1.2.3")
@@ -163,10 +159,6 @@ func TestInstallWrongProgram(t *testing.T) {
 // A download that arrives but isn't vouched for is told apart from one that
 // doesn't arrive.
 func TestInstallUnverified(t *testing.T) {
-	attestation, err := os.ReadFile("testdata/attestation.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	downloads(t, map[string]http.HandlerFunc{
 		program + "_linux_" + runtime.GOARCH: text("changed"),
 		attestedBy:                           text(string(attestation)),
