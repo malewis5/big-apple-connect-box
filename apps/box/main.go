@@ -41,6 +41,11 @@ var (
 	ownerID = "29663600"
 )
 
+// checkinURL is where a box tells the fleet page that it is alive.
+// Release builds set it with -ldflags "-X main.checkinURL=<address>". A
+// build without it tells nobody.
+var checkinURL string
+
 func main() {
 	log.SetFlags(0)
 	err := start(os.Args[1:])
@@ -56,13 +61,14 @@ func main() {
 }
 
 // start does what the arguments ask for: a scan when there are none, a
-// round of pings for "ping", one wake of the updater for "update", in the
-// folder it is run from, and a look at the latest release for
-// "update --check". "update --rollback" goes back to the version before
-// this one. "selftest" is run by the updater, on a release it has just
-// fetched. "version" prints the version and nothing more: the update unit
-// runs it to see whether the program can start at all. Anything else is
-// an error, so that a mistyped argument never runs a speed test.
+// round of pings for "ping", a check-in and one wake of the updater for
+// "update", in the folder it is run from, and a look at the latest
+// release for "update --check". "update --rollback" goes back to the
+// version before this one. "selftest" is run by the updater, on a release
+// it has just fetched. "version" prints the version and nothing more: the
+// update unit runs it to see whether the program can start at all.
+// Anything else is an error, so that a mistyped argument never runs a
+// speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
@@ -75,6 +81,10 @@ func start(args []string) error {
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
+		// The fleet page is told first, so that it hears from a box even
+		// when the update then fails. An uptime that can't be read is 0.
+		up, _ := uptime(system{})
+		update.CheckIn(".", checkinURL, version, int(up))
 		return update.Run(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
 		return update.Rollback(".")
