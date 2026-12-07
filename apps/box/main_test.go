@@ -338,11 +338,30 @@ func TestRunTestCannotConnect(t *testing.T) {
 	}
 }
 
+// "version" prints the version and does nothing else.
+func TestVersion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	out, err := os.Create("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = out
+	err = start([]string{"version"})
+	os.Stdout = stdout
+	if printed, _ := os.ReadFile("out"); err != nil || string(printed) != version+"\n" {
+		t.Errorf("printed %q, error %v: want %q", printed, err, version)
+	}
+	if _, err := os.Stat(databasePath); err == nil {
+		t.Error("a database was created")
+	}
+}
+
 // An argument the program doesn't know is an error. It must never fall
 // through to a scan, which is a real speed test.
 func TestStartUnknownArgument(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}} {
+	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}, {"version", "now"}} {
 		if err := start(args); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: error %v, want the usage", args, err)
 		}

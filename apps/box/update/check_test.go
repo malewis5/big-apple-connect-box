@@ -50,6 +50,12 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%s: got %q, newer %v, error %v: want v0.1.10, newer %v", c.name, tag, newer, err, c.newer)
 		}
 	}
+
+	// A redirect may leave out the host.
+	github(t, "/owner/box/releases/tag/v0.1.11")
+	if tag, newer, err := Check(repo, "v0.1.10"); err != nil || tag != "v0.1.11" || !newer {
+		t.Errorf("a redirect without a host: got %q, newer %v, error %v", tag, newer, err)
+	}
 }
 
 // A redirect that isn't exactly a release tag of this repository is
@@ -62,12 +68,13 @@ func TestCheckRefuses(t *testing.T) {
 		"pre-release":        "SITE/owner/box/releases/tag/v1.2.3-rc.1",
 		"no v":               "SITE/owner/box/releases/tag/1.2.3",
 		"leading zero":       "SITE/owner/box/releases/tag/v1.02.3",
-		"more after the tag": "SITE/owner/box/releases/tag/v1.2.3/../v9.9.9",
+		"more after the tag": "SITE/owner/box/releases/tag/v1.2.3/assets",
+		"a climb out":        "SITE/owner/box/releases/tag/../../../../other/box/releases/tag/v1.2.3",
 		"a query":            "SITE/owner/box/releases/tag/v1.2.3?x=1",
 		"another host":       "https://example.com/owner/box/releases/tag/v1.2.3",
 		"a longer host":      "SITE.example.com/owner/box/releases/tag/v1.2.3",
 		"another repository": "SITE/other/box/releases/tag/v1.2.3",
-		"no host":            "/owner/box/releases/tag/v1.2.3",
+		"no host, another":   "/other/box/releases/tag/v1.2.3",
 	} {
 		t.Run(name, func(t *testing.T) {
 			github(t, location)

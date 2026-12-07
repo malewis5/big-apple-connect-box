@@ -42,12 +42,17 @@ func main() {
 
 // start does what the arguments ask for: a scan when there are none, a
 // round of pings for "ping", and a look at the latest release for
-// "update --check". Anything else is an error, so that a mistyped argument
-// never runs a speed test.
+// "update --check". "version" prints the version and nothing more: the
+// update unit runs it to see whether the program can start at all.
+// Anything else is an error, so that a mistyped argument never runs a
+// speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
 		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
+	case len(args) == 1 && args[0] == "version":
+		fmt.Println(version)
+		return nil
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
@@ -55,7 +60,7 @@ func start(args []string) error {
 	case len(args) == 1 && args[0] == "update":
 		return errors.New("update isn't built yet; update --check reports the latest release")
 	}
-	return errors.New("usage: big-apple-connect-box [ping | update [--check]]")
+	return errors.New("usage: big-apple-connect-box [ping | version | update [--check]]")
 }
 
 // checkUpdate prints the latest release and whether this program would

@@ -39,7 +39,12 @@ func Check(repo, version string) (tag string, newer bool, err error) {
 	}
 	resp.Body.Close()
 
-	location := resp.Header.Get("Location")
+	// Read as a browser would, so a redirect that leaves out the host is
+	// as good as one that names it.
+	var location string
+	if to, err := resp.Location(); err == nil {
+		location = to.String()
+	}
 	tag, ok := strings.CutPrefix(location, releases+"tag/")
 	if !ok || !releaseTag.MatchString(tag) {
 		return "", false, fmt.Errorf("latest release: %s redirected to %q, which is not a release of %s",
