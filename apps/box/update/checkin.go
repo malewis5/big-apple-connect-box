@@ -21,7 +21,7 @@ const checkinLimit = 10 * time.Second
 var validID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // CheckIn tells the fleet page at url that this box is alive, in four
-// facts and no more: its id, its version, how many seconds it has been
+// facts and no more: its id, the version it runs, how many seconds it has been
 // up, and how its last update wake ended. Nothing in them says whose box
 // it is or where. The fleet page is only told: a check-in that fails is
 // logged, and that is all. With no address, or a version that isn't a
@@ -30,9 +30,21 @@ func CheckIn(dir, url, version string, uptime int) {
 	if url == "" || !releaseTag.MatchString(version) {
 		return
 	}
-	if err := checkIn(dir, url, version, uptime); err != nil {
+	if err := checkIn(dir, url, inUse(dir, version), uptime); err != nil {
 		log.Printf("check-in failed: %v", err)
 	}
+}
+
+// inUse returns the version the box runs: the release that stable points
+// at, or version when it points at the program the box came with. They
+// differ in the wake that installs a release: the old program is still the
+// one checking in, and the fleet page should hear of the new one.
+func inUse(dir, version string) string {
+	current, err := os.Readlink(filepath.Join(dir, "stable"))
+	if in := filepath.Base(current); err == nil && releaseTag.MatchString(in) {
+		return in
+	}
+	return version
 }
 
 func checkIn(dir, url, version string, uptime int) error {

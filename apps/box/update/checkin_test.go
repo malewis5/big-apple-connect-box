@@ -1,11 +1,13 @@
 package update
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -79,5 +81,28 @@ func TestCheckInFollowsNoRedirect(t *testing.T) {
 	})
 	if err := checkIn(t.TempDir(), url, "v0.1.3", 1234); err == nil {
 		t.Error("no error from a redirect")
+	}
+}
+
+// The version sent is the one the box runs. After the wake that installed
+// v0.1.4 that is v0.1.4, though v0.1.3 is the program checking in; a box
+// still on the program it came with sends that program's version.
+func TestCheckInSendsTheVersionInUse(t *testing.T) {
+	var got []string
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var sent struct{ Version string }
+		json.Unmarshal(body, &sent)
+		got = append(got, sent.Version)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	dir := t.TempDir()
+	os.Symlink("/usr/lib/big-apple-connect-box/factory", filepath.Join(dir, "stable"))
+	CheckIn(dir, url, "v0.1.3", 1234)
+	os.Remove(filepath.Join(dir, "stable"))
+	os.Symlink("versions/v0.1.4", filepath.Join(dir, "stable"))
+	CheckIn(dir, url, "v0.1.3", 1234)
+	if want := []string{"v0.1.3", "v0.1.4"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sent versions %q, want %q", got, want)
 	}
 }

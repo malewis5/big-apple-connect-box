@@ -182,7 +182,8 @@ func savePings(db *sql.DB, pings []Ping) error {
 }
 
 // saveRound stores the pings and DNS lookups of one round in a single
-// transaction, all of them or none, and deletes the rounds from before old.
+// transaction, all of them or none, and deletes the oldest rounds from
+// before old.
 func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -190,12 +191,20 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) err
 	}
 	defer tx.Rollback()
 	// Deleted first, so that this round's rows go where the old ones were
-	// and the file stops growing. Ids rise with time, so the oldest row to
-	// keep is found from the old end without reading the whole table, and a
-	// round saved with an unset clock stays as long as the rounds around it.
-	for _, table := range []string{"pings", "dns_lookups"} {
-		_, err := tx.Exec(`DELETE FROM `+table+` WHERE id < (SELECT id FROM `+table+` WHERE at >= ? ORDER BY id LIMIT 1)`,
-			old.UTC().Format(timeFormat))
+	// and the file stops growing. Only the oldest rows are looked at, so
+	// the table is never read through, and a round takes out at most twice
+	// what it puts in: enough to catch up after a year switched off, and
+	// little enough that a clock set a year ahead costs a few old rounds
+	// for each round it stays wrong, not everything the box ever saved.
+	for _, t := range []struct {
+		table string
+		rows  int
+	}{{"pings", len(pings)}, {"dns_lookups", len(lookups)}} {
+		_, err := tx.Exec(`WITH oldest AS (SELECT id, at FROM `+t.table+` ORDER BY id LIMIT ?)
+			DELETE FROM `+t.table+` WHERE id IN (
+				SELECT id FROM (SELECT id, MAX(at) OVER (ORDER BY id) AS newest FROM oldest)
+				WHERE newest < ?
+			)`, 2*t.rows, old.UTC().Format(timeFormat))
 		if err != nil {
 			return fmt.Errorf("delete old rounds: %w", err)
 		}
