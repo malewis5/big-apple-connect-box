@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.3](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.2...v0.1.3) (2026-12-07)
+
+
+### Features
+
+* **box:** measure with no outside programs and keep a year of pings ([#107](https://github.com/malewis5/big-apple-connect-box/issues/107)) ([eb0e1a7](https://github.com/malewis5/big-apple-connect-box/commit/eb0e1a70117d8466bccac4d4a7e8b3a1801887e4))
+* **box:** ship the updater in releases, units and a golden image ([#105](https://github.com/malewis5/big-apple-connect-box/issues/105)) ([8f5aa5f](https://github.com/malewis5/big-apple-connect-box/commit/8f5aa5fc3ac701e5b9a47135b0bd95bab1870514))
+* **box:** update itself from verified releases ([#106](https://github.com/malewis5/big-apple-connect-box/issues/106)) ([ede1d93](https://github.com/malewis5/big-apple-connect-box/commit/ede1d938488155d1510c0cacd011ff01c080ddf9))
+
 ## [0.1.2](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.1...v0.1.2) (2026-12-05)
 
 
