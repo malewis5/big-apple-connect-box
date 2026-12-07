@@ -26,5 +26,13 @@ ProtectHome=true
 StateDirectory=big-apple-connect-box
 WorkingDirectory=%S/big-apple-connect-box
 
+# What is saved is the household's. No other account on the box can open
+# the folder, the one that updates included.
+StateDirectoryMode=0700
+
+# No file the program writes can pass 512 MB. A fault that kept writing
+# can't then fill the card and leave no room for an update to mend it.
+LimitFSIZE=512M
+
 # A test takes about 20 seconds. Stop one that hangs.
 TimeoutStartSec=3min
