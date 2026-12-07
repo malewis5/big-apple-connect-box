@@ -18,7 +18,8 @@ export const connect = () =>
 //   days:<env>:<box>    hash: how many check-ins arrived on each UTC day
 // Redis drops a day after 30 days and the rest 90 days after the box's last
 // check-in. The fleet's changes are sorted by hour so that old ones can be
-// dropped while the list itself lives on.
+// dropped while the list itself lives on. Changes from one hour are not kept
+// in the order they arrived: the hour is all that is known of when they did.
 const DAY = 86_400;
 const KEPT = 90 * DAY;
 
@@ -58,21 +59,15 @@ export async function save(client: Awaited<ReturnType<typeof connect>>, env: str
   const hour = Date.parse(at) / 1000;
   const [boxes, fleet, own, days] = [`boxes:${env}`, `events:${env}`, `events:${env}:${key}`, `days:${env}:${key}`];
 
-  const [last, [newest]] = await Promise.all([
-    client.eval(PUT, { keys: [boxes], arguments: [key, JSON.stringify({ ...box, last_seen: at })] }) as Promise<string | null>,
-    client.zRangeWithScores(fleet, -1, -1),
-  ]);
+  const last = (await client.eval(PUT, { keys: [boxes], arguments: [key, JSON.stringify({ ...box, last_seen: at })] })) as string | null;
   if (last === "full") return false;
 
-  // Each event sorts one above the fleet's newest, so events inside one hour
-  // stay in the order they arrived.
-  let score = Math.max(hour, newest?.score ?? 0);
   const write = client.multi().hIncrBy(days, at.slice(0, 10), 1).hExpire(days, at.slice(0, 10), 30 * DAY);
   for (const event of changes(last ? JSON.parse(last) : null, box)) {
     write
       .lPush(own, JSON.stringify({ at, ...event }))
       .lTrim(own, 0, 99)
-      .zAdd(fleet, { score: ++score, value: JSON.stringify({ at, box: key, ...event }) })
+      .zAdd(fleet, { score: hour, value: JSON.stringify({ at, box: key, ...event }) })
       .zRemRangeByRank(fleet, 0, -101)
       .expire(fleet, KEPT);
   }
