@@ -83,7 +83,13 @@ func runPings(path string, h host) error {
 		dnsResults = append(dnsResults, l.Name+" "+result)
 	}
 	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
-	return saveRound(db, pings, lookups, pings[0].At.Add(-keep))
+	// Only prune old rounds when the time service has set this clock, so a
+	// wrong clock after a power cut cannot erase history before NTP corrects it.
+	var old time.Time
+	if pings[0].ClockSynchronized {
+		old = pings[0].At.Add(-keep)
+	}
+	return saveRound(db, pings, lookups, old)
 }
 
 // pingRound pings the router, if the box has a route to one, and then each

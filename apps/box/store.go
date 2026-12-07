@@ -196,17 +196,37 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) err
 	// what it puts in: enough to catch up after a year switched off, and
 	// little enough that a clock set a year ahead costs a few old rounds
 	// for each round it stays wrong, not everything the box ever saved.
-	for _, t := range []struct {
-		table string
-		rows  int
-	}{{"pings", len(pings)}, {"dns_lookups", len(lookups)}} {
-		_, err := tx.Exec(`WITH oldest AS (SELECT id, at FROM `+t.table+` ORDER BY id LIMIT ?)
-			DELETE FROM `+t.table+` WHERE id IN (
-				SELECT id FROM (SELECT id, MAX(at) OVER (ORDER BY id) AS newest FROM oldest)
-				WHERE newest < ?
-			)`, 2*t.rows, old.UTC().Format(timeFormat))
-		if err != nil {
-			return fmt.Errorf("delete old rounds: %w", err)
+	// Reading one row past the limit lets us leave any round that crosses
+	// it whole, so a 2-row round without a router never slices a 3-row
+	// round in half.
+	if !old.IsZero() {
+		cutoff := old.UTC().Format(timeFormat)
+		for _, t := range []struct {
+			table string
+			rows  int
+		}{{"pings", len(pings)}, {"dns_lookups", len(lookups)}} {
+			if t.rows == 0 {
+				continue
+			}
+			limit := 2 * t.rows
+			_, err := tx.Exec(`WITH oldest AS (
+					SELECT id, at, boot_id, uptime,
+					       ROW_NUMBER() OVER (ORDER BY id) AS n,
+					       MAX(at) OVER (ORDER BY id) AS newest
+					FROM `+t.table+` ORDER BY id LIMIT ?
+				)
+				DELETE FROM `+t.table+` WHERE id IN (
+					SELECT id FROM oldest
+					WHERE n <= ? AND newest < ?
+					  AND NOT EXISTS (
+						SELECT 1 FROM oldest next
+						WHERE next.n > ? AND next.at = oldest.at
+						  AND next.boot_id = oldest.boot_id AND next.uptime = oldest.uptime
+					  )
+				)`, limit+1, limit, cutoff, limit)
+			if err != nil {
+				return fmt.Errorf("delete old rounds: %w", err)
+			}
 		}
 	}
 	for _, p := range pings {
