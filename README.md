@@ -93,6 +93,7 @@ what it receives.
 ```
 apps/box/      the measuring program, in Go (Linux / Raspberry Pi)
 apps/web/      the website, in Next.js
+apps/fleet/    the maintainer's private page listing the boxes, in Next.js
 design/box/    Blender scripts for the box's 3D model and the site's icons
 ```
 
