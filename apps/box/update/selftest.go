@@ -8,17 +8,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
-// TryAgain is the exit code of a self-test that couldn't reach GitHub or
-// Sigstore. Any other code but 0 says the release is bad. Old and new
-// programs both read these, so they can never change.
+// TryAgain is the exit code of a self-test that showed nothing about the
+// release. selfTest lists what each code means.
 const TryAgain = 75
 
 // ErrTryAgain marks a self-test that ended without showing anything about
-// the release: it couldn't reach GitHub or Sigstore, ran out of time, or
-// was killed, as when the box shuts down.
-var ErrTryAgain = errors.New("try again on the next wake")
+// the release: it couldn't reach GitHub or Sigstore, found a still newer
+// release, ran out of time, or was killed, as when the box shuts down.
+var ErrTryAgain = errors.New("try again after the next check")
 
 // selfTestLimit is how long a new release gets to test itself, which
 // takes a second download of it. It is a variable so that the tests
@@ -43,6 +44,14 @@ func selfTest(dir, tag string) error {
 	cmd.WaitDelay = 5 * time.Second // don't wait on anything it left running
 	err = cmd.Run()
 
+	// The exit codes of a self-test. Every release, old and new, reads or
+	// sends them, so they can never change:
+	//
+	//	0     the release can update a box: switch to it
+	//	75    nothing was shown about the release: no strike, try again
+	//	else  the release is bad: a strike
+	//
+	// Running past the limit, or being killed, counts as 75.
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -85,8 +94,15 @@ func SelfTest(scratch string, repo Repo, version string) error {
 	if err != nil {
 		return err
 	}
-	if now, _ := os.Readlink(filepath.Join(scratch, "stable")); now != filepath.Join("versions", version) {
-		return fmt.Errorf("the scratch box ended on %q, not on %s", now, version)
+	now, _ := os.Readlink(filepath.Join(scratch, "stable"))
+	switch latest := filepath.Base(now); {
+	case now == filepath.Join("versions", version):
+		return nil
+	case releaseTag.MatchString(version) && semver.Compare(latest, version) > 0:
+		// A release newer than this one came out while this one was being
+		// tested. That is no fault of this one, and the box will take the
+		// newer one.
+		return fmt.Errorf("%w: %s has been released since %s", ErrTryAgain, latest, version)
 	}
-	return nil
+	return fmt.Errorf("the scratch box ended on %q, not on %s", now, version)
 }
