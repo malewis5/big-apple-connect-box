@@ -7,8 +7,9 @@ import { createClient } from "redis";
 const ENV = process.env.VERCEL_ENV ?? "development";
 
 // No retry: if the store is down the page fails at once instead of waiting.
+// A store that connects and then says nothing is given up on after 5 seconds.
 const connect = () =>
-  createClient({ url: process.env.REDIS_URL, socket: { reconnectStrategy: false } })
+  createClient({ url: process.env.REDIS_URL, socket: { reconnectStrategy: false, socketTimeout: 5_000 } })
     // An error event nobody listens for would end the process.
     .on("error", () => {})
     .connect();
