@@ -11,7 +11,8 @@ import { Suspense } from "react";
 const PAGES = { "/": "Fleet", "/status": "Status" };
 
 // What every page shares: the app's name, the way between its pages, the
-// page's title, and a bar that moves until the store has answered. A page
+// page's title, and the words "Reading the store…" until the store has
+// answered. Those words are a progress label with no bar under it. A page
 // says its title, and the page of that name is marked as the current one;
 // nothing here reads the address.
 export function Frame({ title, children }: { title: string; children: React.ReactNode }) {

@@ -101,6 +101,8 @@ apps/box/      the measuring program, in Go (Linux / Raspberry Pi)
 apps/web/      the website, in Next.js
 apps/fleet/    the maintainer's private page listing the boxes, in Next.js
 design/box/    Blender scripts for the box's 3D model and the site's icons
+image/         scripts that build and check the Raspberry Pi image
+e2e/           scripts that rehearse a box's life on a stand-in for a Pi
 ```
 
 For the full details (what each scan and round records, the SQLite schema,
@@ -112,9 +114,9 @@ and [pnpm](https://pnpm.io), then:
 
 ```sh
 pnpm install
-pnpm build    # build both apps; the program lands in apps/box/bin
+pnpm build    # build every app; the program lands in apps/box/bin
 pnpm test     # run the tests
-pnpm lint     # check both apps
+pnpm lint     # check every app
 pnpm dev      # run the website at http://localhost:3000
 ```
 
