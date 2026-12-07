@@ -127,11 +127,6 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 	return res.LastInsertId()
 }
 
-// savePings stores the pings of one round, all of them or none.
-func savePings(db *sql.DB, pings []Ping) error {
-	return saveRound(db, pings, nil, time.Time{})
-}
-
 // saveRound stores the pings and DNS lookups of one round in a single
 // transaction, all of them or none, and deletes the oldest rounds from
 // before old.

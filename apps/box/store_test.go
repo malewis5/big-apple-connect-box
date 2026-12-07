@@ -156,10 +156,10 @@ func TestSavePings(t *testing.T) {
 	// A later round, before the clock was set.
 	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
 
-	if err := savePings(db, []Ping{router, internet}); err != nil {
+	if err := saveRound(db, []Ping{router, internet}, nil, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := savePings(db, []Ping{unset}); err != nil {
+	if err := saveRound(db, []Ping{unset}, nil, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,7 +193,7 @@ func TestSaveWhileBusy(t *testing.T) {
 		save func() error
 	}{
 		{"a scan", func() error { _, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()}); return err }},
-		{"a round of pings", func() error { return savePings(db, []Ping{{At: time.Now(), Target: "1.1.1.1"}}) }},
+		{"a round of pings", func() error { return saveRound(db, []Ping{{At: time.Now(), Target: "1.1.1.1"}}, nil, time.Time{}) }},
 	} {
 		// The other program is partway through saving.
 		busy, err := other.Begin()
@@ -233,7 +233,7 @@ func TestSavePingsAllOrNone(t *testing.T) {
 	good := Ping{At: time.Now(), BootID: "be4c", Uptime: 60, Target: "192.168.0.1", Received: 1, RTT: number(0.283)}
 	bad := good
 	bad.Target, bad.Uptime = "1.1.1.1", math.NaN() // not a number, which the uptime column refuses
-	if err := savePings(db, []Ping{good, bad}); err == nil {
+	if err := saveRound(db, []Ping{good, bad}, nil, time.Time{}); err == nil {
 		t.Error("no error, want one")
 	}
 	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
