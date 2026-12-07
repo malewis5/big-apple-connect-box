@@ -48,6 +48,9 @@ body {
 .vbg-viz-mark {
   display: inline-block;
   width: 0.875em;
+  /* The design caps a drawing at its box's width, and a drawing capped that
+     way counts as no width when the box works out how narrow it may be. */
+  max-width: none;
   height: 0.875em;
   margin-inline-end: 0.35em;
   vertical-align: -0.1em;
