@@ -1,0 +1,4 @@
+# What Next.js writes. The root .gitignore covers the rest.
+/.next/
+next-env.d.ts
+*.tsbuildinfo
