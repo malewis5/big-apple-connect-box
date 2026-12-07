@@ -13,17 +13,18 @@ export const connect = () =>
 // named for where the site runs (<env>), so a preview deployment never writes
 // into production's boxes.
 //   boxes:<env>         hash: each box's last check-in, as JSON
-//   events:<env>:<box>  sorted set: the box's last 100 changes, by hour
+//   events:<env>:<box>  list: the box's last 100 changes, newest first
 //   events:<env>        sorted set: the fleet's last 100 changes, with the box
 //   days:<env>:<box>    hash: how many check-ins arrived on each UTC day
 // Redis drops a day after 30 days and the rest 90 days after the box's last
-// check-in.
+// check-in. The fleet's changes are sorted by hour so that old ones can be
+// dropped while the list itself lives on.
 const DAY = 86_400;
 const KEPT = 90 * DAY;
 
-// A box with a full history takes about 21 KB, and the free store holds 30 MB
+// A box with a full history takes about 11 KB, and the free store holds 30 MB
 // for production and preview together.
-const MOST_BOXES = 500;
+const MOST_BOXES = 1_000;
 
 type Event = { type: "first seen" | "version" | "result" | "restarted"; from?: string; to?: string };
 
@@ -58,13 +59,12 @@ export async function save(client: Awaited<ReturnType<typeof connect>>, env: str
     .hExpire(days, at.slice(0, 10), 30 * DAY);
   for (const event of changes(last ? JSON.parse(last) : null, box)) {
     write
-      .zAdd(own, { score: hour, value: JSON.stringify({ at, ...event }) })
-      .zRemRangeByRank(own, 0, -101)
+      .lPush(own, JSON.stringify({ at, ...event }))
+      .lTrim(own, 0, 99)
       .zAdd(fleet, { score: hour, value: JSON.stringify({ at, box: key, ...event }) })
       .zRemRangeByRank(fleet, 0, -101)
       .expire(fleet, KEPT);
   }
-  // The fleet's list outlives any one box, so its old events are dropped here.
   await write.expire(own, KEPT).zRemRangeByScore(fleet, 0, hour - KEPT).exec();
   return true;
 }

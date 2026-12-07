@@ -49,8 +49,8 @@ test("an unchanged box gets its record and its day's count, by the hour, and no 
 
 test("a new box also gets its event, in its own list and the fleet's, each cut to the newest 100", async () => {
   const events = [
-    ["zAdd", "events:test:abc", { score: hour, value: JSON.stringify({ at, type: "first seen" }) }],
-    ["zRemRangeByRank", "events:test:abc", 0, -101],
+    ["lPush", "events:test:abc", JSON.stringify({ at, type: "first seen" })],
+    ["lTrim", "events:test:abc", 0, 99],
     ["zAdd", "events:test", { score: hour, value: JSON.stringify({ at, box: "abc", type: "first seen" }) }],
     ["zRemRangeByRank", "events:test", 0, -101],
     ["expire", "events:test", 7_776_000],
@@ -59,7 +59,7 @@ test("a new box also gets its event, in its own list and the fleet's, each cut t
 });
 
 test("a full store takes a box it has and no new one", async () => {
-  assert.equal((await saved(box, 500)).taken, true);
-  assert.deepEqual(await saved(null, 500), { taken: false, commands: [] });
-  assert.equal((await saved(null, 499)).taken, true);
+  assert.equal((await saved(box, 1000)).taken, true);
+  assert.deepEqual(await saved(null, 1000), { taken: false, commands: [] });
+  assert.equal((await saved(null, 999)).taken, true);
 });
