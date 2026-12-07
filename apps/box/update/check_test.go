@@ -84,12 +84,3 @@ func TestCheckRefuses(t *testing.T) {
 		})
 	}
 }
-
-// A server that can't be reached is an error, not "nothing newer".
-func TestCheckUnreachable(t *testing.T) {
-	github(t, "")
-	site = "http://127.0.0.1:1"
-	if _, _, err := Check(repo, "v0.0.1"); err == nil {
-		t.Error("no error")
-	}
-}

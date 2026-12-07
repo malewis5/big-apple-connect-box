@@ -1,8 +1,9 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
 // then an upload) and saves M-Lab's summary of it to scans.db. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
-// once each and saves what came back. "big-apple-connect-box update --check"
-// reports the latest release.
+// once each and saves what came back. "big-apple-connect-box update" asks,
+// at most once a day, whether there is a newer release; with --check it
+// only reports the latest one.
 package main
 
 import (
@@ -30,8 +31,14 @@ const (
 )
 
 // repo is the GitHub repository whose releases this program updates from.
-// Release builds set it with -ldflags "-X main.repo=owner/name".
-var repo = "malewis5/big-apple-connect-box"
+// repoID and ownerID are GitHub's own numbers for it and for its owner,
+// which stay the same whatever happens to the name. Release builds set
+// all three, with -ldflags "-X main.repo=owner/name" and the like.
+var (
+	repo    = "malewis5/big-apple-connect-box"
+	repoID  = "1455771623"
+	ownerID = "29663600"
+)
 
 func main() {
 	log.SetFlags(0)
@@ -41,7 +48,8 @@ func main() {
 }
 
 // start does what the arguments ask for: a scan when there are none, a
-// round of pings for "ping", and a look at the latest release for
+// round of pings for "ping", one wake of the updater for "update", in the
+// folder it is run from, and a look at the latest release for
 // "update --check". "version" prints the version and nothing more: the
 // update unit runs it to see whether the program can start at all.
 // Anything else is an error, so that a mistyped argument never runs a
@@ -58,7 +66,7 @@ func start(args []string) error {
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
-		return errors.New("update isn't built yet; update --check reports the latest release")
+		return update.Run(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 	}
 	return errors.New("usage: big-apple-connect-box [ping | version | update [--check]]")
 }
