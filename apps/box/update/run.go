@@ -6,8 +6,10 @@ import (
 	"time"
 )
 
-// checkEvery is how often a box asks GitHub for the latest release.
-const checkEvery = 24 * time.Hour
+const (
+	checkEvery = 24 * time.Hour // how often a box asks GitHub for the latest release
+	maxStrikes = 3              // strikes at which a release is left alone
+)
 
 // Run is one wake of the updater, in the update folder dir. At most once a
 // day it asks for repo's latest release and, when that is newer than
@@ -28,6 +30,8 @@ func Run(dir string, repo Repo, version string) error {
 		s.LastResult = "check failed"
 	case !newer:
 		s.LastCheck, s.LastResult = time.Now(), "up to date"
+	case s.Strikes[tag] >= maxStrikes:
+		s.LastCheck, s.LastResult = time.Now(), "skipped"
 	default:
 		// A failed install waits a day too, so that a release that can't
 		// be installed isn't downloaded every hour.

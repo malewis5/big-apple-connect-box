@@ -50,10 +50,10 @@ func main() {
 // start does what the arguments ask for: a scan when there are none, a
 // round of pings for "ping", one wake of the updater for "update", in the
 // folder it is run from, and a look at the latest release for
-// "update --check". "version" prints the version and nothing more: the
-// update unit runs it to see whether the program can start at all.
-// Anything else is an error, so that a mistyped argument never runs a
-// speed test.
+// "update --check". "update --rollback" goes back to the version before
+// this one. "version" prints the version and nothing more: the update
+// unit runs it to see whether the program can start at all. Anything else
+// is an error, so that a mistyped argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
@@ -67,8 +67,11 @@ func start(args []string) error {
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
 		return update.Run(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
+		return update.Rollback(".")
 	}
-	return errors.New("usage: big-apple-connect-box [ping | version | update [--check]]")
+	return errors.New("usage: big-apple-connect-box [ping | version | update [--check | --rollback]]\n" +
+		"update and update --rollback work on the folder they are run from: run them in the update folder")
 }
 
 // checkUpdate prints the latest release and whether this program would
