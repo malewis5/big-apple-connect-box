@@ -78,8 +78,9 @@ func sigstoreKeys(cache string, saved bool) (root.TrustedMaterial, error) {
 // checkAttestation returns nil only when attestation is Sigstore's record
 // that repo's release workflow, run from the main branch, built a file
 // called name with this SHA-256 digest: signed with a certificate issued
-// to that workflow in that repository, and entered in the public log.
-func checkAttestation(trusted root.TrustedMaterial, repo Repo, attestation, digest []byte, name string) error {
+// to that workflow in that repository, and entered in the public log. It
+// is a variable so that the tests can install releases of their own.
+var checkAttestation = func(trusted root.TrustedMaterial, repo Repo, attestation, digest []byte, name string) error {
 	var b bundle.Bundle
 	if err := b.UnmarshalJSON(attestation); err != nil {
 		return err

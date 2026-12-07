@@ -48,6 +48,7 @@ func forget(dir string) {
 // reach GitHub or Sigstore, ran out of time or was killed costs it
 // nothing, and the next wake tries again.
 func TestSelfTest(t *testing.T) {
+	trusting(t)
 	selfTestLimit = 500 * time.Millisecond
 	t.Cleanup(func() { selfTestLimit = 12 * time.Minute })
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
@@ -84,6 +85,7 @@ func TestSelfTest(t *testing.T) {
 // After three strikes a release is skipped, even one that would now pass.
 // A newer release starts with none.
 func TestThreeStrikes(t *testing.T) {
+	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1")
 	for strikes := 1; strikes <= maxStrikes; strikes++ {
@@ -114,9 +116,7 @@ func TestThreeStrikes(t *testing.T) {
 // from ending on another version. The scratch release would fail a
 // self-test, which shows that none is run inside one.
 func TestSelfTestScratchBox(t *testing.T) {
-	old := trustedRoot
-	trustedRoot = savedRoot
-	t.Cleanup(func() { trustedRoot = old })
+	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	for _, c := range []struct {
 		name, version string

@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/sigstore/sigstore-go/pkg/root"
 )
 
 // box makes an update folder that runs old, an earlier version. An old
@@ -52,6 +54,16 @@ func release(t *testing.T, folder, how string) {
 	}
 }
 
+// trusting has fetch take the tests' own releases for real ones, which
+// Sigstore knows nothing of. Their folders are still read as real ones are.
+func trusting(t *testing.T) {
+	t.Helper()
+	oldRoot, oldCheck := trustedRoot, checkAttestation
+	trustedRoot = savedRoot
+	checkAttestation = func(root.TrustedMaterial, Repo, []byte, []byte, string) error { return nil }
+	t.Cleanup(func() { trustedRoot, checkAttestation = oldRoot, oldCheck })
+}
+
 // runs checks that stable leads to a program, in the folder named want.
 func runs(t *testing.T, dir, want string) {
 	t.Helper()
@@ -62,6 +74,7 @@ func runs(t *testing.T, dir, want string) {
 }
 
 func TestInstall(t *testing.T) {
+	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
 	if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err != nil {
@@ -97,15 +110,13 @@ func TestInstallCutOff(t *testing.T) {
 		{"save the state", "state.json.new", "v0.1.2", ""},
 	} {
 		t.Run(c.step, func(t *testing.T) {
+			trusting(t)
 			github(t, "SITE/owner/box/releases/tag/v0.1.2")
 			dir := box(t, "v0.1.1", "v0.1.2")
 			block := filepath.Join(dir, c.block)
 			if c.block == "" { // nothing fetched, and nowhere to fetch from
 				block = filepath.Join(dir, "versions", "v0.1.2")
 				os.RemoveAll(block)
-				old := trustedRoot
-				trustedRoot = savedRoot
-				t.Cleanup(func() { trustedRoot = old })
 			} else if err := os.MkdirAll(filepath.Join(block, "x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -124,6 +135,28 @@ func TestInstallCutOff(t *testing.T) {
 			}
 			runs(t, dir, "v0.1.3")
 		})
+	}
+}
+
+// A folder with the right tag's name is not taken on trust: something
+// other than this program may have put it there. Here it holds a program
+// that would pass the self-test, beside a real attestation that is for
+// another file. It is deleted, not run, and stable never leads to it.
+func TestInstallWrongProgram(t *testing.T) {
+	attestation, err := os.ReadFile("testdata/attestation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloads(t, nil) // and the true release can't be fetched in its place
+	dir := box(t, "v0.1.1")
+	found := filepath.Join(dir, "versions", "v1.2.3")
+	release(t, found, string(attestation))
+	if result, err := install(dir, Repo{Name: repo}, "v1.2.3", true); result != "fetch failed" {
+		t.Errorf("%q, error %v: want fetch failed", result, err)
+	}
+	runs(t, dir, "v0.1.1")
+	if _, err := os.Stat(found); err == nil {
+		t.Error("the wrong program is still there")
 	}
 }
 

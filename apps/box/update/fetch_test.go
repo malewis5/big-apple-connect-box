@@ -84,16 +84,14 @@ func TestFetchRefuses(t *testing.T) {
 }
 
 // A run that was cut off leaves a temporary folder, which the next run
-// deletes. A folder with the tag's name is complete, so it is kept and
+// deletes. A folder with the tag's name that passes the check is kept, and
 // nothing is downloaded.
 func TestFetchLeftovers(t *testing.T) {
 	downloads(t, nil)
+	trusting(t)
 	dir := t.TempDir()
-	for _, path := range []string{"versions/tmp-123", "versions/v1.2.3"} {
-		if err := os.MkdirAll(filepath.Join(dir, path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	release(t, filepath.Join(dir, "versions", "tmp-123"), "pass")
+	release(t, filepath.Join(dir, "versions", "v1.2.3"), "pass")
 	if err := fetch(dir, Repo{Name: repo}, "v1.2.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +111,7 @@ func TestInstalledModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	from := site + "/" + repo + "/releases/download/v1.2.3/" + program
-	if _, err := download(context.Background(), from, filepath.Join(tmp, program), 0o755, programLimit); err != nil {
+	if err := download(context.Background(), from, filepath.Join(tmp, program), 0o755, programLimit); err != nil {
 		t.Fatal(err)
 	}
 	final := filepath.Join(versions, "v1.2.3")

@@ -8,6 +8,7 @@ import (
 // Rollback goes back to what ran before, here the factory program, and the
 // version it left is not installed again.
 func TestRollback(t *testing.T) {
+	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "factory", "v0.1.2")
 	if err := Rollback(dir); err == nil {
