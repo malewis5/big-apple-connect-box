@@ -28,6 +28,22 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 
+# The program needs none of what follows, so it is taken away. A fault in
+# it, or in what a server sends it, then has less to reach. In order: no
+# namespaces of its own, no devices, none of root's powers, no change to
+# how the kernel treats it, no file that runs as another account, no
+# system calls of another processor, no sockets but the internet's, the
+# kernel's routing table and local ones, and no sight of the files that
+# start the box.
+RestrictNamespaces=true
+PrivateDevices=true
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+InaccessiblePaths=-/boot
+
 # Versions, the stable link and the program's notes are kept in the working
 # directory: /var/lib/big-apple-connect-box-update.
 StateDirectory=big-apple-connect-box-update

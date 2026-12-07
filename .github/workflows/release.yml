@@ -56,8 +56,17 @@ jobs:
         env:
           CGO_ENABLED: "0"
           VERSION: ${{ needs.release-please.outputs.tag_name }}
-          CHECKIN_URL: ${{ vars.CHECKIN_URL }}
+          # Where boxes check in. For the real repository the address is
+          # written here, so it can only change through main. Any other
+          # repository (staging, a fork) uses its own variable.
+          CHECKIN_URL: ${{ github.repository == 'malewis5/big-apple-connect-box' && 'https://www.bigappleconnect.com/api/checkin' || vars.CHECKIN_URL }}
         run: |
+          # A space or a quote in the address would reach the linker as
+          # flags of its own, so only the characters of a plain address pass.
+          case $CHECKIN_URL in *[!A-Za-z0-9:/._-]*)
+            echo "CHECKIN_URL has a character a plain address can't have" >&2
+            exit 1 ;;
+          esac
           mkdir -p dist
           for target in linux/arm64 linux/amd64; do
             os=${target%/*} arch=${target#*/}
