@@ -1,14 +1,19 @@
 [Unit]
-Description=Run the Big Apple Connect Box speed test every 30 minutes
+Description=Run the Big Apple Connect Box speed test at random times, six hours apart on average
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Timer]
-# On the hour and the half hour. This is for testing one box only.
-#
 # M-Lab's NDT7 specification asks an unattended client to wait a random time
-# between tests instead: six hours on average, at least 36 minutes and at
-# most 15 hours. Change to that before this runs on more than a test box.
-OnCalendar=*:00/30
+# between tests: six hours on average, at least 36 minutes and at most 15
+# hours. This waits 36 minutes after a test ends, then a random time of up
+# to 10 hours 48 minutes more. That is six hours on average and never over
+# 11 hours 24 minutes.
+OnUnitInactiveSec=36min
+RandomizedDelaySec=10h48min
+
+# After a start-up there is no last test to count from, and without this
+# line the timer would never run. The first test waits the same way.
+OnBootSec=36min
 
 [Install]
 WantedBy=timers.target

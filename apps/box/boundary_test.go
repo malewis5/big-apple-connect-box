@@ -20,14 +20,23 @@ import (
 func TestSelfContainedBoundary(t *testing.T) {
 	// Direct third-party imports allowed in non-test Go files.
 	allowedExternalImports := map[string]bool{
-		"github.com/m-lab/ndt7-client-go":      true,
-		"github.com/m-lab/ndt7-client-go/spec": true,
-		"modernc.org/sqlite":                   true,
+		"github.com/m-lab/ndt7-client-go":                        true,
+		"github.com/m-lab/ndt7-client-go/spec":                   true,
+		"github.com/sigstore/sigstore-go/pkg/bundle":             true,
+		"github.com/sigstore/sigstore-go/pkg/fulcio/certificate": true,
+		"github.com/sigstore/sigstore-go/pkg/root":               true,
+		"github.com/sigstore/sigstore-go/pkg/tuf":                true,
+		"github.com/sigstore/sigstore-go/pkg/verify":             true,
+		"golang.org/x/mod/semver":                                true,
+		"golang.org/x/net/icmp":                                  true,
+		"golang.org/x/net/ipv4":                                  true,
+		"modernc.org/sqlite":                                     true,
 	}
 
 	// OS filesystem paths the program is allowed to reference directly.
 	allowedOSPaths := map[string]bool{
 		"/etc/resolv.conf":                   true,
+		"/proc/net/route":                    true,
 		"/proc/sys/kernel/random/boot_id":    true,
 		"/proc/uptime":                       true,
 		"/run/systemd/timesync/synchronized": true,
@@ -38,8 +47,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	// one file, not a package, so a new file that starts processes needs
 	// its own. syscall and os.StartProcess stay banned everywhere.
 	allowedExecFiles := map[string]string{
-		// Temporary: runs the system ping until it is rewritten in Go.
-		"host.go": "runs ping",
+		"update/selftest.go": "runs a new release's self-test",
 	}
 
 	osPrefixes := []string{

@@ -1,0 +1,185 @@
+/* UI SDK's components have no look of their own. This is its setup: its layer
+   first, then its default look, set to the design's colours, shape and fonts
+   (https://vercel.com/design.md). */
+@import "@ui-sdk/core/layer.css";
+@import "@ui-sdk/core/web.css";
+
+body {
+  --ui-background: var(--vbg-surface-primary);
+  --ui-foreground: var(--vbg-text-primary);
+  /* The design's second surface is black on black in the dark, so the quiet
+     fill (the current page, a meter's track) is its faintest line colour. */
+  --ui-muted: var(--vbg-border-subtle);
+  --ui-muted-foreground: var(--vbg-text-secondary);
+  --ui-border: var(--vbg-border-subtle);
+  --ui-input: var(--vbg-border-default);
+  --ui-primary: var(--vbg-text-primary);
+  --ui-primary-foreground: var(--vbg-surface-primary);
+  --ui-ring: var(--vbg-focus);
+  --ui-radius: var(--vbg-radius-small);
+  --ui-font-sans: var(--font-geist-sans);
+  --ui-font-mono: var(--font-geist-mono);
+}
+
+/* Where the default look and the design disagree, the design wins: the list
+   of pages has no indent, a tab that is a link has no underline, and what
+   scrolls has no box around it and no look of its own. */
+[data-slot="navigation-menu-list"] {
+  margin: 0;
+  padding: 0;
+}
+[data-slot="tabs-tab"] {
+  text-decoration: none;
+}
+[data-slot="scroll-area"] {
+  border: 0;
+  font-size: inherit;
+}
+[data-slot="scroll-area-content"] {
+  padding: 0;
+}
+
+/* A mark is a small drawing with its name beside it. The drawing is grey
+   unless its state has a colour: ink for good, amber for behind or a
+   warning, red for a failure. The name stays in the text's colour. */
+.vbg-custom-mark {
+  white-space: nowrap;
+}
+.vbg-viz-mark {
+  display: inline-block;
+  width: 0.875em;
+  /* The design caps a drawing at its box's width, and a drawing capped that
+     way counts as no width when the box works out how narrow it may be. */
+  max-width: none;
+  height: 0.875em;
+  margin-inline-end: 0.35em;
+  vertical-align: -0.1em;
+  fill: none;
+  stroke: var(--vbg-text-secondary);
+  stroke-width: 1.5;
+}
+.vbg-viz-mark[data-of="ok"] {
+  stroke: var(--vbg-text-primary);
+}
+.vbg-viz-mark:is([data-of="behind"], [data-of="warning"]) {
+  stroke: var(--vbg-color-warning);
+}
+.vbg-viz-mark[data-of="failing"] {
+  stroke: var(--vbg-color-error);
+}
+
+/* The fleet as one bar. A part grows with its count but is never narrower
+   than its name, and a gap the colour of the page keeps the parts apart. */
+.vbg-custom-split {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vbg-custom-split > li {
+  display: grid;
+  flex: 1 1 0;
+  gap: var(--vbg-space-2);
+  font-size: var(--vbg-type-compact);
+}
+.vbg-custom-split .vbg-custom-mark {
+  padding-inline-end: var(--vbg-space-3);
+}
+.vbg-custom-split > li > [data-of] {
+  padding: var(--vbg-space-1) var(--vbg-space-2);
+  background: var(--vbg-text-primary);
+  color: var(--vbg-surface-primary);
+  font-weight: var(--vbg-weight-medium);
+}
+.vbg-custom-split > li > [data-of="behind"] {
+  background: var(--vbg-color-warning);
+}
+.vbg-custom-split > li > [data-of="stale"] {
+  background: var(--vbg-text-secondary);
+}
+
+/* The default look has nothing for a timeline yet. Each event is its words,
+   with the hour and the box under them, and its mark beside them with a line
+   down to the next event's mark. */
+[data-slot="timeline-item"] {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--vbg-space-3);
+  padding: 0 0 var(--vbg-space-4) var(--vbg-space-6);
+  /* Inside, so a scroll area doesn't cut the focus ring off. */
+  outline-offset: -2px;
+}
+[data-slot="timeline-title"] {
+  grid-column: 1 / -1;
+}
+[data-slot="timeline-time"],
+[data-slot="timeline-description"] {
+  color: var(--vbg-text-secondary);
+  font-size: var(--vbg-type-compact);
+}
+[data-slot="timeline-marker"],
+[data-slot="timeline-connector"] {
+  position: absolute;
+  top: var(--vbg-space-1);
+  left: 0;
+  /* The page's colour behind the mark, so the line stops short of it. */
+  background: var(--vbg-surface-primary);
+  line-height: 1;
+}
+[data-slot="timeline-connector"] {
+  left: 0.4em;
+  width: 1px;
+  height: 100%;
+  background: var(--vbg-border-default);
+}
+[data-slot="timeline-item"]:last-child > [data-slot="timeline-connector"] {
+  display: none;
+}
+
+/* A box's last 30 days, one bar a day, as tall as its share of 24 check-ins,
+   with a scale to the left of the bars and one under them. Each bar sits in
+   the button its tooltip hangs on. */
+.vbg-custom-chart {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--vbg-space-1) var(--vbg-space-2);
+  color: var(--vbg-text-secondary);
+  font-size: var(--vbg-type-label);
+  line-height: 1;
+}
+.vbg-custom-scale {
+  display: flex;
+  justify-content: space-between;
+}
+.vbg-custom-scale:first-child {
+  flex-direction: column;
+  text-align: end;
+}
+.vbg-custom-scale:last-child {
+  grid-column: 2;
+}
+.vbg-custom-days {
+  display: flex;
+  gap: 2px;
+  height: var(--vbg-space-16);
+}
+.vbg-custom-days > button {
+  flex: 1;
+  align-items: flex-end;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--vbg-border-subtle);
+}
+.vbg-custom-days span {
+  width: 100%;
+  background: var(--vbg-text-primary);
+}
+
+/* A box's events scroll inside their own area once there are many. */
+.vbg-custom-events {
+  max-height: 30rem;
+}
