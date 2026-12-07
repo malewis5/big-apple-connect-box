@@ -20,10 +20,15 @@ import (
 func TestSelfContainedBoundary(t *testing.T) {
 	// Direct third-party imports allowed in non-test Go files.
 	allowedExternalImports := map[string]bool{
-		"github.com/m-lab/ndt7-client-go":      true,
-		"github.com/m-lab/ndt7-client-go/spec": true,
-		"golang.org/x/mod/semver":              true,
-		"modernc.org/sqlite":                   true,
+		"github.com/m-lab/ndt7-client-go":                        true,
+		"github.com/m-lab/ndt7-client-go/spec":                   true,
+		"github.com/sigstore/sigstore-go/pkg/bundle":             true,
+		"github.com/sigstore/sigstore-go/pkg/fulcio/certificate": true,
+		"github.com/sigstore/sigstore-go/pkg/root":               true,
+		"github.com/sigstore/sigstore-go/pkg/tuf":                true,
+		"github.com/sigstore/sigstore-go/pkg/verify":             true,
+		"golang.org/x/mod/semver":                                true,
+		"modernc.org/sqlite":                                     true,
 	}
 
 	// OS filesystem paths the program is allowed to reference directly.
