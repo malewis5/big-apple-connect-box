@@ -4,14 +4,30 @@ import { notFound } from "next/navigation";
 import { Events, hour } from "../../events";
 import { duration, readFleet } from "../../fleet";
 import { Frame } from "../../frame";
+import { Mark } from "../../mark";
 import { isHash, readHistory } from "../../store";
 
 export const metadata = { title: "Box | Big Apple Connect Box" };
 
+// A date or an hour as its day: "3 Dec".
+const dayOf = (at: string) =>
+  new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
 // A day's check-ins in words: "3 Dec: 24 check-ins".
 const said = ({ date, count }: { date: string; count: number }) =>
-  `${new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}: ` +
-  `${count} check-in${count === 1 ? "" : "s"}`;
+  `${dayOf(date)}: ${count} check-in${count === 1 ? "" : "s"}`;
+
+// One fact about the box as a tile: its name, its value and, under the value,
+// a mark or the exact hour.
+function Fact({ label, detail, children }: { label: string; detail?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="vbg-stat">
+      <p className="vbg-stat-label">{label}</p>
+      <p className="vbg-stat-value">{children}</p>
+      {detail && <p className="vbg-stat-detail">{detail}</p>}
+    </div>
+  );
+}
 
 async function Box({ params }: { params: Promise<{ hash: string }> }) {
   const { hash } = await params;
@@ -28,60 +44,66 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
   return (
     <>
       <section className="vbg-section">
-        <div className="vbg-table-wrap">
-          <table>
-            <tbody>
-              <tr>
-                <th scope="row">Box</th>
-                <td className="vbg-mono">{hash.slice(0, 8)}</td>
-              </tr>
-              <tr>
-                <th scope="row">Version</th>
-                <td>
-                  {box.version}
-                  {box.behind && <strong> behind {latest}</strong>}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">First seen</th>
-                <td>{first ? <time dateTime={first}>{hour(first)}</time> : "Not kept"}</td>
-              </tr>
-              <tr>
-                <th scope="row">Last seen</th>
-                <td>
-                  {box.stale && <strong>stale </strong>}
-                  <time dateTime={box.last_seen}>{hour(box.last_seen)}</time>, {box.age} h ago
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Uptime</th>
-                <td>{duration(box.uptime_s)}</td>
-              </tr>
-              <tr>
-                <th scope="row">Last result</th>
-                <td>{box.last_result}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div className="vbg-stat-strip">
+          <Fact label="Box">
+            <span className="vbg-mono">{hash.slice(0, 8)}</span>
+          </Fact>
+          <Fact
+            label="Version"
+            detail={
+              latest && <Mark of={box.behind ? "behind" : "ok"}>{box.behind ? `behind ${latest}` : "latest"}</Mark>
+            }
+          >
+            {box.version}
+          </Fact>
+          <Fact
+            label="Last seen"
+            detail={
+              <>
+                {box.stale && <Mark of="stale">stale </Mark>}
+                <time dateTime={box.last_seen}>{hour(box.last_seen)}</time>
+              </>
+            }
+          >
+            {box.age} h ago
+          </Fact>
+          <Fact label="First seen" detail={first && <time dateTime={first}>{hour(first)}</time>}>
+            {first ? dayOf(first) : "Not kept"}
+          </Fact>
+          <Fact label="Uptime">{duration(box.uptime_s)}</Fact>
+          <Fact label="Last result">
+            <Mark of={box.failing ? "failing" : "ok"}>{box.last_result || "none"}</Mark>
+          </Fact>
         </div>
       </section>
       <section className="vbg-section">
         <h2>Check-ins</h2>
-        <p>
-          {days.reduce((sum, { count }) => sum + count, 0)} in the last 30 days, on{" "}
-          {days.filter(({ count }) => count > 0).length} of them. Each bar is a day, today last, and a full bar is 24
-          check-ins.
-        </p>
-        <div className="vbg-custom-days">
-          {days.map((day) => (
-            // Pressing a bar shows its day too, for a screen with no pointer.
-            <Tooltip key={day.date} toggleable>
-              <TooltipTrigger aria-label={said(day)}>
-                <span style={{ height: `${(Math.min(day.count, 24) / 24) * 100}%` }} />
-              </TooltipTrigger>
-              <TooltipContent>{said(day)}</TooltipContent>
-            </Tooltip>
-          ))}
+        <div className="vbg-stat-strip">
+          <Fact label="In 30 days">{days.reduce((sum, { count }) => sum + count, 0)}</Fact>
+          <Fact label="Days seen">{days.filter(({ count }) => count > 0).length} of 30</Fact>
+        </div>
+        {/* A bar a day. The scale beside them says a full bar is 24, and the
+            one under them which days the first and last bars are. */}
+        <div className="vbg-custom-chart">
+          <div className="vbg-custom-scale" aria-hidden="true">
+            <span>24</span>
+            <span>0</span>
+          </div>
+          <div className="vbg-custom-days">
+            {days.map((day) => (
+              // Pressing a bar shows its day too, for a screen with no pointer.
+              <Tooltip key={day.date} toggleable>
+                <TooltipTrigger aria-label={said(day)}>
+                  <span style={{ height: `${(Math.min(day.count, 24) / 24) * 100}%` }} />
+                </TooltipTrigger>
+                <TooltipContent>{said(day)}</TooltipContent>
+              </Tooltip>
+            ))}
+          </div>
+          <div className="vbg-custom-scale" aria-hidden="true">
+            <span>{dayOf(days[0].date)}</span>
+            <span>Today</span>
+          </div>
         </div>
       </section>
       <section className="vbg-section">

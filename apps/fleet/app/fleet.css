@@ -134,8 +134,28 @@ body {
   display: none;
 }
 
-/* A box's last 30 days, one bar a day, as tall as its share of 24 check-ins.
-   Each bar sits in the button its tooltip hangs on. */
+/* A box's last 30 days, one bar a day, as tall as its share of 24 check-ins,
+   with a scale to the left of the bars and one under them. Each bar sits in
+   the button its tooltip hangs on. */
+.vbg-custom-chart {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--vbg-space-1) var(--vbg-space-2);
+  color: var(--vbg-text-secondary);
+  font-size: var(--vbg-type-label);
+  line-height: 1;
+}
+.vbg-custom-scale {
+  display: flex;
+  justify-content: space-between;
+}
+.vbg-custom-scale:first-child {
+  flex-direction: column;
+  text-align: end;
+}
+.vbg-custom-scale:last-child {
+  grid-column: 2;
+}
 .vbg-custom-days {
   display: flex;
   gap: 2px;
