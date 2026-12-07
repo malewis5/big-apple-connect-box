@@ -11,11 +11,14 @@ After=network-online.target time-sync.target
 [Service]
 Type=oneshot
 
-# The stable link is the only path the units run. If it ever points at
-# nothing, no unit can start and no update can arrive to mend it, so point
-# it back at the program the box came with. tmpfiles.conf makes the link
-# only when it is missing, and only at start-up.
-ExecStartPre=/bin/sh -c 'test -x stable/big-apple-connect-box || ln -sfn /usr/lib/big-apple-connect-box/factory stable'
+# The stable link is the only path the units run. If the program behind it
+# ever can't start, no unit runs and no update can arrive to mend it, so
+# point the link back at the program the box came with. tmpfiles.conf makes
+# the link only when it is missing, and only at start-up.
+#
+# The test is that `version` prints something, not that it succeeds: a
+# shell that is handed an empty file runs it as a script, which succeeds.
+ExecStartPre=/bin/sh -c 'stable/big-apple-connect-box version | grep -q . || ln -sfn /usr/lib/big-apple-connect-box/factory stable'
 ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box update
 
 # Its own account, which owns the installed versions and nothing else. The
@@ -34,6 +37,6 @@ WorkingDirectory=%S/big-apple-connect-box-update
 # of its own, so a version that writes a scratch file there still works.
 PrivateTmp=true
 
-# A download may take ten minutes and the new version's self-test two. Stop
-# a wake that hangs. The program counts a stopped wake as no failure.
-TimeoutStartSec=15min
+# A download may take ten minutes and the new version's self-test twelve.
+# Stop a wake that hangs. The program counts a stopped wake as no failure.
+TimeoutStartSec=30min
