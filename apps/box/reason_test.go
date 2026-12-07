@@ -117,7 +117,7 @@ func TestReasoning(t *testing.T) {
 			}
 			pings = append(pings, ping)
 		}
-		if err := savePings(db, pings); err != nil {
+		if err := saveRound(db, pings, nil, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 	}
