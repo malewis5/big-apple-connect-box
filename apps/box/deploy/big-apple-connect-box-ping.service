@@ -9,7 +9,9 @@ Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/big-apple-connect-box ping
+# The stable link points at the version in use: the one the box came with
+# until the update program installs a newer one.
+ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box ping
 
 # Its own account, with nothing else on the system writable.
 User=big-apple-connect-box
@@ -17,10 +19,34 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 
+# The program needs none of what follows, so it is taken away. A fault in
+# it, or in what a server sends it, then has less to reach. In order: no
+# namespaces of its own, no devices, none of root's powers, no change to
+# how the kernel treats it, no file that runs as another account, no
+# system calls of another processor, no sockets but the internet's, the
+# kernel's routing table and local ones, and no sight of the files that
+# start the box.
+RestrictNamespaces=true
+PrivateDevices=true
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+InaccessiblePaths=-/boot
+
 # The pings go in the same scans.db as the speed tests, in the working
 # directory: /var/lib/big-apple-connect-box.
 StateDirectory=big-apple-connect-box
 WorkingDirectory=%S/big-apple-connect-box
+
+# What is saved is the household's. No other account on the box can open
+# the folder, the one that updates included.
+StateDirectoryMode=0700
+
+# No file the program writes can pass 512 MB. A fault that kept writing
+# can't then fill the card and leave no room for an update to mend it.
+LimitFSIZE=512M
 
 # A round is three pings and two DNS lookups that each wait up to 2 seconds.
 # Stop one that hangs.

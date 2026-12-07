@@ -6,6 +6,7 @@ quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
 - [Systemd installation](#systemd-installation)
+- [What is frozen](#what-is-frozen)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
 - [Outside services](#outside-services)
@@ -25,23 +26,57 @@ rather than a long-lived daemon.
 
 ## Systemd installation
 
-`deploy/install.sh` installs the binary to `/usr/local/bin/big-apple-connect-box`,
-creates an unprivileged `big-apple-connect-box` system user, installs four
-systemd unit/timer files, and enables `systemd-time-wait-sync.service`:
+`deploy/install.sh` installs the program, two accounts that can't log in,
+three timers and the services they start. Run it as root from a folder that
+holds it, the program and the other files in `deploy/` (a release archive is
+such a folder):
 
 ```sh
-sudo sh deploy/install.sh
+sudo sh install.sh
 ```
 
-- `big-apple-connect-box.timer` triggers `big-apple-connect-box.service` (waits
-  for `network-online.target` and `time-sync.target` so scan timestamps are
-  accurate).
-- `big-apple-connect-box-ping.timer` triggers `big-apple-connect-box-ping.service`
-  every minute starting 30 seconds after boot, without waiting for the network
-  or NTP sync so offline periods and restarts are recorded accurately.
-- Data is stored in `/var/lib/big-apple-connect-box/scans.db`. Re-running
-  `install.sh` upgrades the binary in place and preserves existing data; new
-  columns are migrated automatically on first open.
+- `big-apple-connect-box.timer` runs a speed test at random times, six hours
+  apart on average, as M-Lab asks of unattended clients. The test waits for
+  the network and for the clock to be set.
+- `big-apple-connect-box-ping.timer` runs a round of pings every minute from
+  30 seconds after boot. It waits for neither, so time without a connection
+  is recorded too.
+- `big-apple-connect-box-update.timer` wakes the update program every hour.
+- Data is stored in `/var/lib/big-apple-connect-box/scans.db` and kept when
+  `install.sh` runs again.
+- Earlier versions kept the program in `/usr/local/bin/big-apple-connect-box`.
+  `install.sh` removes that file: nothing runs it any more.
+
+With `DESTDIR` set, `install.sh` writes the same files under that folder and
+starts nothing. The golden image is built that way.
+
+## What is frozen
+
+Nobody can log in to a box once it is in someone's home. A box can replace
+its program, and nothing else. Every box ever flashed depends on these for
+good:
+
+- **Units:** the six files in `deploy/` ending `.service` and `.timer`.
+- **Accounts:** `big-apple-connect-box` measures, `big-apple-connect-box-update`
+  updates (`deploy/sysusers.conf`).
+- **Paths:** the units run
+  `/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box`.
+  `stable` is a link to `versions/<tag>` in the same folder, or to
+  `/usr/lib/big-apple-connect-box/factory`, the program in the image, until
+  the first update (`deploy/tmpfiles.conf`). Scans stay in
+  `/var/lib/big-apple-connect-box/scans.db`.
+- **Release names:** each release must carry the program as
+  `big-apple-connect-box_linux_arm64` and its attestation as
+  `attestation.json`, signed by `.github/workflows/release.yml` on `main` of
+  this repository. Rename any of the three and no box can update again.
+- **The repository:** never rename it or transfer it to another owner. Every
+  box asks this repository, by name, for its updates, and accepts only what
+  this repository and this owner signed.
+- **Two commands of the program:** `version` prints the version and exits 0;
+  the update unit runs it to tell whether the program in use can start.
+  `selftest` is how the program in use asks a new version whether it can
+  update itself: exit 0 is yes, 75 is "could not reach GitHub or Sigstore,
+  ask again later", anything else is no.
 
 ## What a scan records
 
@@ -152,13 +187,24 @@ Every version and its changes are in [CHANGELOG.md](../../CHANGELOG.md).
 with the next version and changelog. Merging the release PR on `main` creates
 the version tag and a draft GitHub Release. The release workflow tests and
 builds the tagged commit, packages the binaries and systemd files, and
-generates checksums and third-party notices.
+generates checksums and third-party notices. It stops unless the new program's
+`version` prints the tag: boxes go back to the program they came with when it
+prints nothing.
+
+It also builds the golden image, `big-apple-connect-box_raspberry-pi.img.xz`:
+the official Raspberry Pi OS Lite with that release installed
+(`image/build.sh`, checked by `image/test.sh`). Flash it to a card as it is,
+with no OS customisation, and the box needs nothing more.
 
 The publish job verifies the checksums, generates the GitHub build attestation
-and checks both Linux archives against it. It uploads the files and
+and checks both Linux archives and the image against it. It uploads the files and
 `attestation.json` to the draft, then publishes it. If a build or upload
 fails, use **Re-run failed jobs** on the original Actions run to finish the
 draft.
+
+Last, it runs the new program's `selftest`, as every box will before it
+trusts the release. If that step fails, boxes won't take the release:
+publish a newer one that fixes it.
 
 Published releases are
 [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).

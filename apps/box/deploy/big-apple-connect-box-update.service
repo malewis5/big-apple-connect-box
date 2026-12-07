@@ -1,0 +1,58 @@
+[Unit]
+Description=Big Apple Connect Box: check in and install a newer version if there is one
+Documentation=https://github.com/malewis5/big-apple-connect-box
+
+# Wait for the clock, as the speed test does. A download is checked against
+# certificates and signatures that are only valid for a time, and a Raspberry
+# Pi starts every boot with the wrong one.
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+
+# The stable link is the only path the units run. If the program behind it
+# ever can't start, no unit runs and no update can arrive to mend it, so
+# point the link back at the program the box came with. tmpfiles.conf makes
+# the link only when it is missing, and only at start-up.
+#
+# The test is that `version` prints something, not that it succeeds: a
+# shell that is handed an empty file runs it as a script, which succeeds.
+ExecStartPre=/bin/sh -c 'stable/big-apple-connect-box version | grep -q . || ln -sfn /usr/lib/big-apple-connect-box/factory stable'
+ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box update
+
+# Its own account, which owns the installed versions and nothing else. The
+# account that measures can run them but not change them.
+User=big-apple-connect-box-update
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+# The program needs none of what follows, so it is taken away. A fault in
+# it, or in what a server sends it, then has less to reach. In order: no
+# namespaces of its own, no devices, none of root's powers, no change to
+# how the kernel treats it, no file that runs as another account, no
+# system calls of another processor, no sockets but the internet's, the
+# kernel's routing table and local ones, and no sight of the files that
+# start the box.
+RestrictNamespaces=true
+PrivateDevices=true
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+InaccessiblePaths=-/boot
+
+# Versions, the stable link and the program's notes are kept in the working
+# directory: /var/lib/big-apple-connect-box-update.
+StateDirectory=big-apple-connect-box-update
+WorkingDirectory=%S/big-apple-connect-box-update
+
+# ProtectSystem makes /tmp read-only. This gives the program an empty /tmp
+# of its own, so a version that writes a scratch file there still works.
+PrivateTmp=true
+
+# A download may take ten minutes and the new version's self-test twelve.
+# Stop a wake that hangs. The program counts a stopped wake as no failure.
+TimeoutStartSec=30min
