@@ -40,13 +40,16 @@ cp -r "$deploy" "$work/deploy"
 install -m 755 "$1" "$work/deploy/big-apple-connect-box"
 DESTDIR=$work/root sh "$work/deploy/install.sh"
 
-# Two things in the official image must never start on a box. At first boot
+# Some things in the official image must never start on a box. At first boot
 # it asks for a user name and password on the screen and waits for a
-# keyboard. And SSH, off in the image, is turned on by that same boot:
-# systemd turns on every service it finds the first time it starts. Nobody
-# logs in to a box, and no account in the image has a password. A masked
-# unit can't be started or turned on.
-for unit in userconfig.service ssh.service ssh.socket; do
+# keyboard. Avahi and Bluetooth are on in the image: one answers the local
+# network's questions about the box, the other listens by radio. SSH is off,
+# but a file named ssh on the card turns it on, and so does systemd itself
+# on a first boot that can write to the card from the start. Nobody logs in
+# to a box, no account in the image has a password, and a box should listen
+# on nothing. A masked unit can't be started or turned on.
+for unit in userconfig.service ssh.service ssh.socket \
+	avahi-daemon.service avahi-daemon.socket bluetooth.service; do
 	ln -sf /dev/null "$work/root/etc/systemd/system/$unit"
 done
 
