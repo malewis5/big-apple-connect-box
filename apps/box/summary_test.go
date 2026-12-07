@@ -76,16 +76,17 @@ func TestMakeSummaryPartial(t *testing.T) {
 	}
 }
 
-// What the test's server sends is cut to 64 bytes. An address that has lost
-// its port to the cut is not saved at all.
+// The test server's name and what it sends are cut to 64 bytes. An address
+// that has lost its port to the cut is not saved at all.
 func TestMakeSummaryCutsServerText(t *testing.T) {
 	long := strings.Repeat("x", 1000)
 	host := strings.Repeat("a", 63)
 	info := &spec.ConnectionInfo{UUID: long, Client: long + ":54321", Server: host + ":" + long}
-	s := makeSummary("server", map[spec.TestKind]*ndt7.LatestMeasurements{
+	s := makeSummary(long, map[spec.TestKind]*ndt7.LatestMeasurements{
 		spec.TestDownload: {ConnectionInfo: info},
 		spec.TestUpload:   {ConnectionInfo: info},
 	})
+	checkText(t, "ServerFQDN", s.ServerFQDN, long[:64])
 	checkText(t, "DownloadUUID", s.DownloadUUID, long[:64])
 	checkText(t, "UploadUUID", s.UploadUUID, long[:64])
 	checkText(t, "ServerIP", s.ServerIP, host)
