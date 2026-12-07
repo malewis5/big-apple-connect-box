@@ -22,18 +22,22 @@ test("a new version, a new result and a lower uptime each make one event", () =>
   assert.deepEqual(changes(box, { ...box, uptime_s: 60 }), [{ type: "restarted" }]);
 });
 
-// Saves `box` as box "abc" in a stand-in for Redis that has `boxes` boxes, one of them "abc" if `last` is given.
-// Reports whether it was taken and the commands of the one write.
-async function saved(last: object | null, boxes = last ? 1 : 0) {
+// Saves `box` as box "abc" in a stand-in for Redis whose PUT answers `last` (a record, null for a new box, or
+// "full") and whose fleet's newest event has the score `newest`. Reports whether it was taken and what was sent.
+async function saved(last: object | string | null, newest = 0) {
   const commands: unknown[][] = [];
   const write: object = new Proxy({}, {
     get: (_, name) => (name === "exec" ? async () => [] : (...args: unknown[]) => (commands.push([name, ...args]), write)),
   });
-  const client = { hLen: async () => boxes, hGet: async () => last && JSON.stringify(last), multi: () => write };
+  const client = {
+    eval: async (_: string, given: object) => (commands.push(["put", given]), typeof last === "object" && last ? JSON.stringify(last) : last),
+    zRangeWithScores: async () => (newest ? [{ score: newest }] : []),
+    multi: () => write,
+  };
   return { taken: await save(client as never, "test", "abc", box, now), commands };
 }
 
-const record = ["hSetEx", "boxes:test", { abc: JSON.stringify({ ...box, last_seen: at }) }, { expiration: { type: "EX", value: 7_776_000 } }];
+const record = ["put", { keys: ["boxes:test"], arguments: ["abc", JSON.stringify({ ...box, last_seen: at })] }];
 const day = [
   ["hIncrBy", "days:test:abc", "2026-12-06", 1],
   ["hExpire", "days:test:abc", "2026-12-06", 2_592_000],
@@ -51,15 +55,18 @@ test("a new box also gets its event, in its own list and the fleet's, each cut t
   const events = [
     ["lPush", "events:test:abc", JSON.stringify({ at, type: "first seen" })],
     ["lTrim", "events:test:abc", 0, 99],
-    ["zAdd", "events:test", { score: hour, value: JSON.stringify({ at, box: "abc", type: "first seen" }) }],
+    ["zAdd", "events:test", { score: hour + 1, value: JSON.stringify({ at, box: "abc", type: "first seen" }) }],
     ["zRemRangeByRank", "events:test", 0, -101],
     ["expire", "events:test", 7_776_000],
   ];
   assert.deepEqual(await saved(null), { taken: true, commands: [record, ...day, ...events, ...expiry] });
 });
 
-test("a full store takes a box it has and no new one", async () => {
-  assert.equal((await saved(box, 1000)).taken, true);
-  assert.deepEqual(await saved(null, 1000), { taken: false, commands: [] });
-  assert.equal((await saved(null, 999)).taken, true);
+test("an event sorts above the fleet's newest, even one from the same hour", async () => {
+  const { commands } = await saved(null, hour + 7);
+  assert.equal((commands[5][2] as { score: number }).score, hour + 8);
+});
+
+test("a check-in the store calls full is not taken and writes nothing more", async () => {
+  assert.deepEqual(await saved("full"), { taken: false, commands: [record] });
 });

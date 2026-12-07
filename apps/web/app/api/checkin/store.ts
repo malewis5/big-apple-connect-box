@@ -26,6 +26,15 @@ const KEPT = 90 * DAY;
 // for production and preview together.
 const MOST_BOXES = 1_000;
 
+// Redis runs this as one step, so new boxes that arrive together cannot all
+// take the last place. It saves a box's record, unless the box is new and the
+// store is full, and answers the record that was there before. Any 32 hex
+// characters pass as a new box, so a full store takes only the boxes it has.
+const PUT = `local last = redis.call('HGET', KEYS[1], ARGV[1])
+if not last and redis.call('HLEN', KEYS[1]) >= ${MOST_BOXES} then return 'full' end
+redis.call('HSETEX', KEYS[1], 'EX', ${KEPT}, 'FIELDS', 1, ARGV[1], ARGV[2])
+return last`;
+
 type Event = { type: "first seen" | "version" | "result" | "restarted"; from?: string; to?: string };
 
 // What this check-in changed, given the box's last one (null: a new box).
@@ -38,8 +47,8 @@ export function changes(last: Box | null, box: Box): Event[] {
   return events;
 }
 
-// Saves a check-in and answers whether it was taken. One read, then one write
-// that Redis does as a whole or not at all.
+// Saves a check-in and answers whether it was taken. The record first, by
+// PUT, then one write for the rest that Redis does as a whole or not at all.
 export async function save(client: Awaited<ReturnType<typeof connect>>, env: string, key: string, box: Box, now: Date) {
   // The hour only. The host has its own list of requests, with each sender's
   // address, and an exact time would point at one line of it. An hour points
@@ -49,21 +58,21 @@ export async function save(client: Awaited<ReturnType<typeof connect>>, env: str
   const hour = Date.parse(at) / 1000;
   const [boxes, fleet, own, days] = [`boxes:${env}`, `events:${env}`, `events:${env}:${key}`, `days:${env}:${key}`];
 
-  const [count, last] = await Promise.all([client.hLen(boxes), client.hGet(boxes, key)]);
-  // Any 32 hex characters pass as a new box, so a full store takes only the
-  // boxes it already has.
-  if (!last && count >= MOST_BOXES) return false;
+  const [last, [newest]] = await Promise.all([
+    client.eval(PUT, { keys: [boxes], arguments: [key, JSON.stringify({ ...box, last_seen: at })] }) as Promise<string | null>,
+    client.zRangeWithScores(fleet, -1, -1),
+  ]);
+  if (last === "full") return false;
 
-  const write = client
-    .multi()
-    .hSetEx(boxes, { [key]: JSON.stringify({ ...box, last_seen: at }) }, { expiration: { type: "EX", value: KEPT } })
-    .hIncrBy(days, at.slice(0, 10), 1)
-    .hExpire(days, at.slice(0, 10), 30 * DAY);
+  // Each event sorts one above the fleet's newest, so events inside one hour
+  // stay in the order they arrived.
+  let score = Math.max(hour, newest?.score ?? 0);
+  const write = client.multi().hIncrBy(days, at.slice(0, 10), 1).hExpire(days, at.slice(0, 10), 30 * DAY);
   for (const event of changes(last ? JSON.parse(last) : null, box)) {
     write
       .lPush(own, JSON.stringify({ at, ...event }))
       .lTrim(own, 0, 99)
-      .zAdd(fleet, { score: hour, value: JSON.stringify({ at, box: key, ...event }) })
+      .zAdd(fleet, { score: ++score, value: JSON.stringify({ at, box: key, ...event }) })
       .zRemRangeByRank(fleet, 0, -101)
       .expire(fleet, KEPT);
   }
