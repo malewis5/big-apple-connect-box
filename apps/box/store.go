@@ -200,8 +200,11 @@ func saveRound(db *sql.DB, pings []Ping, lookups []DNSLookup, old time.Time) err
 		table string
 		rows  int
 	}{{"pings", len(pings)}, {"dns_lookups", len(lookups)}} {
-		_, err := tx.Exec(`DELETE FROM `+t.table+` WHERE at < ? AND id IN (SELECT id FROM `+t.table+` ORDER BY id LIMIT ?)`,
-			old.UTC().Format(timeFormat), 2*t.rows)
+		_, err := tx.Exec(`WITH oldest AS (SELECT id, at FROM `+t.table+` ORDER BY id LIMIT ?)
+			DELETE FROM `+t.table+` WHERE id IN (
+				SELECT id FROM (SELECT id, MAX(at) OVER (ORDER BY id) AS newest FROM oldest)
+				WHERE newest < ?
+			)`, 2*t.rows, old.UTC().Format(timeFormat))
 		if err != nil {
 			return fmt.Errorf("delete old rounds: %w", err)
 		}

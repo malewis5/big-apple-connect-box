@@ -255,7 +255,7 @@ func TestRunPingsKeepsAYear(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "scans.db")
 	host := piHost()
 	start, unset := host.now, time.Unix(0, 0)
-	for _, at := range []time.Time{start, unset, start.Add(2 * time.Hour), unset, start.Add(keep + time.Hour)} {
+	for _, at := range []time.Time{start, unset, start.Add(2 * time.Hour), unset, start.Add(3 * time.Hour), start.Add(keep + time.Hour)} {
 		host.now = at
 		if err := runPings(path, host); err != nil {
 			t.Fatal(err)
@@ -267,7 +267,7 @@ func TestRunPingsKeepsAYear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	want := [][]any{{"2026-11-20T17:41:00.000Z"}, {"1970-01-01T00:00:00.000Z"}, {"2027-11-20T16:41:00.000Z"}}
+	want := [][]any{{"2026-11-20T17:41:00.000Z"}, {"1970-01-01T00:00:00.000Z"}, {"2026-11-20T18:41:00.000Z"}, {"2027-11-20T16:41:00.000Z"}}
 	for _, query := range []string{
 		`SELECT at FROM pings WHERE target = '1.1.1.1' ORDER BY id`,
 		`SELECT at FROM dns_lookups WHERE name = 'google.com' ORDER BY id`,
