@@ -12,11 +12,7 @@ import (
 // Every column is read back, each with a different value, so a column saved
 // under the wrong name shows up.
 func TestSave(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	// A time outside UTC is stored as UTC.
 	started := time.Date(2026, 11, 19, 10, 4, 5, 123_000_000, time.FixedZone("EST", -5*60*60))
@@ -96,6 +92,17 @@ func TestOpenExisting(t *testing.T) {
 	}
 }
 
+// testDB opens the database at path, and closes it when the test ends.
+func testDB(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
 // readScans returns every column of every scan, in the table's column order.
 func readScans(t *testing.T, db *sql.DB) [][]any {
 	t.Helper()
@@ -136,11 +143,7 @@ func readRows(t *testing.T, db *sql.DB, query string) [][]any {
 // Every column of a round is read back as it was saved: a reply as its
 // round-trip time, and a ping with no reply as what ping printed.
 func TestSavePings(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	// A time outside UTC is stored as UTC.
 	round := Ping{
@@ -177,16 +180,8 @@ func TestSavePings(t *testing.T) {
 // finds the database busy waits for it instead of failing.
 func TestSaveWhileBusy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "scans.db")
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	other, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	db := testDB(t, path)
+	other := testDB(t, path)
 
 	for _, c := range []struct {
 		name string
@@ -224,11 +219,7 @@ func TestSaveWhileBusy(t *testing.T) {
 // A round is saved whole or not at all, so that no round is ever short of
 // a ping or DNS lookup that was made.
 func TestSavePingsAllOrNone(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	good := Ping{At: time.Now(), BootID: "be4c", Uptime: 60, Target: "192.168.0.1", Received: 1, RTT: number(0.283)}
 	bad := good

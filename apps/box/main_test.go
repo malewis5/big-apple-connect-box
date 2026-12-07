@@ -110,9 +110,9 @@ func TestRunTestComplete(t *testing.T) {
 	if scan.Version != version {
 		t.Errorf("version %q, want %q", scan.Version, version)
 	}
-	checkText(t, "ServerFQDN", scan.ServerFQDN, "ndt-mlab1-lga05.mlab-oti.measurement-lab.org")
-	checkNumber(t, "DownloadThroughput", scan.DownloadThroughput, 100)
-	checkNumber(t, "UploadThroughput", scan.UploadThroughput, 20)
+	check(t, "ServerFQDN", scan.ServerFQDN, "ndt-mlab1-lga05.mlab-oti.measurement-lab.org")
+	check(t, "DownloadThroughput", scan.DownloadThroughput, 100)
+	check(t, "UploadThroughput", scan.UploadThroughput, 20)
 }
 
 // A test's duration comes from the counter its throughput is computed from:
@@ -274,11 +274,7 @@ func TestRunFailed(t *testing.T) {
 // version, the two throughputs, and the box's link details.
 func savedScans(t *testing.T, path string) [][]any {
 	t.Helper()
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, path)
 	return readRows(t, db, `SELECT passed, error, version, DownloadThroughput, UploadThroughput, interface, link_type, link_speed_mbps FROM scans ORDER BY id`)
 }
 
@@ -333,7 +329,7 @@ func TestRunTestCannotConnect(t *testing.T) {
 		t.Errorf("passed %v, error %q: want failed with %q", scan.Passed, scan.Error, want)
 	}
 	// The client names the server it tried, and measured nothing.
-	checkText(t, "ServerFQDN", scan.ServerFQDN, "ndt.example")
+	check(t, "ServerFQDN", scan.ServerFQDN, "ndt.example")
 	if scan.DownloadThroughput != nil || scan.UploadThroughput != nil || scan.ClientIP != nil {
 		t.Errorf("got %+v: want nothing measured", scan.Summary)
 	}

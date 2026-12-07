@@ -67,11 +67,7 @@ stretches AS (
 `
 
 func TestReasoning(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	clock := func(hms string) time.Time {
 		at, err := time.Parse(time.RFC3339, "2026-12-01T"+hms+"Z")
@@ -245,11 +241,7 @@ func TestReasoning(t *testing.T) {
 // Joining dns_lookups with pings on (boot_id, uptime) separates a DNS outage
 // (raw IP pings succeed, both lookups fail) from an internet outage.
 func TestReasoningDNS(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "scans.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	started := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	saveAt := func(min int, internetOK, dnsOK bool) {

@@ -44,10 +44,6 @@ func text(s string) http.HandlerFunc {
 // record doesn't cover is called unverified; the rest is trouble on the way.
 func TestFetchRefuses(t *testing.T) {
 	binary := program + "_linux_" + runtime.GOARCH
-	attestation, err := os.ReadFile("testdata/attestation.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	noKeys := func(string) (root.TrustedMaterial, error) { return nil, errors.New("Sigstore is unreachable") }
 	for _, c := range []struct {
 		name       string

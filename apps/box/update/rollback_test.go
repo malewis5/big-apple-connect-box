@@ -1,9 +1,6 @@
 package update
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 // Rollback goes back to what ran before, here the factory program, and the
 // version it left is not installed again.
@@ -26,9 +23,7 @@ func TestRollback(t *testing.T) {
 		t.Error("rolled back twice")
 	}
 
-	s := readState(dir)
-	s.LastCheck = time.Time{}
-	s.write(dir)
+	forget(dir)
 	if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err != nil {
 		t.Fatal(err)
 	}
