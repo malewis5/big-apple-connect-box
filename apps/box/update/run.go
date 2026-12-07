@@ -40,14 +40,10 @@ func wake(dir string, repo Repo, version string, test bool) error {
 	case s.Strikes[tag] >= maxStrikes:
 		s.LastCheck, s.LastResult = time.Now(), "skipped"
 	default:
+		// A failed install waits a day too, whatever went wrong, so that a
+		// box downloads a release at most once a day.
+		s.LastCheck = time.Now()
 		s.LastResult, err = install(dir, repo, tag, test)
-		// A failed install waits a day too, so that a release that can't
-		// be installed isn't downloaded every hour. A self-test that showed
-		// nothing about the release is the exception: last_check stays as
-		// it was, so the next wake tries again.
-		if !errors.Is(err, ErrTryAgain) {
-			s.LastCheck = time.Now()
-		}
 		// A release that fails its own test here three times is left alone.
 		if s.LastResult == "selftest failed" {
 			s.Strikes[tag]++
