@@ -1,7 +1,9 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
 // then an upload) and saves M-Lab's summary of it to scans.db. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
-// once each and saves what came back.
+// once each and saves what came back. "big-apple-connect-box update" asks,
+// at most once a day, whether there is a newer release; with --check it
+// only reports the latest one.
 package main
 
 import (
@@ -10,10 +12,12 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
+	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
 const (
@@ -27,24 +31,130 @@ const (
 	minDuration = 9 * time.Second
 )
 
+// repo is the GitHub repository whose releases this program updates from.
+// repoID and ownerID are GitHub's own numbers for it and for its owner,
+// which stay the same whatever happens to the name. Release builds set
+// all three, with -ldflags "-X main.repo=owner/name" and the like.
+var (
+	repo    = "malewis5/big-apple-connect-box"
+	repoID  = "1455771623"
+	ownerID = "29663600"
+)
+
+// checkinURL is where a box tells the fleet page that it is alive.
+// Release builds set it with -ldflags "-X main.checkinURL=<address>". A
+// build without it tells nobody.
+var checkinURL string
+
+// The two halves of an update wake: the updater, then the check-in. They
+// are variables so that the tests can show the first has finished before
+// anything of the second runs.
+var (
+	runUpdate = update.Run
+	checkIn   = update.CheckIn
+)
+
 func main() {
 	log.SetFlags(0)
-	if err := start(os.Args[1:]); err != nil {
+	err := start(os.Args[1:])
+	if errors.Is(err, update.ErrTryAgain) {
+		// The version that ran this one's self-test reads the exit code:
+		// this one says the trouble was not the program.
+		log.Print(err)
+		os.Exit(update.TryAgain)
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-// start does what the arguments ask for: a scan when there are none, and a
-// round of pings for "ping". Anything else is an error, so that a mistyped
-// argument never runs a speed test.
+// start does what the arguments ask for: a scan when there are none, a
+// round of pings for "ping", one wake of the updater and then a check-in
+// for "update", in the folder it is run from, and a look at the latest
+// release for "update --check". "update --rollback" goes back to the
+// version before this one. "selftest" is run by the updater, on a release
+// it has just fetched. "version" prints the version and nothing more: the
+// update unit runs it to see whether the program can start at all.
+// Anything else is an error, so that a mistyped argument never runs a
+// speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
 		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
+	case len(args) == 1 && args[0] == "version":
+		fmt.Println(version)
+		return nil
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(databasePath, system{})
+	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
+		return checkUpdate()
+	case len(args) == 1 && args[0] == "update":
+		// The updater runs first, to its end. A release tests only its
+		// updater before a box switches to it, so nothing of the check-in
+		// may come before: one that crashed or hung there would make that
+		// release the last the box ever took. The fleet page is told
+		// afterwards, of the result just saved, whether the update worked
+		// or not. An uptime that can't be read is 0.
+		err := runUpdate(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+		up, _ := uptime(system{})
+		checkIn(".", checkinURL, version, int(up))
+		return err
+	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
+		return update.Rollback(".")
+	case len(args) == 1 && args[0] == "selftest":
+		return selfTest()
 	}
-	return errors.New("usage: big-apple-connect-box [ping]")
+	return errors.New("usage: big-apple-connect-box [ping | version | update [--check | --rollback]]\n" +
+		"update and update --rollback work on the folder they are run from: run them in the update folder")
+}
+
+// selfTest is what a release must pass on a box before the box switches to
+// it. The version it would replace runs it, in the update folder. In a
+// scratch folder there it makes the database from nothing, then shows
+// that this program could update the box in its turn. The updater clears
+// the scratch folder if the test is cut off. /tmp is not used: the box's
+// units may not write there.
+func selfTest() error {
+	if err := os.MkdirAll("versions", 0o755); err != nil {
+		return err
+	}
+	scratch, err := os.MkdirTemp("versions", "tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	// The scratch box verifies with the Sigstore keys this box has saved,
+	// in tuf beside versions, so the test doesn't need Sigstore's key
+	// server when good keys are already here.
+	if err := os.MkdirAll("tuf", 0o755); err != nil {
+		return err
+	}
+	if err := os.Symlink(filepath.Join("..", "..", "tuf"), filepath.Join(scratch, "tuf")); err != nil {
+		return err
+	}
+	db, err := openDB(filepath.Join(scratch, databasePath))
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return err
+	}
+	return update.SelfTest(scratch, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+}
+
+// checkUpdate prints the latest release and whether this program would
+// update to it. It changes nothing.
+func checkUpdate() error {
+	tag, newer, err := update.Check(repo, version)
+	if err != nil {
+		return err
+	}
+	if newer {
+		fmt.Printf("latest release %s is newer than this build (%s)\n", tag, version)
+	} else {
+		fmt.Printf("latest release %s is not an update for this build (%s)\n", tag, version)
+	}
+	return nil
 }
 
 // run runs one scan with client and saves it to the database at path. A scan

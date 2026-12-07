@@ -102,13 +102,8 @@ func pingRound(h host) ([]Ping, error) {
 	}
 	round.BootID = strings.TrimSpace(bootID)
 
-	uptime, err := h.ReadFile(uptimePath)
-	if err != nil {
-		return nil, fmt.Errorf("read the uptime: %w", err)
-	}
-	seconds, _, _ := strings.Cut(strings.TrimSpace(uptime), " ")
-	if round.Uptime, err = strconv.ParseFloat(seconds, 64); err != nil {
-		return nil, fmt.Errorf("read the uptime: %w", err)
+	if round.Uptime, err = uptime(h); err != nil {
+		return nil, err
 	}
 
 	targets := internetTargets
@@ -129,6 +124,20 @@ func pingRound(h host) ([]Ping, error) {
 		pings = append(pings, p)
 	}
 	return pings, nil
+}
+
+// uptime returns the kernel's count of seconds since the box started.
+func uptime(h host) (float64, error) {
+	text, err := h.ReadFile(uptimePath)
+	if err != nil {
+		return 0, fmt.Errorf("read the uptime: %w", err)
+	}
+	seconds, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	up, err := strconv.ParseFloat(seconds, 64)
+	if err != nil {
+		return 0, fmt.Errorf("read the uptime: %w", err)
+	}
+	return up, nil
 }
 
 // noReply says why a ping got no reply, in one of a fixed set of wordings
