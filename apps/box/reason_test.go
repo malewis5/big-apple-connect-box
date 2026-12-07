@@ -107,7 +107,7 @@ func TestReasoning(t *testing.T) {
 			case "": // no route, so no router to ping
 				continue
 			case answered:
-				ping.Received, ping.RTT = 1, number(0.3)
+				ping.Received, ping.RTT = 1, new(0.3)
 			default:
 				ping.Output = wording[p.result][at.Minute()%2]
 			}
@@ -250,13 +250,13 @@ func TestReasoningDNS(t *testing.T) {
 		up := float64(min * 60)
 		base := Ping{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test"}
 		pings := []Ping{
-			{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test", Target: "192.168.0.1", Received: 1, RTT: number(0.3)},
+			{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test", Target: "192.168.0.1", Received: 1, RTT: new(0.3)},
 		}
 		for _, tgt := range internetTargets {
 			p := base
 			p.Target = tgt
 			if internetOK {
-				p.Received, p.RTT = 1, number(5.0)
+				p.Received, p.RTT = 1, new(5.0)
 			} else {
 				p.Output = "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
 			}
@@ -266,7 +266,7 @@ func TestReasoningDNS(t *testing.T) {
 		for _, name := range dnsTargets {
 			l := DNSLookup{At: at, ClockSynchronized: true, BootID: "boot1", Uptime: up, Version: "test", Nameservers: "192.168.0.1", Name: name}
 			if dnsOK {
-				l.Resolved, l.RTT = true, number(4.0)
+				l.Resolved, l.RTT = true, new(4.0)
 			} else {
 				l.Error = "i/o timeout"
 			}

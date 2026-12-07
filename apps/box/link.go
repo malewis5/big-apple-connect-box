@@ -33,13 +33,11 @@ func readLink(h host) Link {
 	device := "/sys/class/net/" + iface
 
 	if uevent, err := h.ReadFile(device + "/uevent"); err == nil {
-		if devtype := parseDevtype(uevent); devtype != "" {
-			if devtype == "wlan" {
-				link.Type = text("wifi")
-			} else {
-				link.Type = text(devtype)
-			}
+		devtype := parseDevtype(uevent)
+		if devtype == "wlan" {
+			devtype = "wifi"
 		}
+		link.Type = text(devtype)
 	}
 
 	// On Linux, a wired Ethernet interface has no DEVTYPE in uevent and
@@ -71,7 +69,7 @@ func readLink(h host) Link {
 func defaultRoute(h host) (router, iface string) {
 	table, _ := h.ReadFile(routePath)
 	var lowest int // the metric of the route chosen so far
-	for _, line := range strings.Split(table, "\n") {
+	for line := range strings.SplitSeq(table, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 8 || f[0] == "*" || f[1] != "00000000" || f[7] != "00000000" {
 			continue
@@ -93,7 +91,7 @@ func defaultRoute(h host) (router, iface string) {
 
 // parseDevtype reads DEVTYPE=... from a Linux /sys/class/net/<iface>/uevent file.
 func parseDevtype(uevent string) string {
-	for _, line := range strings.Split(uevent, "\n") {
+	for line := range strings.SplitSeq(uevent, "\n") {
 		if devtype, ok := strings.CutPrefix(strings.TrimSpace(line), "DEVTYPE="); ok {
 			return devtype
 		}

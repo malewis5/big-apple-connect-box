@@ -46,7 +46,7 @@ func TestReadLink(t *testing.T) {
 				"/sys/class/net/eth0/uevent": "INTERFACE=eth0\nIFINDEX=2\n",
 				"/sys/class/net/eth0/speed":  "1000\n",
 			},
-			want: Link{Interface: text("eth0"), Type: text("ethernet"), SpeedMbps: intPtr(1000)},
+			want: Link{Interface: text("eth0"), Type: text("ethernet"), SpeedMbps: new(1000)},
 		},
 		{
 			name: "fast ethernet 100 Mbit/s cable",
@@ -55,7 +55,7 @@ func TestReadLink(t *testing.T) {
 				"/sys/class/net/eth0/uevent": "INTERFACE=eth0\nIFINDEX=2\n",
 				"/sys/class/net/eth0/speed":  "100\n",
 			},
-			want: Link{Interface: text("eth0"), Type: text("ethernet"), SpeedMbps: intPtr(100)},
+			want: Link{Interface: text("eth0"), Type: text("ethernet"), SpeedMbps: new(100)},
 		},
 		{
 			name: "ethernet with unknown speed (-1)",

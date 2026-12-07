@@ -163,9 +163,9 @@ func TestPingRound(t *testing.T) {
 
 	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version}
 	router, one, eight := round, round, round
-	router.Target, router.Received, router.RTT = "192.168.0.1", 1, number(0.283)
+	router.Target, router.Received, router.RTT = "192.168.0.1", 1, new(0.283)
 	one.Target, one.Output = "1.1.1.1", "no reply"
-	eight.Target, eight.Received, eight.RTT = "8.8.8.8", 1, number(0.283)
+	eight.Target, eight.Received, eight.RTT = "8.8.8.8", 1, new(0.283)
 	if want := []Ping{router, one, eight}; !reflect.DeepEqual(pings, want) {
 		t.Errorf("pings:\n got  %+v\n want %+v", pings, want)
 	}

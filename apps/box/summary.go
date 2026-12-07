@@ -45,14 +45,14 @@ func makeSummary(fqdn string, results map[spec.TestKind]*ndt7.LatestMeasurements
 		// Throughput at the receiver: the client.
 		if a := dl.Client.AppInfo; a != nil && a.ElapsedTime > 0 {
 			elapsed := float64(a.ElapsedTime) / 1e06
-			s.DownloadThroughput = number(8.0 * float64(a.NumBytes) / elapsed / (1000.0 * 1000.0))
+			s.DownloadThroughput = new(8.0 * float64(a.NumBytes) / elapsed / (1000.0 * 1000.0))
 		}
 		if t := dl.Server.TCPInfo; t != nil {
 			// Retransmission and latency at the sender: the server.
 			if t.BytesSent > 0 {
-				s.DownloadRetransmission = number(float64(t.BytesRetrans) / float64(t.BytesSent) * 100)
+				s.DownloadRetransmission = new(float64(t.BytesRetrans) / float64(t.BytesSent) * 100)
 			}
-			s.DownloadLatency = number(float64(t.MinRTT) / 1000)
+			s.DownloadLatency = new(float64(t.MinRTT) / 1000)
 		}
 	}
 
@@ -65,9 +65,9 @@ func makeSummary(fqdn string, results map[spec.TestKind]*ndt7.LatestMeasurements
 			// Throughput and latency at the receiver: the server.
 			if t.ElapsedTime > 0 {
 				elapsed := float64(t.ElapsedTime) / 1e06
-				s.UploadThroughput = number(8.0 * float64(t.BytesReceived) / elapsed / (1000.0 * 1000.0))
+				s.UploadThroughput = new(8.0 * float64(t.BytesReceived) / elapsed / (1000.0 * 1000.0))
 			}
-			s.UploadLatency = number(float64(t.MinRTT) / 1000)
+			s.UploadLatency = new(float64(t.MinRTT) / 1000)
 		}
 	}
 
@@ -93,5 +93,3 @@ func text(v string) *string {
 	}
 	return &v
 }
-
-func number(v float64) *float64 { return &v }

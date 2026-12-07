@@ -4,7 +4,6 @@ go 1.27.4
 
 require (
 	github.com/m-lab/ndt7-client-go v0.10.1
-	github.com/m-lab/tcp-info v1.10.1
 	github.com/sigstore/sigstore-go v1.4.1
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.63.0
@@ -53,6 +52,7 @@ require (
 	github.com/m-lab/go v0.1.76 // indirect
 	github.com/m-lab/locate v0.19.0 // indirect
 	github.com/m-lab/ndt-server v0.25.0 // indirect
+	github.com/m-lab/tcp-info v1.10.1 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect

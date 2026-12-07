@@ -122,8 +122,7 @@ func pingRound(h host) ([]Ping, error) {
 		p.Target = target
 		rtt, err := h.Ping(target)
 		if err == nil {
-			ms := float64(rtt.Microseconds()) / 1000
-			p.Received, p.RTT = 1, &ms
+			p.Received, p.RTT = 1, new(float64(rtt.Microseconds())/1000)
 		} else {
 			p.Output = noReply(err)
 		}

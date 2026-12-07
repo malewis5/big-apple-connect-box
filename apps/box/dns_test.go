@@ -40,7 +40,7 @@ func TestDNSRound(t *testing.T) {
 	want := []DNSLookup{
 		{
 			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
-			Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.75),
+			Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: new(3.75),
 		},
 		{
 			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
