@@ -32,7 +32,7 @@ func Run(dir string, repo Repo, version string) error {
 		// A failed install waits a day too, so that a release that can't
 		// be installed isn't downloaded every hour.
 		s.LastCheck = time.Now()
-		s.LastResult, err = "install failed", fmt.Errorf("installing %s isn't built yet", tag)
+		s.LastResult, err = install(dir, repo, tag)
 	}
 	if err != nil {
 		err = fmt.Errorf("%s: %w", s.LastResult, err)
