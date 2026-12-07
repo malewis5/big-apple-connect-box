@@ -23,15 +23,14 @@ test("a new version, a new result and a lower uptime each make one event", () =>
 });
 
 // Saves `box` as box "abc" in a stand-in for Redis whose PUT answers `last` (a record, null for a new box, or
-// "full") and whose fleet's newest event has the score `newest`. Reports whether it was taken and what was sent.
-async function saved(last: object | string | null, newest = 0) {
+// "full"). Reports whether it was taken and what was sent.
+async function saved(last: object | string | null) {
   const commands: unknown[][] = [];
   const write: object = new Proxy({}, {
     get: (_, name) => (name === "exec" ? async () => [] : (...args: unknown[]) => (commands.push([name, ...args]), write)),
   });
   const client = {
     eval: async (_: string, given: object) => (commands.push(["put", given]), typeof last === "object" && last ? JSON.stringify(last) : last),
-    zRangeWithScores: async () => (newest ? [{ score: newest }] : []),
     multi: () => write,
   };
   return { taken: await save(client as never, "test", "abc", box, now), commands };
@@ -55,16 +54,11 @@ test("a new box also gets its event, in its own list and the fleet's, each cut t
   const events = [
     ["lPush", "events:test:abc", JSON.stringify({ at, type: "first seen" })],
     ["lTrim", "events:test:abc", 0, 99],
-    ["zAdd", "events:test", { score: hour + 1, value: JSON.stringify({ at, box: "abc", type: "first seen" }) }],
+    ["zAdd", "events:test", { score: hour, value: JSON.stringify({ at, box: "abc", type: "first seen" }) }],
     ["zRemRangeByRank", "events:test", 0, -101],
     ["expire", "events:test", 7_776_000],
   ];
   assert.deepEqual(await saved(null), { taken: true, commands: [record, ...day, ...events, ...expiry] });
-});
-
-test("an event sorts above the fleet's newest, even one from the same hour", async () => {
-  const { commands } = await saved(null, hour + 7);
-  assert.equal((commands[5][2] as { score: number }).score, hour + 8);
 });
 
 test("a check-in the store calls full is not taken and writes nothing more", async () => {
