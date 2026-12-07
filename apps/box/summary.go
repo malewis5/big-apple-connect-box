@@ -31,15 +31,16 @@ type Summary struct {
 
 // makeSummary computes the summary exactly as makeSummary does in
 // github.com/m-lab/ndt7-client-go v0.10.1, internal/runner/runner.go. That
-// package is internal, so it can't be imported.
+// package is internal, so it can't be imported. The one difference is that
+// the strings the test's server sends are cut short.
 func makeSummary(fqdn string, results map[spec.TestKind]*ndt7.LatestMeasurements) Summary {
 	s := Summary{ServerFQDN: text(fqdn)}
 	var server, client string
 
 	if dl, ok := results[spec.TestDownload]; ok && dl != nil {
 		if c := dl.ConnectionInfo; c != nil {
-			s.DownloadUUID = text(c.UUID)
-			client, server = c.Client, c.Server
+			s.DownloadUUID = text(cut(c.UUID))
+			client, server = cut(c.Client), cut(c.Server)
 		}
 		// Throughput at the receiver: the client.
 		if a := dl.Client.AppInfo; a != nil && a.ElapsedTime > 0 {
@@ -57,8 +58,8 @@ func makeSummary(fqdn string, results map[spec.TestKind]*ndt7.LatestMeasurements
 
 	if ul, ok := results[spec.TestUpload]; ok && ul != nil {
 		if c := ul.ConnectionInfo; c != nil {
-			s.UploadUUID = text(c.UUID)
-			client, server = c.Client, c.Server
+			s.UploadUUID = text(cut(c.UUID))
+			client, server = cut(c.Client), cut(c.Server)
 		}
 		if t := ul.Server.TCPInfo; t != nil {
 			// Throughput and latency at the receiver: the server.
@@ -78,6 +79,11 @@ func makeSummary(fqdn string, results map[spec.TestKind]*ndt7.LatestMeasurements
 	}
 	return s
 }
+
+// cut keeps the first 64 bytes of a string the test's server sent: a test's
+// UUID or an address. Real ones are under 50, and a server that sends more
+// can't fill the database with it.
+func cut(v string) string { return v[:min(len(v), 64)] }
 
 // text returns nil for an empty string: a value M-Lab's client left unset,
 // or the error of a scan that passed.

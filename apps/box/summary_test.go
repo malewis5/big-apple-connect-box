@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/m-lab/ndt7-client-go"
@@ -72,6 +73,24 @@ func TestMakeSummaryPartial(t *testing.T) {
 	checkNumber(t, "DownloadLatency", s.DownloadLatency, 0)
 	if s.DownloadUUID != nil || s.ClientIP != nil || s.UploadThroughput != nil {
 		t.Errorf("got %+v: want no UUID, address or upload", s)
+	}
+}
+
+// What the test's server sends is cut to 64 bytes. An address that has lost
+// its port to the cut is not saved at all.
+func TestMakeSummaryCutsServerText(t *testing.T) {
+	long := strings.Repeat("x", 1000)
+	host := strings.Repeat("a", 63)
+	info := &spec.ConnectionInfo{UUID: long, Client: long + ":54321", Server: host + ":" + long}
+	s := makeSummary("server", map[spec.TestKind]*ndt7.LatestMeasurements{
+		spec.TestDownload: {ConnectionInfo: info},
+		spec.TestUpload:   {ConnectionInfo: info},
+	})
+	checkText(t, "DownloadUUID", s.DownloadUUID, long[:64])
+	checkText(t, "UploadUUID", s.UploadUUID, long[:64])
+	checkText(t, "ServerIP", s.ServerIP, host)
+	if s.ClientIP != nil {
+		t.Errorf("ClientIP = %q, want it unset", *s.ClientIP)
 	}
 }
 
