@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.3...v0.1.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **box:** report the version in use and bound the clean-up of old rows ([#111](https://github.com/malewis5/big-apple-connect-box/issues/111)) ([1057df2](https://github.com/malewis5/big-apple-connect-box/commit/1057df2f208d5a1cfda783b74ffd7bdac1b2870b))
+
 ## [0.1.3](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.2...v0.1.3) (2026-12-07)
 
 
