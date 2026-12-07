@@ -82,11 +82,9 @@ jobs:
             echo "CHECKIN_URL has a character a plain address can't have" >&2
             exit 1 ;;
           esac
-          mkdir -p dist
-          for target in linux/arm64 linux/amd64; do
-            os=${target%/*} arch=${target#*/}
-            name=big-apple-connect-box_${os}_${arch}
-            GOOS=$os GOARCH=$arch go build \
+          for arch in arm64 amd64; do
+            name=big-apple-connect-box_linux_$arch
+            GOOS=linux GOARCH=$arch go build \
               -ldflags "-s -w -X main.version=$VERSION \
                 -X main.repo=$GITHUB_REPOSITORY -X main.repoID=$GITHUB_REPOSITORY_ID \
                 -X main.ownerID=$GITHUB_REPOSITORY_OWNER_ID -X main.checkinURL=$CHECKIN_URL" \
