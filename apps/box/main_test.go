@@ -14,6 +14,7 @@ import (
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
 	"github.com/m-lab/tcp-info/tcp"
+	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
 // fakeClient stands in for M-Lab's client. Each half of the test either
@@ -355,6 +356,36 @@ func TestVersion(t *testing.T) {
 	if _, err := os.Stat(databasePath); err == nil {
 		t.Error("a database was created")
 	}
+}
+
+// The updater has finished before anything of the check-in runs, and its
+// error is what the wake returns. A release tests its updater and not its
+// check-in before a box switches to it, so a check-in that crashes, even
+// one that brings the program down, must find the update already done.
+func TestUpdateRunsBeforeCheckIn(t *testing.T) {
+	oldRun, oldCheckIn := runUpdate, checkIn
+	t.Cleanup(func() { runUpdate, checkIn = oldRun, oldCheckIn })
+	failed := errors.New("the update failed")
+	updated := false
+	runUpdate = func(string, update.Repo, string) error { updated = true; return failed }
+	checkIn = func(string, string, string, int) {}
+	if err := start([]string{"update"}); !updated || err != failed {
+		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
+	}
+
+	updated = false
+	checkIn = func(string, string, string, int) {
+		if !updated {
+			t.Error("the check-in ran before the updater had finished")
+		}
+		panic("the check-in is broken")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("the check-in was not run")
+		}
+	}()
+	start([]string{"update"})
 }
 
 // An argument the program doesn't know is an error. It must never fall

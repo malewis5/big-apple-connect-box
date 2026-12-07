@@ -46,6 +46,14 @@ var (
 // build without it tells nobody.
 var checkinURL string
 
+// The two halves of an update wake: the updater, then the check-in. They
+// are variables so that the tests can show the first has finished before
+// anything of the second runs.
+var (
+	runUpdate = update.Run
+	checkIn   = update.CheckIn
+)
+
 func main() {
 	log.SetFlags(0)
 	err := start(os.Args[1:])
@@ -61,8 +69,8 @@ func main() {
 }
 
 // start does what the arguments ask for: a scan when there are none, a
-// round of pings for "ping", a check-in and one wake of the updater for
-// "update", in the folder it is run from, and a look at the latest
+// round of pings for "ping", one wake of the updater and then a check-in
+// for "update", in the folder it is run from, and a look at the latest
 // release for "update --check". "update --rollback" goes back to the
 // version before this one. "selftest" is run by the updater, on a release
 // it has just fetched. "version" prints the version and nothing more: the
@@ -81,11 +89,16 @@ func start(args []string) error {
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
-		// The fleet page is told first, so that it hears from a box even
-		// when the update then fails. An uptime that can't be read is 0.
+		// The updater runs first, to its end. A release tests only its
+		// updater before a box switches to it, so nothing of the check-in
+		// may come before: one that crashed or hung there would make that
+		// release the last the box ever took. The fleet page is told
+		// afterwards, of the result just saved, whether the update worked
+		// or not. An uptime that can't be read is 0.
+		err := runUpdate(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 		up, _ := uptime(system{})
-		update.CheckIn(".", checkinURL, version, int(up))
-		return update.Run(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+		checkIn(".", checkinURL, version, int(up))
+		return err
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
 		return update.Rollback(".")
 	case len(args) == 1 && args[0] == "selftest":
