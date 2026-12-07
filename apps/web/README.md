@@ -58,13 +58,9 @@ Send updates as Resend Broadcasts; they add the unsubscribe link themselves.
 
 ## Check-ins
 
-A box posts to `/api/checkin` about once an hour (`app/api/checkin/`). The
-site keeps its version, uptime in whole hours and last update result under
-`sha256` of its id, with its last 100 changes and a count of check-ins per day
-for 30 days, never its internet address or the id itself. All of it goes 90
-days after the box's last check-in. The records are in a Redis store connected
-to the Vercel project, which sets `REDIS_URL`; `app/api/checkin/store.ts` lists
-the keys.
+This site takes none. A box posts its check-ins and measurement batches to
+`apps/fleet` (`/api/checkin` and `/api/upload`), which keeps them in Aurora DSQL
+and Vercel Blob.
 
 ## Analytics events
 

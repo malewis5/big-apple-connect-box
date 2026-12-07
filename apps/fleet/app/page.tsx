@@ -4,6 +4,7 @@ import Link from "next/link";
 import { readFleet, resultMark, STALE_HOURS } from "./fleet";
 import { Frame } from "./frame";
 import { Mark } from "./mark";
+import { Pending } from "./pending";
 
 // The table can show every box or only those with one of the marks. Which one
 // is in the address (/?show=stale), so it can be bookmarked and sent.
@@ -113,6 +114,7 @@ async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }
 export default function Page({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   return (
     <Frame title="Fleet">
+      <Pending />
       <Boxes searchParams={searchParams} />
     </Frame>
   );
