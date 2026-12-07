@@ -241,7 +241,7 @@ func TestSavePingsAllOrNone(t *testing.T) {
 	}
 
 	badDNS := DNSLookup{At: good.At, BootID: "be4c", Uptime: math.NaN(), Name: "cloudflare.com"}
-	if err := saveRound(db, []Ping{good}, []DNSLookup{badDNS}); err == nil {
+	if err := saveRound(db, []Ping{good}, []DNSLookup{badDNS}, time.Time{}); err == nil {
 		t.Error("no error for bad DNS lookup, want one")
 	}
 	if p, d := len(readRows(t, db, `SELECT id FROM pings`)), len(readRows(t, db, `SELECT id FROM dns_lookups`)); p != 0 || d != 0 {
@@ -300,7 +300,7 @@ func TestMigrateExistingDatabase(t *testing.T) {
 	if err := saveRound(db, nil, []DNSLookup{{
 		At: now, ClockSynchronized: true, BootID: "boot1", Uptime: 30, Version: "new",
 		Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: number(3.5),
-	}}); err != nil {
+	}}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 

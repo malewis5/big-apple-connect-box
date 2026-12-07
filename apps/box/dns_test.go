@@ -23,7 +23,7 @@ func TestParseNameservers(t *testing.T) {
 }
 
 func TestDNSRound(t *testing.T) {
-	host := piHost(map[string]string{})
+	host := piHost()
 	host.lookups = map[string]fakeLookup{
 		"cloudflare.com": {addrs: []string{"104.16.132.229"}, elapsed: 3750 * time.Microsecond},
 		"google.com":     {err: errors.New("lookup google.com.: i/o timeout")},
@@ -53,7 +53,7 @@ func TestDNSRound(t *testing.T) {
 }
 
 func TestDNSRoundEmptyAddrsAndMissingResolv(t *testing.T) {
-	host := piHost(map[string]string{})
+	host := piHost()
 	delete(host.files, "/etc/resolv.conf")
 	host.lookups = map[string]fakeLookup{
 		"cloudflare.com": {addrs: nil, elapsed: time.Millisecond},

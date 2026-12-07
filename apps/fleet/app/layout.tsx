@@ -1,4 +1,4 @@
-import "@ui-sdk/core/layer.css";
+import "./fleet.css";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
@@ -12,8 +12,8 @@ export const metadata: Metadata = {
 };
 
 // The look is Vercel's published stylesheet (https://vercel.com/design.md),
-// used as it is: this app has no CSS of its own. The components are UI SDK's
-// (https://ui-sdk.dev), which have no look; the first import is its setup.
+// used as it is. The components are UI SDK's (https://ui-sdk.dev); fleet.css
+// gives them its default look in the design's colours.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
