@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // state is what a box remembers between wakes, in state.json. LastResult
@@ -88,29 +90,24 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 // a link, a pipe, a device or a folder.
 var errNotRegular = errors.New("not a regular file")
 
-// openRegular opens the plain file at path for reading. It refuses a link,
-// whether it is there when it looks or when it opens, and a pipe or device,
-// which could hold a wake up for good. Another account can write in the
-// folders it reads from, so it trusts nothing it hasn't checked.
+// openRegular opens the plain file at path for reading. O_NOFOLLOW refuses a
+// symlink at open time and O_NONBLOCK keeps a FIFO from hanging before f.Stat
+// checks the opened descriptor, eliminating the Lstat-to-Open race.
 func openRegular(path string) (*os.File, os.FileInfo, error) {
-	before, err := os.Lstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
+		if errors.Is(err, unix.ELOOP) {
+			return nil, nil, fmt.Errorf("%s: %w", path, errNotRegular)
+		}
 		return nil, nil, err
 	}
-	if !before.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s: %w", path, errNotRegular)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	opened, err := f.Stat()
-	if err == nil && !os.SameFile(before, opened) {
-		err = fmt.Errorf("%s: %w: it was replaced while being opened", path, errNotRegular)
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s: %w", path, errNotRegular)
 	}
 	if err != nil {
 		f.Close()
 		return nil, nil, err
 	}
-	return f, opened, nil
+	return f, info, nil
 }

@@ -80,7 +80,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	usedExternal := map[string]bool{}
 	usedOSPaths := map[string]bool{}
 	usedExec := map[string]bool{}
-	usedFlock := false
+	usedUnix := map[string]bool{}
 
 	fset := token.NewFileSet()
 	for _, name := range matches {
@@ -89,11 +89,13 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Fatalf("parse %s: %v", name, err)
 		}
 
-		flock, err := checkFlockBoundary(name, file)
+		unixUsed, err := checkUnixBoundary(name, file)
 		if err != nil {
 			t.Error(err)
 		}
-		usedFlock = usedFlock || flock
+		if unixUsed {
+			usedUnix[name] = true
+		}
 		osAliases := map[string]bool{}
 		for _, imp := range file.Imports {
 			pkg, err := strconv.Unquote(imp.Path.Value)
@@ -162,8 +164,10 @@ func TestSelfContainedBoundary(t *testing.T) {
 		})
 	}
 
-	if !usedFlock {
-		t.Error("unused flock exception; remove it")
+	for f := range allowedUnixSelectors {
+		if !usedUnix[f] {
+			t.Errorf("allowedUnixSelectors entry %q is unused; remove it", f)
+		}
 	}
 	for pkg := range allowedExternalImports {
 		if !usedExternal[pkg] {
@@ -194,9 +198,16 @@ func isExternalImport(pkg string) bool {
 
 const unixPackage = "golang.org/x/sys/unix"
 
-// Only the measuring lock may use unix. Check every selector (even a function
-// assigned to a variable), not just the names of direct function calls.
-func checkFlockBoundary(name string, file *ast.File) (bool, error) {
+// Exact unix selectors allowed per file. Everything else in golang.org/x/sys/unix
+// stays banned so it cannot bypass the syscall ban.
+var allowedUnixSelectors = map[string]map[string]bool{
+	"health.go":       {"Flock": true, "LOCK_EX": true, "EINTR": true},
+	"update/state.go": {"O_NONBLOCK": true, "O_NOFOLLOW": true, "ELOOP": true},
+}
+
+// Check every unix selector (even a function assigned to a variable), not just
+// the names of direct function calls.
+func checkUnixBoundary(name string, file *ast.File) (bool, error) {
 	imported := false
 	for _, imp := range file.Imports {
 		path, err := strconv.Unquote(imp.Path.Value)
@@ -206,14 +217,15 @@ func checkFlockBoundary(name string, file *ast.File) (bool, error) {
 		if path != unixPackage {
 			continue
 		}
-		if name != "health.go" || imp.Name != nil {
-			return false, fmt.Errorf("%s: %s is only allowed unaliased in health.go", name, path)
+		if allowedUnixSelectors[name] == nil || imp.Name != nil {
+			return false, fmt.Errorf("%s: %s is only allowed unaliased in allowlisted files", name, path)
 		}
 		imported = true
 	}
 	if !imported {
 		return false, nil
 	}
+	allowed := allowedUnixSelectors[name]
 	var err error
 	used := false
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -225,24 +237,26 @@ func checkFlockBoundary(name string, file *ast.File) (bool, error) {
 		if !ok || id.Name != "unix" {
 			return true
 		}
-		switch sel.Sel.Name {
-		case "Flock":
+		if allowed[sel.Sel.Name] {
 			used = true
-		case "LOCK_EX", "EINTR":
-		default:
-			err = fmt.Errorf("%s: unix.%s is outside the flock exception", name, sel.Sel.Name)
+		} else {
+			err = fmt.Errorf("%s: unix.%s is outside the unix allowlist", name, sel.Sel.Name)
 		}
 		return true
 	})
 	return used, err
 }
 
-func TestFlockBoundary(t *testing.T) {
+func TestUnixBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name, alias, reference string
 		allowed                bool
 	}{
 		{"health.go", "", "unix.Flock", true},
+		{"update/state.go", "", "unix.O_NONBLOCK", true},
+		{"update/state.go", "", "unix.O_NOFOLLOW", true},
+		{"update/state.go", "", "unix.ELOOP", true},
+		{"update/state.go", "", "unix.Exec", false},
 		{"store.go", "", "unix.Flock", false},
 		{"update/health.go", "", "unix.Flock", false},
 		{"health.go", "", "unix.Exec", false},
@@ -254,7 +268,7 @@ func TestFlockBoundary(t *testing.T) {
 		src := fmt.Sprintf("package main\nimport %s %q\nvar _ = %s", tc.alias, unixPackage, tc.reference)
 		f, err := parser.ParseFile(token.NewFileSet(), tc.name, src, 0)
 		must(t, err)
-		used, err := checkFlockBoundary(tc.name, f)
+		used, err := checkUnixBoundary(tc.name, f)
 		if (err == nil) != tc.allowed || used != tc.allowed {
 			t.Errorf("%s %s %s: used=%v, err=%v", tc.name, tc.alias, tc.reference, used, err)
 		}
