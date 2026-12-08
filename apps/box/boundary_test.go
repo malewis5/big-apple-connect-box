@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -27,6 +28,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 		"github.com/sigstore/sigstore-go/pkg/root":               true,
 		"github.com/sigstore/sigstore-go/pkg/tuf":                true,
 		"github.com/sigstore/sigstore-go/pkg/verify":             true,
+		"golang.org/x/crypto/x509roots/fallback":                 true,
 		"golang.org/x/mod/semver":                                true,
 		"golang.org/x/net/icmp":                                  true,
 		"golang.org/x/net/ipv4":                                  true,
@@ -78,6 +80,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 	usedExternal := map[string]bool{}
 	usedOSPaths := map[string]bool{}
 	usedExec := map[string]bool{}
+	usedFlock := false
 
 	fset := token.NewFileSet()
 	for _, name := range matches {
@@ -86,6 +89,11 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Fatalf("parse %s: %v", name, err)
 		}
 
+		flock, err := checkFlockBoundary(name, file)
+		if err != nil {
+			t.Error(err)
+		}
+		usedFlock = usedFlock || flock
 		osAliases := map[string]bool{}
 		for _, imp := range file.Imports {
 			pkg, err := strconv.Unquote(imp.Path.Value)
@@ -112,6 +120,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 				if alias != "_" && alias != "." {
 					osAliases[alias] = true
 				}
+			case pkg == unixPackage:
+			// Checked by checkFlockBoundary, not the module-wide import list.
 			case isExternalImport(pkg):
 				if !allowedExternalImports[pkg] {
 					t.Errorf("%s: external import %q is not in allowedExternalImports", name, pkg)
@@ -152,6 +162,9 @@ func TestSelfContainedBoundary(t *testing.T) {
 		})
 	}
 
+	if !usedFlock {
+		t.Error("unused flock exception; remove it")
+	}
 	for pkg := range allowedExternalImports {
 		if !usedExternal[pkg] {
 			t.Errorf("allowedExternalImports entry %q is unused; remove it", pkg)
@@ -177,4 +190,75 @@ const modulePath = "github.com/malewis5/big-apple-connect-box/apps/box"
 func isExternalImport(pkg string) bool {
 	first, _, _ := strings.Cut(pkg, "/")
 	return strings.Contains(first, ".")
+}
+
+const unixPackage = "golang.org/x/sys/unix"
+
+// Only the measuring lock may use unix. Check every selector (even a function
+// assigned to a variable), not just the names of direct function calls.
+func checkFlockBoundary(name string, file *ast.File) (bool, error) {
+	imported := false
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			return false, err
+		}
+		if path != unixPackage {
+			continue
+		}
+		if name != "health.go" || imp.Name != nil {
+			return false, fmt.Errorf("%s: %s is only allowed unaliased in health.go", name, path)
+		}
+		imported = true
+	}
+	if !imported {
+		return false, nil
+	}
+	var err error
+	used := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || id.Name != "unix" {
+			return true
+		}
+		switch sel.Sel.Name {
+		case "Flock":
+			used = true
+		case "LOCK_EX", "EINTR":
+		default:
+			err = fmt.Errorf("%s: unix.%s is outside the flock exception", name, sel.Sel.Name)
+		}
+		return true
+	})
+	return used, err
+}
+
+func TestFlockBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, alias, reference string
+		allowed                bool
+	}{
+		{"health.go", "", "unix.Flock", true},
+		{"store.go", "", "unix.Flock", false},
+		{"update/health.go", "", "unix.Flock", false},
+		{"health.go", "", "unix.Exec", false},
+		{"health.go", "", "unix.ForkExec", false},
+		{"health.go", "", "unix.Syscall", false},
+		{"health.go", "other", "other.Exec", false},
+		{"health.go", ".", "Exec", false},
+	} {
+		src := fmt.Sprintf("package main\nimport %s %q\nvar _ = %s", tc.alias, unixPackage, tc.reference)
+		f, err := parser.ParseFile(token.NewFileSet(), tc.name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		used, err := checkFlockBoundary(tc.name, f)
+		if (err == nil) != tc.allowed || used != tc.allowed {
+			t.Errorf("%s %s %s: used=%v, err=%v", tc.name, tc.alias, tc.reference, used, err)
+		}
+	}
 }

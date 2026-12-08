@@ -63,6 +63,12 @@ for unit in userconfig.service ssh.service ssh.socket \
 	ln -sf /dev/null "$work/root/etc/systemd/system/$unit"
 done
 
+# PID 1 feeds the hardware watchdog. Keep the journal off the SD card.
+conf=$work/root/etc/systemd
+mkdir -p "$conf/system.conf.d" "$conf/journald.conf.d"
+printf '[Manager]\nRuntimeWatchdogSec=15s\n' > "$conf/system.conf.d/90-box-watchdog.conf"
+printf '[Journal]\nStorage=volatile\n' > "$conf/journald.conf.d/90-box-storage.conf"
+
 umount "$work/root"
 losetup -d "$loop"
 loop=

@@ -55,6 +55,8 @@ check "the program is in the factory folder" test -x "$program"
 # other program would leave every box flashed from this image dead.
 check "the program is for 64-bit ARM" test "$(od -An -tx1 -j18 -N1 "$program" | tr -d ' ')" = b7
 check "the accounts file" test -f usr/lib/sysusers.d/$name.conf
+check "updater belongs to the handoff group" grep -Fxq "m $name-update $name" usr/lib/sysusers.d/$name.conf
+check "the outbox is writable by that group only" grep -Fxq "d /var/lib/$name/outbox 0770 $name $name -" usr/lib/tmpfiles.d/$name.conf
 check "the update folder and link file" test -f usr/lib/tmpfiles.d/$name.conf
 check "the file that lets the program ping" test -f usr/lib/sysctl.d/$name.conf
 # systemd makes the accounts only on a boot it takes for the first since
@@ -64,6 +66,13 @@ for unit in $name $name-ping $name-update; do
 	check "$unit.service" test -f etc/systemd/system/$unit.service
 	check "$unit.timer is on" linked etc/systemd/system/timers.target.wants/$unit.timer
 done
+for unit in $name $name-ping; do
+	check "$unit protects the measuring directory" grep -Fxq 'StateDirectoryMode=0750' "etc/systemd/system/$unit.service"
+done
+check "updater can read health" grep -Fxq "ReadOnlyPaths=-/var/lib/$name/health.json" "etc/systemd/system/$name-update.service"
+check "updater can drain outbox" grep -Fxq "ReadWritePaths=-/var/lib/$name/outbox" "etc/systemd/system/$name-update.service"
+check "PID 1 feeds the hardware watchdog" grep -Fxq 'RuntimeWatchdogSec=15s' etc/systemd/system.conf.d/90-box-watchdog.conf
+check "the journal stays in memory" grep -Fxq 'Storage=volatile' etc/systemd/journald.conf.d/90-box-storage.conf
 check "the clock is waited for" linked etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service
 
 # The user name question, SSH, Avahi and Bluetooth: see build.sh.

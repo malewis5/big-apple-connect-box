@@ -50,6 +50,11 @@ ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.ta
 # root's PATH, where it would be taken for the program the box runs.
 rm -f "/usr/local/bin/$name"
 
+# Old images protected scans.db through its parent directory. Make any old
+# database private before admitting the updater to the measuring group.
+for db in "/var/lib/$name/scans.db" "/var/lib/$name"/scans.db-*; do
+	[ ! -f "$db" ] || chmod 0600 "$db"
+done
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"
 /usr/lib/systemd/systemd-sysctl "/usr/lib/sysctl.d/$name.conf"
@@ -63,5 +68,5 @@ systemctl restart "$name.timer" "$name-ping.timer" "$name-update.timer"
 # otherwise leave the program an empty file.
 sync
 
-echo "Installed. Scans and pings are saved to /var/lib/$name/scans.db."
+echo "Installed. Scans and pings are saved to /var/lib/$name/scans-YYYY-MM.db."
 systemctl list-timers "$name.timer" "$name-ping.timer" "$name-update.timer" --no-pager

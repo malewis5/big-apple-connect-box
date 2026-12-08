@@ -113,7 +113,7 @@ func TestReasoning(t *testing.T) {
 			}
 			pings = append(pings, ping)
 		}
-		if err := saveRound(db, pings, nil, time.Time{}); err != nil {
+		if err := saveRound(db, pings, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -272,7 +272,7 @@ func TestReasoningDNS(t *testing.T) {
 			}
 			lookups = append(lookups, l)
 		}
-		if err := saveRound(db, pings, lookups, time.Time{}); err != nil {
+		if err := saveRound(db, pings, lookups); err != nil {
 			t.Fatal(err)
 		}
 	}
