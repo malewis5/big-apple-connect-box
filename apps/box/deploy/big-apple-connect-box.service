@@ -37,14 +37,14 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 InaccessiblePaths=-/boot
 
-# scans.db is written to the working directory: /var/lib/big-apple-connect-box,
+# The monthly database is written to the working directory: /var/lib/big-apple-connect-box,
 # created by systemd and owned by the account above.
 StateDirectory=big-apple-connect-box
 WorkingDirectory=%S/big-apple-connect-box
 
-# What is saved is the household's. No other account on the box can open
-# the folder, the one that updates included.
-StateDirectoryMode=0700
+# The updater can reach the handoff files, but not the 0600 databases.
+StateDirectoryMode=0750
+UMask=0077
 
 # No file the program writes can pass 512 MB. A fault that kept writing
 # can't then fill the card and leave no room for an update to mend it.

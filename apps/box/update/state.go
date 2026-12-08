@@ -2,9 +2,13 @@ package update
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // state is what a box remembers between wakes, in state.json. LastResult
@@ -14,6 +18,23 @@ type state struct {
 	LastCheck  time.Time      `json:"last_check"`  // when GitHub last answered
 	LastResult string         `json:"last_result"` // how the last wake that did something ended
 	Strikes    map[string]int `json:"strikes,omitempty"`
+
+	// A release just switched to is pending until the measuring account
+	// shows a good ping made by it. One still pending two hours after the
+	// switch is rolled back.
+	// PendingWakes counts the wakes since the switch, and PendingBaseline
+	// is the last good ping the health file showed just before it: a clock
+	// that jumps can't then roll a release back within one wake, or have
+	// it confirmed by a ping the version before it made.
+	PendingTag      string    `json:"pending_tag,omitempty"`
+	PendingSince    time.Time `json:"pending_since,omitzero"`
+	PendingWakes    int       `json:"pending_wakes,omitempty"`
+	PendingBaseline string    `json:"pending_baseline,omitempty"`
+
+	// When the newest release was first seen. A box waits its turn, from
+	// then, before it installs it.
+	FirstSeenTag string    `json:"first_seen_tag,omitempty"`
+	FirstSeenAt  time.Time `json:"first_seen_at,omitzero"`
 }
 
 // readState returns the saved state. A file that is missing or damaged
@@ -28,6 +49,11 @@ func readState(dir string) state {
 		s.Strikes = map[string]int{}
 	}
 	return s
+}
+
+// clearPending forgets the release that was pending.
+func (s *state) clearPending() {
+	s.PendingTag, s.PendingSince, s.PendingWakes, s.PendingBaseline = "", time.Time{}, 0, ""
 }
 
 func (s state) write(dir string) error {
@@ -58,4 +84,30 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return syncDir(filepath.Dir(path))
+}
+
+// errNotRegular marks a path that is something other than a plain file:
+// a link, a pipe, a device or a folder.
+var errNotRegular = errors.New("not a regular file")
+
+// openRegular opens the plain file at path for reading. O_NOFOLLOW refuses a
+// symlink at open time and O_NONBLOCK keeps a FIFO from hanging before f.Stat
+// checks the opened descriptor, eliminating the Lstat-to-Open race.
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) {
+			return nil, nil, fmt.Errorf("%s: %w", path, errNotRegular)
+		}
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s: %w", path, errNotRegular)
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
 }

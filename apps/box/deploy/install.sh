@@ -46,9 +46,10 @@ ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.ta
 # and lets the measuring account ping.
 [ -z "$root" ] || exit 0
 
-# Earlier versions kept the program here. Nothing runs it now, but it is on
-# root's PATH, where it would be taken for the program the box runs.
-rm -f "/usr/local/bin/$name"
+# Tighten any legacy pre-v2 scans.db* before granting the updater group access.
+for f in "/var/lib/$name"/scans.db*; do
+	[ -e "$f" ] && chmod 600 "$f"
+done
 
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"
@@ -63,5 +64,5 @@ systemctl restart "$name.timer" "$name-ping.timer" "$name-update.timer"
 # otherwise leave the program an empty file.
 sync
 
-echo "Installed. Scans and pings are saved to /var/lib/$name/scans.db."
+echo "Installed. Scans and pings are saved to /var/lib/$name/scans-YYYY-MM.db."
 systemctl list-timers "$name.timer" "$name-ping.timer" "$name-update.timer" --no-pager

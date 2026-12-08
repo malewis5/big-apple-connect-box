@@ -93,7 +93,7 @@ func TestRunTestComplete(t *testing.T) {
 		},
 	}
 	before := time.Now()
-	scan, err := runTest(client)
+	scan, err := runTest(client, time.Now(), time.Now)
 	if err != nil {
 		t.Fatalf("error %v, want none", err)
 	}
@@ -219,7 +219,7 @@ func TestRunTestFailed(t *testing.T) {
 					spec.TestUpload:   c.upload,
 				},
 			}
-			scan, err := runTest(client)
+			scan, err := runTest(client, time.Now(), time.Now)
 			if err == nil || err.Error() != c.wantError {
 				t.Errorf("error %v, want %q", err, c.wantError)
 			}
@@ -244,7 +244,7 @@ func TestRunTestShortestComplete(t *testing.T) {
 	scan, err := runTest(&fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
 		spec.TestDownload: downloaded(9 * time.Second),
 		spec.TestUpload:   uploaded(9 * time.Second),
-	}})
+	}}, time.Now(), time.Now)
 	if err != nil || !scan.Passed {
 		t.Errorf("passed %v, error %v: want passed", scan.Passed, err)
 	}
@@ -253,11 +253,12 @@ func TestRunTestShortestComplete(t *testing.T) {
 // A failed scan is still saved, with why it failed, and run returns the
 // failure so the program exits with an error.
 func TestRunFailed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
+	dir := t.TempDir()
+	path := monthlyPath(dir, piHost().now)
 	noRoute := errors.New("no route to host")
 	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
 
-	err := run(path, client, piHost())
+	err := run(dir, client, piHost())
 
 	const reason = "download: no route to host\nupload: no route to host"
 	if want := "scan 1 failed: " + reason; err == nil || err.Error() != want {
@@ -280,13 +281,14 @@ func savedScans(t *testing.T, path string) [][]any {
 // A scan that passed is saved with what it measured and no error, and run
 // returns none.
 func TestRunPassed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
+	dir := t.TempDir()
+	path := monthlyPath(dir, piHost().now)
 	client := &fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
 		spec.TestDownload: downloaded(10 * time.Second),
 		spec.TestUpload:   uploaded(10 * time.Second),
 	}}
 
-	if err := run(path, client, piHost()); err != nil {
+	if err := run(dir, client, piHost()); err != nil {
 		t.Errorf("error %v, want none", err)
 	}
 	want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
@@ -318,7 +320,7 @@ func TestRunTestCannotConnect(t *testing.T) {
 		return nil, errors.New("no route to host")
 	}
 
-	scan, err := runTest(mlab{client})
+	scan, err := runTest(mlab{client}, time.Now(), time.Now)
 
 	const want = "download: no route to host\nupload: no route to host"
 	if err == nil || err.Error() != want {
@@ -338,9 +340,7 @@ func TestRunTestCannotConnect(t *testing.T) {
 func TestVersion(t *testing.T) {
 	t.Chdir(t.TempDir())
 	out, err := os.Create("out")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	stdout := os.Stdout
 	os.Stdout = out
 	err = start([]string{"version"})
@@ -348,7 +348,7 @@ func TestVersion(t *testing.T) {
 	if printed, _ := os.ReadFile("out"); err != nil || string(printed) != version+"\n" {
 		t.Errorf("printed %q, error %v: want %q", printed, err, version)
 	}
-	if _, err := os.Stat(databasePath); err == nil {
+	if _, err := os.Stat(monthlyPath(".", time.Now())); err == nil {
 		t.Error("a database was created")
 	}
 }
@@ -359,12 +359,13 @@ func TestVersion(t *testing.T) {
 // crashes, even one that brings the program down, must find the update
 // already done.
 func TestUpdateRunsBeforeCheckIn(t *testing.T) {
-	oldRun, oldCheckIn := runUpdate, checkIn
-	t.Cleanup(func() { runUpdate, checkIn = oldRun, oldCheckIn })
+	oldRun, oldCheckIn, oldUpload := runUpdate, checkIn, uploadOutbox
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox = oldRun, oldCheckIn, oldUpload })
+	uploadOutbox = func(string, string, string) error { return nil }
 	failed := errors.New("the update failed")
 	updated := false
-	runUpdate = func(string, update.Repo, string) error { updated = true; return failed }
-	checkIn = func(string, string, string, int) {}
+	runUpdate = func(string, string, update.Repo, string) error { updated = true; return failed }
+	checkIn = func(string, string, string, string, int) bool { return false }
 	if err := start([]string{"update"}); !updated || err != failed {
 		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
 	}
@@ -372,7 +373,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 	// A check-in that never returns: the update is done when it starts.
 	updated = false
 	entered, release, done := make(chan bool), make(chan bool), make(chan bool)
-	checkIn = func(string, string, string, int) { entered <- updated; <-release }
+	checkIn = func(string, string, string, string, int) bool { entered <- updated; <-release; return false }
 	go func() { start([]string{"update"}); close(done) }()
 	if !<-entered {
 		t.Error("the check-in ran before the updater had finished")
@@ -382,7 +383,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 
 	// One that panics: the same.
 	updated = false
-	checkIn = func(string, string, string, int) {
+	checkIn = func(string, string, string, string, int) bool {
 		if !updated {
 			t.Error("the check-in ran before the updater had finished")
 		}
@@ -400,12 +401,76 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 // through to a scan, which is a real speed test.
 func TestStartUnknownArgument(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}, {"update", "--rollback", "now"}, {"selftest", "now"}, {"version", "now"}} {
+	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}, {"update", "--rollback"}, {"selftest", "now"}, {"version", "now"}} {
 		if err := start(args); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: error %v, want the usage", args, err)
 		}
 	}
-	if _, err := os.Stat(databasePath); err == nil {
+	if _, err := os.Stat(monthlyPath(".", time.Now())); err == nil {
 		t.Error("a database was created")
+	}
+}
+
+// The outbox goes to /api/upload beside the check-in address, and nowhere
+// when there is no check-in address of that shape.
+func TestUploadURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://fleet.example/api/checkin": "https://fleet.example/api/upload",
+		"":                                  "",
+		"https://fleet.example/checkin":     "",
+	} {
+		if got := uploadURL(in); got != want {
+			t.Errorf("uploadURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An update wake hands the upload the outbox and the upload address, after
+// a check-in the page approved, and an upload that fails doesn't fail the
+// wake.
+func TestUpdateUploadsLast(t *testing.T) {
+	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	checkinURL = "https://fleet.example/api/checkin"
+	var steps []string
+	runUpdate = func(dir, health string, _ update.Repo, _ string) error {
+		steps = append(steps, "update "+health)
+		return nil
+	}
+	checkIn = func(dir, url, health, _ string, _ int) bool {
+		steps = append(steps, "check-in "+url+" "+health)
+		return true
+	}
+	uploadOutbox = func(dir, outbox, url string) error {
+		steps = append(steps, "upload "+outbox+" "+url)
+		return errors.New("unreachable")
+	}
+	if err := start([]string{"update"}); err != nil {
+		t.Errorf("error %v, want none from a failed upload", err)
+	}
+	want := []string{
+		"update " + healthPath,
+		"check-in https://fleet.example/api/checkin " + healthPath,
+		"upload " + outboxPath + " https://fleet.example/api/upload",
+	}
+	if !reflect.DeepEqual(steps, want) {
+		t.Errorf("steps %q\nwant %q", steps, want)
+	}
+}
+
+// A box the page has not approved, or that couldn't check in, sends none of
+// its outbox: the wake ends after the check-in.
+func TestUpdateUploadsOnlyWhenApproved(t *testing.T) {
+	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	checkinURL = "https://fleet.example/api/checkin"
+	runUpdate = func(string, string, update.Repo, string) error { return nil }
+	checkIn = func(string, string, string, string, int) bool { return false }
+	uploadOutbox = func(string, string, string) error {
+		t.Error("the outbox was sent by a box that is not approved")
+		return nil
+	}
+	if err := start([]string{"update"}); err != nil {
+		t.Errorf("error %v, want none", err)
 	}
 }

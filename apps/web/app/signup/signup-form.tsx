@@ -5,7 +5,7 @@ import { requestSignup, type SignupState } from "./actions";
 
 // The words the form shows, resolved on the server from messages/en.json
 // (Home.signup). Messages after sending come back from the action.
-export type SignupLabels = {
+type SignupLabels = {
   emailLabel: string;
   emailPlaceholder: string;
   roleLabel: string;

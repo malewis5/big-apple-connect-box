@@ -88,9 +88,7 @@ func TestFetchLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	release(t, filepath.Join(dir, "versions", "tmp-123"), "pass")
 	release(t, filepath.Join(dir, "versions", "v1.2.3"), "pass")
-	if err := fetch(dir, Repo{Name: repo}, "v1.2.3"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, fetch(dir, Repo{Name: repo}, "v1.2.3"))
 	left, _ := os.ReadDir(filepath.Join(dir, "versions"))
 	if len(left) != 1 || left[0].Name() != "v1.2.3" {
 		t.Errorf("versions holds %v, want only v1.2.3", left)
@@ -103,17 +101,11 @@ func TestInstalledModes(t *testing.T) {
 	downloads(t, map[string]http.HandlerFunc{program: text("program")})
 	versions := t.TempDir()
 	tmp, err := os.MkdirTemp(versions, "tmp-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	from := site + "/" + repo + "/releases/download/v1.2.3/" + program
-	if err := download(context.Background(), from, filepath.Join(tmp, program), 0o755, programLimit); err != nil {
-		t.Fatal(err)
-	}
+	must(t, download(context.Background(), from, filepath.Join(tmp, program), 0o755, programLimit))
 	final := filepath.Join(versions, "v1.2.3")
-	if err := publish(tmp, final); err != nil {
-		t.Fatal(err)
-	}
+	must(t, publish(tmp, final))
 	for _, path := range []string{final, filepath.Join(final, program)} {
 		if info, err := os.Stat(path); err != nil {
 			t.Error(err)

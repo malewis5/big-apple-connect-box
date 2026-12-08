@@ -1,5 +1,5 @@
 // Command big-apple-connect-box runs one M-Lab speed test (NDT7: a download,
-// then an upload) and saves M-Lab's summary of it to scans.db. Run as
+// then an upload) and saves M-Lab's summary of it to the monthly database. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
 // once each and saves what came back. "big-apple-connect-box update" asks,
 // at most once a day, whether there is a newer release; with --check it
@@ -8,22 +8,24 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
 	"github.com/malewis5/big-apple-connect-box/apps/box/update"
+	_ "golang.org/x/crypto/x509roots/fallback" // TLS roots when no system pool is available
 )
 
 const (
-	databasePath = "scans.db"
-	clientName   = "big-apple-connect-box" // reported to M-Lab, with version
-	testTimeout  = 55 * time.Second        // M-Lab's ndt7-client default
+	clientName  = "big-apple-connect-box" // reported to M-Lab, with version
+	testTimeout = 55 * time.Second        // M-Lab's ndt7-client default
 
 	// minDuration is M-Lab's own rule for a complete test: its published
 	// data counts only tests that ran at least 9 seconds. A full download or
@@ -43,15 +45,23 @@ var (
 
 // checkinURL is where a box tells the fleet page that it is alive.
 // Release builds set it with -ldflags "-X main.checkinURL=<address>". A
-// build without it tells nobody.
+// build without it tells nobody. The outbox goes to /api/upload beside it.
 var checkinURL string
+
+// What the measuring account leaves for the update account: its health,
+// and the stripped scans and pings it has to share.
+const (
+	healthPath = "/var/lib/big-apple-connect-box/health.json"
+	outboxPath = "/var/lib/big-apple-connect-box/outbox"
+)
 
 // The two halves of an update wake: the updater, then the check-in. They
 // are variables so that the tests can show the first has finished before
 // anything of the second runs.
 var (
-	runUpdate = update.Run
-	checkIn   = update.CheckIn
+	runUpdate    = update.Run
+	checkIn      = update.CheckIn
+	uploadOutbox = update.UploadOutbox
 )
 
 func main() {
@@ -71,8 +81,7 @@ func main() {
 // start does what the arguments ask for: a scan when there are none, a
 // round of pings for "ping", one wake of the updater and then a check-in
 // for "update", in the folder it is run from, and a look at the latest
-// release for "update --check". "update --rollback" goes back to the
-// version before this one. "selftest" is run by the updater, on a release
+// release for "update --check". "selftest" is run by the updater, on a release
 // it has just fetched. "version" prints the version and nothing more: the
 // update unit runs it to see whether the program can start at all.
 // Anything else is an error, so that a mistyped argument never runs a
@@ -80,12 +89,12 @@ func main() {
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
-		return run(databasePath, mlab{ndt7.NewClient(clientName, version)}, system{})
+		return run(".", mlab{ndt7.NewClient(clientName, version)}, system{})
 	case len(args) == 1 && args[0] == "version":
 		fmt.Println(version)
 		return nil
 	case len(args) == 1 && args[0] == "ping":
-		return runPings(databasePath, system{})
+		return runPings(".", system{})
 	case len(args) == 2 && args[0] == "update" && args[1] == "--check":
 		return checkUpdate()
 	case len(args) == 1 && args[0] == "update":
@@ -94,26 +103,40 @@ func start(args []string) error {
 		// may come before: one that crashed or hung there would make that
 		// release the last the box ever took. The fleet page is told
 		// afterwards, of the result just saved, whether the update worked
-		// or not. An uptime that can't be read is 0.
-		err := runUpdate(".", update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
+		// or not. An uptime that can't be read is 0. The outbox goes last,
+		// and only when the page answered that it knows this box: one still
+		// waiting to be approved sends none of it. What goes wrong with it
+		// is only logged.
+		err := runUpdate(".", healthPath, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 		up, _ := uptime(system{})
-		checkIn(".", checkinURL, version, int(up))
+		if checkIn(".", checkinURL, healthPath, version, int(up)) {
+			if err := uploadOutbox(".", outboxPath, uploadURL(checkinURL)); err != nil {
+				log.Printf("upload failed: %v", err)
+			}
+		}
 		return err
-	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
-		return update.Rollback(".")
 	case len(args) == 1 && args[0] == "selftest":
 		return selfTest()
 	}
-	return errors.New("usage: big-apple-connect-box [ping | version | update [--check | --rollback]]\n" +
-		"update and update --rollback work on the folder they are run from: run them in the update folder")
+	return errors.New("usage: big-apple-connect-box [ping | version | update [--check]]\n" +
+		"update works on the folder it is run from: run it in the update folder")
+}
+
+// uploadURL is where the outbox goes: /api/upload beside the check-in
+// address. A check-in address of another shape gets no uploads.
+func uploadURL(checkinURL string) string {
+	if base, ok := strings.CutSuffix(checkinURL, "/api/checkin"); ok {
+		return base + "/api/upload"
+	}
+	return ""
 }
 
 // selfTest is what a release must pass on a box before the box switches to
 // it. The version it would replace runs it, in the update folder. In a
-// scratch folder there it makes the database from nothing, then shows
-// that this program could update the box in its turn. The updater clears
-// the scratch folder if the test is cut off. /tmp is not used: the box's
-// units may not write there.
+// scratch folder there it makes the database from nothing and saves a
+// round of pings to it, then shows that this program could update the box
+// in its turn. The updater clears the scratch folder if the test is cut
+// off. /tmp is not used: the box's units may not write there.
 func selfTest() error {
 	if err := os.MkdirAll("versions", 0o755); err != nil {
 		return err
@@ -132,11 +155,17 @@ func selfTest() error {
 	if err := os.Symlink(filepath.Join("..", "..", "tuf"), filepath.Join(scratch, "tuf")); err != nil {
 		return err
 	}
-	db, err := openDB(filepath.Join(scratch, databasePath))
+	// The month's database is made from nothing and takes a round of pings,
+	// the write every minute of the box's life depends on.
+	db, err := openDB(monthlyPath(scratch, time.Now()))
 	if err != nil {
 		return err
 	}
-	if err := db.Close(); err != nil {
+	err = saveRound(db, []Ping{{At: time.Now(), Version: version, Target: "selftest"}}, nil)
+	if closeErr := db.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return err
 	}
 	return update.SelfTest(scratch, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
@@ -157,20 +186,24 @@ func checkUpdate() error {
 	return nil
 }
 
-// run runs one scan with client and saves it to the database at path. A scan
-// that failed is saved too, and then returned as an error.
-func run(path string, client tester, h host) error {
-	db, err := openDB(path)
+// Don't spend household bandwidth on a speed test if we can't save it.
+func run(dir string, client tester, h host) error {
+	_, syncErr := h.ReadFile(synchronizedPath)
+	started := h.Now()
+	path, err := checkDatabase(dir, started, syncErr == nil)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-
 	link := readLink(h)
-	scan, testErr := runTest(client)
+	scan, testErr := runTest(client, started, h.Now)
 	scan.Link = link
 	report(scan)
-	id, err := save(db, scan)
+	var id int64
+	err = record(dir, path, scan.CompletedAt, syncErr == nil, scanBatch(scan), func(db *sql.DB) error {
+		var err error
+		id, err = save(db, scan)
+		return err
+	})
 	if err != nil {
 		return errors.Join(testErr, err)
 	}
@@ -199,11 +232,11 @@ func (m mlab) ServerFQDN() string { return m.FQDN }
 
 // runTest runs the download and then the upload, as M-Lab's ndt7-client
 // does. The scan passed when the error is nil.
-func runTest(client tester) (Scan, error) {
+func runTest(client tester, started time.Time, now func() time.Time) (Scan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
 
-	scan := Scan{StartedAt: time.Now(), Version: version}
+	scan := Scan{StartedAt: started, Version: version}
 	var errs []error
 	for _, t := range []struct {
 		kind  spec.TestKind
@@ -226,7 +259,7 @@ func runTest(client tester) (Scan, error) {
 				t.kind, d.Round(100*time.Millisecond), minDuration))
 		}
 	}
-	scan.CompletedAt = time.Now()
+	scan.CompletedAt = now()
 
 	scan.Summary = makeSummary(client.ServerFQDN(), client.Results())
 	err := errors.Join(errs...)

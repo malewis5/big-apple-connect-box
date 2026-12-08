@@ -5,6 +5,7 @@ import { Events, hour } from "../events";
 import { readFleet, resultMark, STALE_HOURS } from "../fleet";
 import { Frame } from "../frame";
 import { Mark } from "../mark";
+import { requireOperator } from "../../lib/session.ts";
 import { readFleetEvents } from "../store";
 
 export const metadata = { title: "Status | Big Apple Connect Box" };
@@ -25,6 +26,7 @@ function Share({ label, count, of }: { label: React.ReactNode; count: number; of
 }
 
 async function Status() {
+  await requireOperator();
   const [{ boxes, latest }, events] = await Promise.all([readFleet(), readFleetEvents(20)]);
   if (boxes.length === 0) return <Mark of="stale">No boxes</Mark>;
   const failing = boxes.filter((box) => box.failing);

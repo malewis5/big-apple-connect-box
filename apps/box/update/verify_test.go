@@ -30,9 +30,7 @@ func savedRoot(string) (root.TrustedMaterial, error) {
 
 func TestCheckAttestation(t *testing.T) {
 	trusted, err := savedRoot("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, c := range []struct {
 		why          string
 		repo         Repo
@@ -53,9 +51,7 @@ func TestCheckAttestation(t *testing.T) {
 		{"no repository name", Repo{"", real.ID, real.OwnerID}, amd64, amd64Name, false},
 	} {
 		digest, err := hex.DecodeString(c.digest)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		err = checkAttestation(trusted, c.repo, attestation, digest, c.name)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: error %v, want ok %v", c.why, err, c.ok)

@@ -10,8 +10,7 @@ const isPreview = process.env.VERCEL_ENV === "preview";
 const toolbar = (sources: string) => (isPreview ? ` ${sources}` : "");
 
 // Scripts have to allow 'unsafe-inline': the page is pre-rendered, which
-// rules out per-request nonces, and both Next.js and the story's Prepaint
-// script run inline. Everything else is locked to this site.
+// rules out per-request nonces for Next.js's inline scripts.
 // In development, the capture tool (app/capture) loads its model through
 // blob: URLs, the dev server needs eval and its websocket, and Analytics and
 // Speed Insights load debug scripts from va.vercel-scripts.com (deployments
