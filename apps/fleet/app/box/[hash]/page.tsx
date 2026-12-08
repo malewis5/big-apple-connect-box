@@ -2,9 +2,10 @@ import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { notFound } from "next/navigation";
 import { Events, hour } from "../../events";
-import { duration, readFleet, resultMark } from "../../fleet";
+import { duration, readFleet, resultMark, since } from "../../fleet";
 import { Frame } from "../../frame";
 import { Mark } from "../../mark";
+import { requireOperator } from "../../../lib/session.ts";
 import { readHistory } from "../../store";
 
 export const metadata = { title: "Box | Big Apple Connect Box" };
@@ -26,15 +27,14 @@ function Fact({ label, detail, children }: { label: string; detail?: React.React
 }
 
 async function Box({ params }: { params: Promise<{ hash: string }> }) {
+  await requireOperator();
   const { hash } = await params;
   const [{ boxes, latest }, history] = await Promise.all([readFleet(), readHistory(hash)]);
   const box = boxes.find((box) => box.key === hash);
   if (!box || !history) notFound();
 
-  // The oldest event that is kept says when the box first checked in, unless
-  // 100 newer ones have pushed it out.
-  const first = history.events.findLast((event) => event.type === "first seen")?.at;
   const { days } = history;
+  const { health } = box;
   return (
     <>
       <section className="vbg-section">
@@ -67,14 +67,44 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
           >
             {box.age} h ago
           </Fact>
-          <Fact label="First seen" detail={first && <time dateTime={first}>{hour(first)}</time>}>
-            {first ? dayOf(first) : "Not kept"}
+          <Fact label="First seen" detail={<time dateTime={box.first_seen}>{hour(box.first_seen)}</time>}>
+            {dayOf(box.first_seen)}
           </Fact>
           <Fact label="Uptime">{duration(box.uptime_s)}</Fact>
           <Fact label="Last result">
             <Mark of={resultMark(box.last_result)}>{box.last_result || "none"}</Mark>
           </Fact>
         </div>
+      </section>
+      <section className="vbg-section">
+        <h2>Health</h2>
+        {/* What the box says about itself, as of its last check-in. */}
+        {health ? (
+          <div className="vbg-stat-strip">
+            <Fact label="Pings in 24 h">{health.pings_24h}</Fact>
+            <Fact label="Last ping">
+              {health.last_ping_age_s === null ? "None yet" : `${since(health.last_ping_age_s)} before`}
+            </Fact>
+            <Fact
+              label="Last scan"
+              detail={
+                health.last_scan_age_s !== null && (
+                  <Mark of={health.last_scan_passed ? "ok" : "failing"}>{health.last_scan_passed ? "passed" : "failed"}</Mark>
+                )
+              }
+            >
+              {health.last_scan_age_s === null ? "None yet" : `${since(health.last_scan_age_s)} before`}
+            </Fact>
+            <Fact label="Database">{health.db_mb} MB</Fact>
+            <Fact label="Last error">
+              <Mark of={health.last_error === "none" ? "ok" : "failing"}>{health.last_error}</Mark>
+            </Fact>
+          </div>
+        ) : (
+          <p>
+            <Mark of="stale">No health report yet</Mark>
+          </p>
+        )}
       </section>
       <section className="vbg-section">
         <h2>Check-ins</h2>
