@@ -93,8 +93,10 @@ const toEvent = (row: Row, withBox: boolean): BoxEvent => ({
 });
 
 // A transaction changes at most this many rows when it is dropping what has
-// expired, a sixth of what DSQL allows.
+// expired, a sixth of what DSQL allows. A batch of pending boxes is one fewer,
+// because the same transaction changes the row that counts their places.
 const BATCH = 500;
+const PENDING_BATCH = BATCH - 1;
 const MOST_BATCHES = 20;
 
 const INSERT_EVENT = "INSERT INTO events (box_key, at, type, from_value, to_value) VALUES ($1, $2, $3, $4, $5)";
@@ -188,8 +190,8 @@ export class DsqlStore implements FleetStore {
   private async sweep(now: Date) {
     const [box, pending, oldest, day] = [cutoff(now, BOX_KEPT_DAYS), cutoff(now, PENDING_KEPT_DAYS), cutoff(now, EVENTS_KEPT_DAYS), lastDays(now)[0]];
     const gone = "box_key NOT IN (SELECT box_key FROM boxes)";
-    const drain = async (work: (db: Db) => Promise<number>) => {
-      for (let batch = 0; batch < MOST_BATCHES; batch++) if ((await this.transaction(work)) < BATCH) return;
+    const drain = async (work: (db: Db) => Promise<number>, full = BATCH) => {
+      for (let batch = 0; batch < MOST_BATCHES; batch++) if ((await this.transaction(work)) < full) return;
     };
     // The boxes first, so that what they leave behind goes in the same sweep.
     await drain(async (db) => (await db.query(`DELETE FROM boxes WHERE box_key IN (SELECT box_key FROM boxes WHERE last_seen < $1 LIMIT ${BATCH}) RETURNING box_key`, [box])).rows.length);
@@ -199,10 +201,10 @@ export class DsqlStore implements FleetStore {
     );
     // The places of the pending boxes dropped go back in the same transaction.
     await drain(async (db) => {
-      const dropped = (await db.query(`DELETE FROM pending_boxes WHERE box_key IN (SELECT box_key FROM pending_boxes WHERE last_seen < $1 LIMIT ${BATCH}) RETURNING box_key`, [pending])).rows.length;
+      const dropped = (await db.query(`DELETE FROM pending_boxes WHERE box_key IN (SELECT box_key FROM pending_boxes WHERE last_seen < $1 LIMIT ${PENDING_BATCH}) RETURNING box_key`, [pending])).rows.length;
       if (dropped) await db.query(GIVE_MANY, [dropped]);
       return dropped;
-    });
+    }, PENDING_BATCH);
   }
 
   // A box that has gone 90 days without a check-in is not approved any more,

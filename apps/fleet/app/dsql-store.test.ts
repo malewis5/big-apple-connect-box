@@ -510,11 +510,13 @@ test("drops a backlog far over DSQL's limit in transactions of at most 500 rows,
   const { pool, log } = fake(work.step);
   await new DsqlStore(pool, quick, later().clock).isApproved("a");
   assert.deepEqual(work.left, { boxes: 0, events: 0, days: 0, pending: 0 });
-  assert.ok(Math.max(...work.perTransaction) <= 501, String(Math.max(...work.perTransaction)));
+  // Never more than 500 rows to a transaction, the counter's row included.
+  assert.ok(Math.max(...work.perTransaction) <= 500, String(Math.max(...work.perTransaction)));
   // The places of every pending box dropped were given back, and no more.
   assert.equal(work.dropped.given, 1300);
-  // Every statement that drops rows says how many it may.
-  for (const { sql } of log.filter(({ sql }) => sql.startsWith("DELETE FROM") && sql.includes("RETURNING"))) assert.match(sql, /LIMIT 500\)/);
+  // Every statement that drops rows says how many it may: 500, and for the pending boxes 499, because the counter is a row too.
+  for (const { sql } of log.filter(({ sql }) => sql.startsWith("DELETE FROM") && sql.includes("RETURNING")))
+    assert.match(sql, sql.startsWith("DELETE FROM pending_boxes") ? /LIMIT 499\)/ : /LIMIT 500\)/);
   assert.equal(log.filter(({ sql }) => sql === "COMMIT").length, work.perTransaction.length);
 });
 
@@ -524,9 +526,9 @@ test("gives back the places of the pending boxes it drops in the same transactio
   await new DsqlStore(pool, quick, later().clock).pending();
   const tx = log.map(({ sql }) => (sql.startsWith("DELETE FROM pending_boxes") ? "drop" : sql.startsWith("UPDATE pending_slots") ? "give" : sql === "COMMIT" ? "commit" : sql === "BEGIN" ? "begin" : ""));
   const joined = tx.filter(Boolean).join(" ");
-  // Three batches, 500 and 500 and 100: each is begin, drop, give, commit.
+  // Three batches, 499 and 499 and 102: each is begin, drop, give, commit.
   assert.equal([...joined.matchAll(/begin drop give commit/g)].length, 3);
-  assert.deepEqual(log.filter(({ sql }) => sql.startsWith("UPDATE pending_slots")).map(({ params }) => params[0]), [500, 500, 100]);
+  assert.deepEqual(log.filter(({ sql }) => sql.startsWith("UPDATE pending_slots")).map(({ params }) => params[0]), [499, 499, 102]);
 });
 
 test("a sweep stops a table at 20 batches, and the next one goes on", async () => {
