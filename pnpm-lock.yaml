@@ -242,73 +242,6 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
-  apps/fleet-c2-smoke:
-    dependencies:
-      '@aws-sdk/dsql-signer':
-        specifier: ^3.1185.0
-        version: 3.1185.0
-      '@ui-sdk/core':
-        specifier: 0.1.0-beta.24
-        version: 0.1.0-beta.24
-      '@ui-sdk/react':
-        specifier: 0.1.0-beta.24
-        version: 0.1.0-beta.24(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.24)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@vercel/blob':
-        specifier: ^2.9.0
-        version: 2.9.0
-      '@vercel/oidc-aws-credentials-provider':
-        specifier: ^3.3.23
-        version: 3.3.23
-      better-auth:
-        specifier: ^1.7.30
-        version: 1.7.30(next@16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
-      lucide-react:
-        specifier: ^1.88.0
-        version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
-      next:
-        specifier: 16.5.0
-        version: 16.5.0(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
-      tailwind-merge:
-        specifier: ^3.7.3
-        version: 3.7.3
-    devDependencies:
-      '@tailwindcss/turbopack':
-        specifier: 4.3.5
-        version: 4.3.5
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      '@types/react':
-        specifier: ^19.3.3
-        version: 19.3.3
-      eslint:
-        specifier: ^9.39.5
-        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
-      eslint-config-next:
-        specifier: 16.5.0
-        version: 16.5.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
-      tailwindcss:
-        specifier: 4.3.5
-        version: 4.3.5
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-
   apps/web:
     dependencies:
       '@react-three/drei':
@@ -375,6 +308,8 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+
+  packages/cli: {}
 
 packages:
 

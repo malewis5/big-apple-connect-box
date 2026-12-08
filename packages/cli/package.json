@@ -1,0 +1,10 @@
+{
+  "name": "cli",
+  "private": true,
+  "scripts": {
+    "build": "sh scripts/go.sh build -o bin/bac ./cmd/bac",
+    "install:bin": "mkdir -p \"$HOME/.local/bin\" && sh scripts/go.sh build -o \"$HOME/.local/bin/bac\" ./cmd/bac",
+    "lint": "sh scripts/go.sh vet ./...",
+    "test": "sh scripts/go.sh test -count=1 ./..."
+  }
+}
