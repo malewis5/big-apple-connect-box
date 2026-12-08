@@ -297,3 +297,79 @@ func TestAutoRollbackHealthUnreadable(t *testing.T) {
 		t.Errorf("state %+v, want v0.1.2 kept and nothing pending", s)
 	}
 }
+
+// While a release is pending the box asks GitHub nothing and installs
+// nothing, even past the daily check with a newer release out: previous
+// must stay the version to go back to.
+func TestNoUpdateWhilePending(t *testing.T) {
+	t0 := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
+	dir := switched(t, t0, "")
+	release(t, filepath.Join(dir, "versions", "v0.1.3"), "v0.1.3")
+	asked := latestCounting(t, "v0.1.3")
+	if err := wakeAt(t, dir, "", t0.Add(25*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "v0.1.2")
+	if previous, _ := os.Readlink(filepath.Join(dir, "previous")); filepath.Base(previous) != "factory" {
+		t.Errorf("previous leads to %q, want factory", previous)
+	}
+	if s := readState(dir); *asked != 0 || s.PendingTag != "v0.1.2" || s.LastResult != "updated" {
+		t.Errorf("GitHub asked %d times, state %+v: want nothing asked and v0.1.2 still pending", *asked, s)
+	}
+	// Rolled back on the next wake, still with nothing newer installed.
+	if err := wakeAt(t, dir, "", t0.Add(26*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	runs(t, dir, "factory")
+	if *asked != 0 {
+		t.Errorf("GitHub asked %d times during the rollback wake", *asked)
+	}
+}
+
+// Once a rollback has saved its strikes, it is finished on a later wake,
+// at once, whatever the health file says then: a fresh ping, or none the
+// update account may read, doesn't undo it.
+func TestStruckPendingFinishesRollback(t *testing.T) {
+	t0 := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name  string
+		after func(t *testing.T, health string, when time.Time)
+	}{
+		{"a fresh ping", func(t *testing.T, health string, when time.Time) {
+			os.WriteFile(health, []byte(pingAt(when.Add(-time.Minute))), 0o644)
+		}},
+		{"a health file it may not read", func(t *testing.T, health string, _ time.Time) {
+			if os.Getuid() == 0 {
+				t.Skip("root reads everything")
+			}
+			os.Chmod(filepath.Dir(health), 0o600)
+			t.Cleanup(func() { os.Chmod(filepath.Dir(health), 0o755) })
+			if _, err := readHealthFile(health); !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("error %v, want a permission error", err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			health := filepath.Join(t.TempDir(), "health.json")
+			dir := switched(t, t0, health)
+			wakeAt(t, dir, health, t0.Add(time.Hour))
+			block := filepath.Join(dir, "stable.new", "x")
+			os.MkdirAll(block, 0o755)
+			if err := wakeAt(t, dir, health, t0.Add(2*time.Hour)); err == nil {
+				t.Fatal("no error from a rollback that failed")
+			}
+			if s := readState(dir); s.PendingTag != "v0.1.2" || s.Strikes["v0.1.2"] != maxStrikes {
+				t.Fatalf("state %+v, want v0.1.2 struck and still pending", s)
+			}
+			os.RemoveAll(filepath.Dir(block))
+			c.after(t, health, t0.Add(2*time.Hour+time.Minute))
+			if err := wakeAt(t, dir, health, t0.Add(2*time.Hour+time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			runs(t, dir, "factory")
+			if s := readState(dir); s.PendingTag != "" || s.LastResult != "rolled back" {
+				t.Errorf("state %+v, want the rollback finished", s)
+			}
+		})
+	}
+}

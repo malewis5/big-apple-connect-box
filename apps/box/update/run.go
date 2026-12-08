@@ -31,6 +31,13 @@ func wake(dir, healthPath string, repo Repo, version string, test bool) error {
 	if stop, err := confirm(dir, healthPath, &s); stop || err != nil {
 		return errors.Join(err, s.write(dir))
 	}
+	// Nothing new is installed while a release is still pending: that would
+	// make it previous, the version to go back to, before it has shown it
+	// works.
+	if s.PendingTag != "" {
+		fmt.Printf("%s is still pending; no check until it has pinged or been rolled back\n", s.PendingTag)
+		return s.write(dir)
+	}
 	// A last check in the future is a clock that was wrong. It must not
 	// put off the next check. A box waiting its turn for a release asks
 	// again in the first wake after its turn comes, not a day later.

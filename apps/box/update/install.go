@@ -55,12 +55,18 @@ func install(dir, healthPath string, repo Repo, tag string, test bool, s *state)
 	target := filepath.Join("versions", tag)
 	if err := link(dir, "stable", target); err != nil {
 		// The link may be in place though putting it on disk failed: then
-		// the release is in use, and stays pending.
+		// the release is in use, and stays pending. Only a stable seen
+		// still leading to the version in use shows that the switch never
+		// happened; anything else stays pending, for the next wake to
+		// settle.
 		if points(dir, "stable", target) {
 			return "updated", err
 		}
-		s.clearPending()
-		return "install failed", errors.Join(err, s.write(dir))
+		if points(dir, "stable", current) {
+			s.clearPending()
+			err = errors.Join(err, s.write(dir))
+		}
+		return "install failed", err
 	}
 	return "updated", prune(dir)
 }

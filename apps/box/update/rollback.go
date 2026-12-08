@@ -97,8 +97,12 @@ func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 	if s.PendingSince.After(now()) {
 		s.PendingSince = now()
 	}
+	// A release already struck out is one whose rollback was cut off after
+	// saving its strikes. Nothing changes that: the rollback is finished.
+	struck := s.Strikes[s.PendingTag] >= maxStrikes
 	h, err := readHealthFile(healthPath)
 	switch {
+	case struck:
 	case errors.Is(err, os.ErrPermission):
 		log.Printf("can't read the health file (%v), so %s stays without being checked", err, s.PendingTag)
 		s.clearPending()
@@ -108,7 +112,7 @@ func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 		s.clearPending()
 		return false, nil
 	}
-	if now().Sub(s.PendingSince) < confirmWithin || s.PendingWakes < confirmWakes {
+	if !struck && (now().Sub(s.PendingSince) < confirmWithin || s.PendingWakes < confirmWakes) {
 		return false, nil
 	}
 	tag := s.PendingTag
