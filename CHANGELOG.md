@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.7...v0.1.8) (2026-12-08)
+
+
+### Features
+
+* **box,fleet:** structured diagnostics pipeline, idiomatic Suspense skeletons, and simplified single-job UI ([#129](https://github.com/malewis5/big-apple-connect-box/issues/129)) ([b71a8a0](https://github.com/malewis5/big-apple-connect-box/commit/b71a8a00bf5881caf09015d61652189282ac6a33))
+
 ## [0.1.7](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.6...v0.1.7) (2026-12-08)
 
 
