@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.8...v0.1.9) (2026-12-08)
+
+
+### Bug Fixes
+
+* **box:** match the image check to the outbox's setgid mode ([#131](https://github.com/malewis5/big-apple-connect-box/issues/131)) ([4dbbd38](https://github.com/malewis5/big-apple-connect-box/commit/4dbbd3891a8ab2dda703b5b8382235b7409c8b92))
+
 ## [0.1.8](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.7...v0.1.8) (2026-12-08)
 
 
