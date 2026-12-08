@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
 	"golang.org/x/sys/unix"
 )
 
@@ -51,9 +53,24 @@ func checkDatabase(dir string, at time.Time, synchronized bool) (path string, er
 				return db.Close()
 			}
 		}
+		noteFault(dir, at, "store", err)
 		return errors.Join(err, updateHealth(dir, at, nil, "db"))
 	})
 	return path, err
+}
+
+// noteFault counts err, scrubbed, in outbox/diag.json, which the updater
+// sends to the fleet page once the box is approved. It is best effort: a
+// fault that can't be noted is only logged.
+func noteFault(dir string, at time.Time, subsystem string, err error) {
+	if err == nil {
+		return
+	}
+	code, msg, status, exit := diag.Classify(subsystem, err)
+	e := diag.Entry{Code: code, Subsystem: subsystem, Message: msg, Site: diag.Site(1), HTTPStatus: status, ExitCode: exit}
+	if err := diag.Record(filepath.Join(dir, "outbox", "diag.json"), at, e); err != nil {
+		log.Printf("diagnostics: %v", err)
+	}
 }
 
 func recordFailure(dir string, at time.Time, kind string) error {
@@ -67,6 +84,7 @@ func record(dir, path string, at time.Time, synchronized bool, b batch, saveRows
 			err = errors.Join(saveRows(db), db.Close())
 		}
 		if err != nil {
+			noteFault(dir, at, "store", err)
 			return errors.Join(err, updateHealth(dir, at, nil, "db"))
 		}
 		pruneErr := pruneMonths(dir, at, synchronized)
@@ -74,7 +92,11 @@ func record(dir, path string, at time.Time, synchronized bool, b batch, saveRows
 		if pruneErr != nil {
 			kind = "db"
 		}
-		return errors.Join(pruneErr, updateHealth(dir, at, b, kind), enqueue(dir, at, b))
+		healthErr := updateHealth(dir, at, b, kind)
+		noteFault(dir, at, "store", errors.Join(pruneErr, healthErr))
+		outboxErr := enqueue(dir, at, b)
+		noteFault(dir, at, "outbox", outboxErr)
+		return errors.Join(pruneErr, healthErr, outboxErr)
 	})
 }
 

@@ -57,6 +57,7 @@ func runPings(dir string, h host) error {
 	}
 	pings, err := pingRound(h, round)
 	if err != nil {
+		noteFault(dir, round.At, "ping", err)
 		return errors.Join(err, recordFailure(dir, round.At, "network"))
 	}
 	lookups := dnsRound(h, pings[0])

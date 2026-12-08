@@ -21,8 +21,15 @@ const uploadLimit = 512 << 10
 // to trust yet is answered 202 or 403 and nothing of it is kept, so every
 // file stays and the rest are not sent. Another file the page refuses
 // stays too, and the rest are still sent; trouble reaching the page stops
-// it. With no address nothing is sent.
+// it. With no address nothing is sent. A failure is counted in dir's
+// diag.json.
 func UploadOutbox(dir, outboxDir, uploadURL string) error {
+	err := uploadOutbox(dir, outboxDir, uploadURL)
+	note(dir, "upload", err)
+	return err
+}
+
+func uploadOutbox(dir, outboxDir, uploadURL string) error {
 	if uploadURL == "" {
 		return nil
 	}

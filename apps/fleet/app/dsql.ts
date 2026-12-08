@@ -3,8 +3,9 @@ import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import pg from "pg";
 import type { Signed } from "./api/signed.ts";
 import {
-  BOX_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
-  changes, cutoff, hourOf, lastDays, type BoxEvent, type BoxRow, type Checkin, type Clock, type FleetStore, type Health,
+  BOX_KEPT_DAYS, DIAG_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_DIAGNOSTICS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
+  changes, cutoff, groupDiagnostics, hourOf, lastDays, newestDiagnostic, seenAt,
+  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore, type Health,
 } from "./model.ts";
 
 const need = (name: string) => {
@@ -105,6 +106,7 @@ export async function retryConflicts<T>(work: () => Promise<T>, sleep = wait, tr
 //   pending_slots one row, id 1: how many places of the 50 are taken. All admissions write this row.
 //   events        what changed in a box's check-ins
 //   checkin_days  how many check-ins arrived on each UTC day
+//   diagnostics   a box's faults, counted per version, code and site
 const COLUMNS = `box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text NOT NULL, last_seen text NOT NULL,
   version text NOT NULL, uptime_s integer NOT NULL, last_result text NOT NULL, health_json text`;
 export const SCHEMA = [
@@ -114,6 +116,9 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), box_key text NOT NULL,
     at text NOT NULL, type text NOT NULL, from_value text, to_value text)`,
   `CREATE TABLE IF NOT EXISTS checkin_days (box_key text NOT NULL, day text NOT NULL, n integer NOT NULL, PRIMARY KEY (box_key, day))`,
+  `CREATE TABLE IF NOT EXISTS diagnostics (box_key text NOT NULL, version text NOT NULL, code text NOT NULL, site text NOT NULL,
+    subsystem text NOT NULL, message text NOT NULL, http_status integer, exit_code integer, count integer NOT NULL,
+    first_seen text NOT NULL, last_seen text NOT NULL, PRIMARY KEY (box_key, version, code, site))`,
 ];
 // The one row of pending_slots, made once, as full as the list already is.
 export const SEED = "INSERT INTO pending_slots (id, count) SELECT 1, count(*)::int FROM pending_boxes ON CONFLICT (id) DO NOTHING";
@@ -138,12 +143,34 @@ const toEvent = (row: Row, withBox: boolean): BoxEvent => ({
   ...(row.to_value !== null && { to: String(row.to_value) }),
 });
 
+const toDiagnostic = (row: Row): DiagnosticRow => ({
+  box: String(row.box_key),
+  version: String(row.version),
+  code: String(row.code),
+  subsystem: String(row.subsystem) as DiagnosticRow["subsystem"],
+  message: String(row.message),
+  site: String(row.site),
+  http_status: row.http_status === null ? null : Number(row.http_status),
+  exit_code: row.exit_code === null ? null : Number(row.exit_code),
+  count: Number(row.count),
+  first_seen: String(row.first_seen),
+  last_seen: String(row.last_seen),
+});
+
 // A transaction changes at most this many rows when it is dropping what has
 // expired, a sixth of what DSQL allows. A batch of pending boxes is one fewer,
 // because the same transaction changes the row that counts their places.
 const BATCH = 500;
 const PENDING_BATCH = BATCH - 1;
 const MOST_BATCHES = 20;
+
+// A fault seen again adds to its count and takes the newer words.
+const UPSERT_DIAGNOSTIC = `INSERT INTO diagnostics (box_key, version, code, site, subsystem, message, http_status, exit_code, count, first_seen, last_seen)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) ON CONFLICT (box_key, version, code, site) DO UPDATE SET
+  subsystem = excluded.subsystem, message = excluded.message, http_status = excluded.http_status, exit_code = excluded.exit_code,
+  count = diagnostics.count + excluded.count,
+  last_seen = CASE WHEN excluded.last_seen > diagnostics.last_seen THEN excluded.last_seen ELSE diagnostics.last_seen END`;
+const DIAG_KEY = "box_key, version, code, site";
 
 const INSERT_EVENT = "INSERT INTO events (box_key, at, type, from_value, to_value) VALUES ($1, $2, $3, $4, $5)";
 
@@ -234,7 +261,9 @@ export class DsqlStore implements FleetStore {
   // batch comes back short. A sweep stops a table after 20 batches (10,000
   // rows); the rest goes the next hour.
   private async sweep(now: Date) {
-    const [box, pending, oldest, day] = [cutoff(now, BOX_KEPT_DAYS), cutoff(now, PENDING_KEPT_DAYS), cutoff(now, EVENTS_KEPT_DAYS), lastDays(now)[0]];
+    const [box, pending, oldest, day, diag] = [
+      cutoff(now, BOX_KEPT_DAYS), cutoff(now, PENDING_KEPT_DAYS), cutoff(now, EVENTS_KEPT_DAYS), lastDays(now)[0], cutoff(now, DIAG_KEPT_DAYS),
+    ];
     const gone = "box_key NOT IN (SELECT box_key FROM boxes)";
     const drain = async (work: (db: Db) => Promise<number>, full = BATCH) => {
       for (let batch = 0; batch < MOST_BATCHES; batch++) if ((await this.transaction(work)) < full) return;
@@ -244,6 +273,9 @@ export class DsqlStore implements FleetStore {
     await drain(async (db) => (await db.query(`DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at < $1 OR ${gone} LIMIT ${BATCH}) RETURNING id`, [oldest])).rows.length);
     await drain(async (db) =>
       (await db.query(`DELETE FROM checkin_days WHERE (box_key, day) IN (SELECT box_key, day FROM checkin_days WHERE day < $1 OR ${gone} LIMIT ${BATCH}) RETURNING day`, [day])).rows.length,
+    );
+    await drain(async (db) =>
+      (await db.query(`DELETE FROM diagnostics WHERE (${DIAG_KEY}) IN (SELECT ${DIAG_KEY} FROM diagnostics WHERE last_seen < $1 OR ${gone} LIMIT ${BATCH}) RETURNING code`, [diag])).rows.length,
     );
     // The places of the pending boxes dropped go back in the same transaction.
     await drain(async (db) => {
@@ -258,6 +290,7 @@ export class DsqlStore implements FleetStore {
   private async forget(db: Db, key: string) {
     await db.query("DELETE FROM events WHERE box_key = $1", [key]);
     await db.query("DELETE FROM checkin_days WHERE box_key = $1", [key]);
+    await db.query("DELETE FROM diagnostics WHERE box_key = $1", [key]);
     await db.query("DELETE FROM boxes WHERE box_key = $1", [key]);
   }
 
@@ -367,6 +400,7 @@ export class DsqlStore implements FleetStore {
       // behind, if a sweep has not dropped it yet, is not its.
       await db.query("DELETE FROM events WHERE box_key = $1", [key]);
       await db.query("DELETE FROM checkin_days WHERE box_key = $1", [key]);
+      await db.query("DELETE FROM diagnostics WHERE box_key = $1", [key]);
       await db.query(INSERT_EVENT, [key, hourOf(now), "first seen", null, null]);
       return true;
     });
@@ -378,5 +412,34 @@ export class DsqlStore implements FleetStore {
       const gone = (await db.query("DELETE FROM pending_boxes WHERE box_key = $1 RETURNING box_key", [key])).rows;
       if (gone.length) await db.query(GIVE);
     });
+  }
+
+  async recordDiagnostics(key: string, version: string, entries: DiagnosticInput[], now: Date) {
+    const alive = cutoff(this.clock(), BOX_KEPT_DAYS);
+    await this.transaction(async (db) => {
+      if (!(await db.query("SELECT box_key FROM boxes WHERE box_key = $1 AND last_seen >= $2", [key, alive])).rows.length) return;
+      for (const e of entries)
+        await db.query(UPSERT_DIAGNOSTIC, [key, version, e.code, e.site, e.subsystem, e.message, e.http_status, e.exit_code, e.count, seenAt(e.last_hour, now)]);
+      await db.query(
+        `DELETE FROM diagnostics WHERE (${DIAG_KEY}) IN (SELECT ${DIAG_KEY} FROM diagnostics WHERE box_key = $1 ORDER BY last_seen DESC, count DESC OFFSET $2)`,
+        [key, MOST_DIAGNOSTICS],
+      );
+    });
+    await this.sweepIfDue();
+  }
+
+  async fleetDiagnostics() {
+    const now = this.clock();
+    const rows = await this.rows(
+      "SELECT * FROM diagnostics WHERE last_seen >= $1 AND box_key IN (SELECT box_key FROM boxes WHERE last_seen >= $2)",
+      [cutoff(now, DIAG_KEPT_DAYS), cutoff(now, BOX_KEPT_DAYS)],
+    );
+    return groupDiagnostics(rows.map(toDiagnostic));
+  }
+
+  async boxDiagnostics(key: string) {
+    if (!(await this.isApproved(key))) return [];
+    const rows = await this.rows("SELECT * FROM diagnostics WHERE box_key = $1 AND last_seen >= $2", [key, cutoff(this.clock(), DIAG_KEPT_DAYS)]);
+    return rows.map(toDiagnostic).sort(newestDiagnostic);
   }
 }

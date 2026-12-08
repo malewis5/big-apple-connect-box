@@ -1,5 +1,5 @@
 import { cacheLife } from "next/cache";
-import { ERRORS, type BoxRow, type Health } from "./model";
+import { type BoxRow, type Health } from "./model";
 import { readBoxes } from "./store";
 
 // A box checks in about once an hour, and only the hour is kept. A day
@@ -72,6 +72,15 @@ export const hasHealthIssue = (box: Pick<BoxRow, "health">) =>
   box.health !== null &&
   (box.health.last_error !== "none" || (box.health.last_scan_age_s !== null && !box.health.last_scan_passed));
 
+// Whether a box has an active update failure or health error (shown on Diagnostics).
+export const hasBoxIssue = (box: Pick<FleetBox, "failing" | "health">) => box.failing || hasHealthIssue(box);
+
+// Whether a box needs an operator's attention on the Fleet roster.
+export const needsAttention = (box: FleetBox) => box.failing || box.behind || box.stale || hasHealthIssue(box);
+
+// A count as a whole percentage of a total: "60%". 0% of an empty whole.
+export const percent = (count: number, total: number) => `${total === 0 ? 0 : Math.round((count / total) * 100)}%`;
+
 // A box's last error in words, the same on every page.
 export const ERROR_LABELS: Record<Health["last_error"], string> = {
   none: "No errors",
@@ -123,8 +132,8 @@ export function summarizeFleet(boxes: FleetBox[], latest: string | null): FleetS
     failing: count((box) => box.failing),
     fresh: boxes.length - stale,
     healthIssues: count(hasHealthIssue),
-    issueBoxes: count((box) => box.failing || hasHealthIssue(box)),
-    attention: count((box) => box.failing || box.behind || box.stale || hasHealthIssue(box)),
+    issueBoxes: count(hasBoxIssue),
+    attention: count(needsAttention),
     reporting: count((box) => box.health !== null),
     lastSeen: newest?.last_seen ?? null,
     lastAge: newest?.age ?? null,
@@ -141,35 +150,6 @@ export function versionBreakdown(boxes: FleetBox[], latest: string | null) {
   return [...counts]
     .sort(([a], [b]) => b.localeCompare(a, "en", { numeric: true }))
     .map(([version, count]) => ({ version, count, share: share(count, boxes.length), latest: version === latest }));
-}
-
-// Each last result some box reports, most common first, with its mark. A box
-// with no result yet counts as "none".
-export function resultBreakdown(boxes: FleetBox[]) {
-  const counts = new Map<string, number>();
-  for (const box of boxes) {
-    const result = box.last_result || "none";
-    counts.set(result, (counts.get(result) ?? 0) + 1);
-  }
-  return [...counts]
-    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-    .map(([result, count]) => ({
-      result,
-      count,
-      share: share(count, boxes.length),
-      mark: result === "none" ? ("ok" as const) : resultMark(result),
-    }));
-}
-
-// How many boxes report each last error, in the order the box knows them
-// ("none" first), zeros included, so repeated rows share one scale. Only
-// boxes with a health report are counted; `share` is of those.
-export function healthErrorBreakdown(boxes: FleetBox[]) {
-  const reporting = boxes.filter((box) => box.health !== null);
-  return ERRORS.map((error: Health["last_error"]) => {
-    const count = reporting.filter((box) => box.health?.last_error === error).length;
-    return { error, count, share: share(count, reporting.length) };
-  });
 }
 
 // "2026-12-07T05:00:00Z" as "7 Dec 2026, 05:00 UTC". Only the hour is kept.

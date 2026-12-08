@@ -16,6 +16,7 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
+	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
 )
 
 func must(t *testing.T, err error) {
@@ -207,12 +208,19 @@ func TestHandoffAllowlistAndErrors(t *testing.T) {
 	out := filepath.Join(dir, "outbox")
 	checkMode(t, out, 0770)
 	entries, err := os.ReadDir(out)
-	if err != nil || len(entries) != 5 {
+	if err != nil || len(entries) != 6 {
 		t.Fatalf("outbox %v: %v", entries, err)
 	}
 	for _, e := range entries {
 		p := filepath.Join(out, e.Name())
 		checkMode(t, p, 0660)
+		// Diagnostics carry an error's scrubbed text, never its addresses.
+		if e.Name() == "diag.json" {
+			if got := diag.Read(p); len(got) != 1 || got[0].Code != "scan.ndt7_failed" || got[0].Message != "upload: private-err [redacted]" {
+				t.Errorf("diagnostics %+v, want the failed scan without its address", got)
+			}
+			continue
+		}
 		gz, err := gzip.NewReader(bytes.NewReader(bytesAt(t, p)))
 		must(t, err)
 		data, err := io.ReadAll(gz)

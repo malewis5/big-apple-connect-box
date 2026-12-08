@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sqlFleet } from "../fixtures/sql-fleet.ts";
 import { MemoryStore } from "./memory-store.ts";
-import { hourOf, type Checkin, type Clock, type FleetStore } from "./model.ts";
+import { hourOf, type Checkin, type Clock, type DiagnosticInput, type FleetStore } from "./model.ts";
 
 const start = Date.parse("2026-12-07T18:13:44Z");
 const who = (n: number) => ({ key: n.toString(16).padStart(64, "0"), pubkey: "b".repeat(64) });
 const base: Checkin = { version: "v1", uptime_s: 7200, last_result: "ok", health: null };
+const diag = (patch: Partial<DiagnosticInput> = {}): DiagnosticInput => ({
+  code: "db.busy", subsystem: "store", message: "locked", site: "store.go:112", http_status: null, exit_code: null, count: 3, last_hour: "2026-12-07T19:00:00Z", ...patch,
+});
 const health = { pings_24h: 5, last_ping_age_s: null, last_scan_age_s: null, last_scan_passed: false, db_mb: 1, last_error: "none" } as const;
 
 function fixture(create: (clock: Clock) => FleetStore) {
@@ -143,6 +146,67 @@ for (const [name, create] of Object.entries({ memory: (clock: Clock) => new Memo
       const { events, days } = (await history())!;
       assert.deepEqual(events, []);
       assert.deepEqual(days.map((d) => d.count), Array(30).fill(1));
+    });
+
+    test("diagnostics: only approved boxes write; counts add per version, code and site; the fleet groups by code and version", async () => {
+      const { store, key, hour, check, approve } = fixture(create);
+      const at = hourOf(new Date(start));
+      await check();
+      await store.recordDiagnostics(key, "v1", [diag()], new Date(start));
+      await approve();
+      assert.deepEqual(await store.boxDiagnostics(key), []);
+      await check(1);
+      await store.approve(who(1).key, new Date(start));
+      const now = hour(2);
+      await store.recordDiagnostics(key, "v1", [diag({ last_hour: at }), diag({ site: "" }), diag({ code: "dns.timeout", subsystem: "ping", count: 9 })], now);
+      await store.recordDiagnostics(key, "v1", [diag({ message: "newer", http_status: 503, last_hour: hourOf(now) })], now);
+      await store.recordDiagnostics(who(1).key, "v1", [diag({ count: 2, last_hour: at })], now);
+      await store.recordDiagnostics(who(1).key, "v2", [diag()], now);
+      const row = { box: key, version: "v1", code: "db.busy", subsystem: "store", site: "store.go:112", exit_code: null, first_seen: at };
+      const rows = await store.boxDiagnostics(key);
+      assert.deepEqual(rows[0], { ...row, message: "newer", http_status: 503, count: 6, last_seen: hourOf(now) });
+      assert.deepEqual(rows.map((r) => [r.code, r.site, r.count]), [["db.busy", "store.go:112", 6], ["dns.timeout", "store.go:112", 9], ["db.busy", "", 3]]);
+      assert.deepEqual(await store.boxDiagnostics(who(9).key), []);
+      assert.deepEqual(await store.fleetDiagnostics(), [
+        { code: "db.busy", version: "v1", subsystem: "store", message: "newer", site: "store.go:112", count: 11, last_seen: hourOf(now), boxes: [who(0).key, who(1).key] },
+        { code: "dns.timeout", version: "v1", subsystem: "ping", message: "locked", site: "store.go:112", count: 9, last_seen: "2026-12-07T19:00:00Z", boxes: [key] },
+        { code: "db.busy", version: "v2", subsystem: "store", message: "locked", site: "store.go:112", count: 3, last_seen: "2026-12-07T19:00:00Z", boxes: [who(1).key] },
+      ]);
+    });
+
+    test("diagnostics: future hours count as now; 90-day expiry; readmission starts empty; a box keeps its newest 100", async () => {
+      const { store, key, hour, check, approve } = fixture(create);
+      await check();
+      await approve();
+      await store.recordDiagnostics(key, "v1", [diag({ last_hour: "2027-01-01T00:00:00Z" })], new Date(start));
+      assert.equal((await store.boxDiagnostics(key))[0].last_seen, hourOf(new Date(start)));
+      for (let i = 1; i <= 110; i++) {
+        const now = hour(i);
+        await check();
+        await store.recordDiagnostics(key, "v1", [diag({ code: `db.e${i}`, last_hour: hourOf(now) })], now);
+      }
+      const rows = await store.boxDiagnostics(key);
+      assert.deepEqual(rows.map((r) => r.code), Array.from({ length: 100 }, (_, i) => `db.e${110 - i}`));
+      hour(110 + 90 * 24);
+      await check();
+      assert.equal((await store.boxDiagnostics(key)).length, 1);
+      assert.equal((await store.fleetDiagnostics()).length, 1);
+      const last = 110 + 90 * 24 + 1;
+      hour(last);
+      await check();
+      assert.deepEqual(await store.boxDiagnostics(key), []);
+      assert.deepEqual(await store.fleetDiagnostics(), []);
+      // A fresh row of a box that then goes 90 days without a check-in is not
+      // shown, and is not the readmitted box's.
+      const late = hour(last + 89 * 24);
+      await store.recordDiagnostics(key, "v1", [diag({ last_hour: hourOf(late) })], late);
+      assert.equal((await store.boxDiagnostics(key)).length, 1);
+      hour(last + 90 * 24 + 1);
+      assert.equal(await store.isApproved(key), false);
+      assert.deepEqual(await store.fleetDiagnostics(), []);
+      assert.equal(await check(), "pending");
+      assert.equal(await approve(), true);
+      assert.deepEqual(await store.boxDiagnostics(key), []);
     });
   });
 }

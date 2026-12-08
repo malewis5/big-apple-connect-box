@@ -18,9 +18,16 @@ const (
 // one that hasn't within two hours is rolled back. Then, at most once a
 // day, it asks for repo's latest release and, when that is newer than
 // version and this box's turn for it has come, installs it. Whatever goes
-// wrong, the box keeps running the version it had.
+// wrong, the box keeps running the version it had. Failures and rollbacks
+// are counted in dir's diag.json for the fleet page.
 func Run(dir, healthPath string, repo Repo, version string) error {
-	return wake(dir, healthPath, repo, version, true)
+	pending := readState(dir).PendingTag
+	err := wake(dir, healthPath, repo, version, true)
+	if s := readState(dir); pending != "" && s.PendingTag == "" && s.LastResult == "rolled back" {
+		note(dir, "update", errors.New("rolled back "+pending))
+	}
+	note(dir, "update", err)
+	return err
 }
 
 // wake is Run. With test false it is the scratch box of a release's

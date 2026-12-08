@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getAuth } from "./auth.ts";
 
-type Session = { user: { id: string; email: string } } | null;
+type Session = { user: { id: string; email: string; name?: string | null } } | null;
 export type ReadSession = () => Promise<Session>;
 
 // Deduplicate within a render, never across requests. Mutations bypass the signed cookie cache.

@@ -1,22 +1,18 @@
-import { STALE_HOURS } from "@/app/fleet";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-// How a box comes into the fleet, as the server does it, one line each.
 const STEPS = [
-  { title: "Signed check-in", caption: "A box signs every hourly check-in with its own Ed25519 key." },
-  { title: "Operator approval", caption: "A new key waits in Pending admissions until an operator approves it." },
-  { title: "Hourly telemetry", caption: `Approved boxes report version and health; silent ${STALE_HOURS} h means stale.` },
+  { title: "Signed check-in", caption: "A new box signs its first check-in with its Ed25519 key." },
+  { title: "Operator approval", caption: "It appears in Pending admissions below until an operator approves it." },
+  { title: "Active roster", caption: "Once approved, it joins this roster and reports check-ins and diagnostics." },
 ];
 
-// What the overview shows while no approved box has checked in: one
-// headline, one sentence, and the three steps in a row. There is nothing to
-// press here; boxes add themselves by checking in.
+// Calm, minimal empty state when no approved box is in the fleet yet.
 export function FleetEmptyState() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Waiting for boxes to check in</CardTitle>
-        <CardDescription>A box appears here once its first signed check-in is approved.</CardDescription>
+        <CardTitle>No approved boxes yet</CardTitle>
+        <CardDescription>Boxes appear here once their first signed check-in is approved.</CardDescription>
       </CardHeader>
       <CardContent>
         <ol className="grid divide-y divide-border border-t border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">

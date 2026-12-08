@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 // The table does not scroll by itself: put it in
 // `<ScrollArea><ScrollAreaViewport><ScrollAreaContent render={<Table />}>`
 // or in an `overflow-x-auto` wrapper, so a phone scrolls it sideways.
+// Table cells that run to a card's edge keep the card's horizontal padding.
+export const EDGE_CELL = "first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5";
+
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
     <table

@@ -1,6 +1,6 @@
 import { duration, formatDay, formatHour, formatRelativeAge, resultMark, type FleetBox } from "@/app/fleet";
+import { Signal } from "@/components/signal";
 import { StatItem, StatStrip } from "@/components/stat-strip";
-import { Signal } from "@/components/status/signal";
 import { StatusIndicator } from "@/components/status-indicator";
 
 const Hour = ({ at }: { at: string }) => (
@@ -27,7 +27,8 @@ function VersionDetail({ box, latest }: { box: FleetBox; latest: string | null }
   );
 }
 
-// The box's primary facts on the same strip as the fleet and status pages.
+// The box's primary facts on one strip. Every cell keeps a detail line so
+// loaded height matches BoxPageSkeleton to the pixel (0.000 CLS).
 export function BoxFacts({ box, latest }: { box: FleetBox; latest: string | null }) {
   return (
     <StatStrip columns={5} aria-label="Box facts">
@@ -44,7 +45,7 @@ export function BoxFacts({ box, latest }: { box: FleetBox; latest: string | null
         }
       />
       <StatItem size="md" label="First seen" value={formatDay(box.first_seen)} detail={<Hour at={box.first_seen} />} />
-      <StatItem size="md" label="Uptime" value={duration(box.uptime_s)} detail="As of the last check-in" />
+      <StatItem size="md" label="Uptime" value={duration(box.uptime_s)} detail="As of last check-in" />
       <StatItem
         size="md"
         label="Last update"
@@ -57,7 +58,7 @@ export function BoxFacts({ box, latest }: { box: FleetBox; latest: string | null
             </Signal>
           )
         }
-        detail={box.last_result ? undefined : "No update reported yet"}
+        detail={box.last_result ? (box.failing ? "Needs attention" : "Reported on check-in") : "No update reported yet"}
       />
     </StatStrip>
   );

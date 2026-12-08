@@ -13,6 +13,7 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
+	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
 	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
@@ -359,9 +360,7 @@ func TestVersion(t *testing.T) {
 // crashes, even one that brings the program down, must find the update
 // already done.
 func TestUpdateRunsBeforeCheckIn(t *testing.T) {
-	oldRun, oldCheckIn, oldUpload := runUpdate, checkIn, uploadOutbox
-	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox = oldRun, oldCheckIn, oldUpload })
-	uploadOutbox = func(string, string, string) error { return nil }
+	stubWake(t)
 	failed := errors.New("the update failed")
 	updated := false
 	runUpdate = func(string, string, update.Repo, string) error { updated = true; return failed }
@@ -422,6 +421,74 @@ func TestUploadURL(t *testing.T) {
 		if got := uploadURL(in); got != want {
 			t.Errorf("uploadURL(%q) = %q, want %q", in, got, want)
 		}
+		if got, want := diagnosticsURL(in), strings.Replace(want, "/api/upload", "/api/diagnostics", 1); got != want {
+			t.Errorf("diagnosticsURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// stubWake stands in for every step of an update wake, and puts them back
+// after the test.
+func stubWake(t *testing.T) {
+	oldRun, oldCheckIn, oldUpload, oldDiag, oldURL := runUpdate, checkIn, uploadOutbox, uploadDiagnostics, checkinURL
+	t.Cleanup(func() {
+		runUpdate, checkIn, uploadOutbox, uploadDiagnostics, checkinURL = oldRun, oldCheckIn, oldUpload, oldDiag, oldURL
+	})
+	uploadOutbox = func(string, string, string) error { return nil }
+	uploadDiagnostics = func(string, string, string, string) error { return nil }
+}
+
+// A crash is counted as runtime.panic, where it happened, in the
+// diagnostics of the account that ran, and still brings the program down.
+func TestRecordPanic(t *testing.T) {
+	t.Chdir(t.TempDir())
+	must(t, os.Mkdir("outbox", 0770))
+	for _, c := range []struct{ arg, path string }{{"ping", filepath.Join("outbox", "diag.json")}, {"update", "diag.json"}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: the panic was swallowed", c.arg)
+				}
+			}()
+			defer recordPanic([]string{c.arg})
+			crash()
+		}()
+		got := diag.Read(c.path)
+		if len(got) != 1 || got[0].Code != "runtime.panic" || got[0].Subsystem != "runtime" ||
+			got[0].Message != "boom at [redacted]" || !strings.HasPrefix(got[0].Site, crashSite+",") {
+			t.Errorf("%s: %+v, want the panic at %s", c.arg, got, crashSite)
+		}
+	}
+}
+
+var crashSite string
+
+func crash() { crashSite = diag.Site(0); panic("boom at 10.0.0.9") }
+
+// A failed scan and a database that can't be opened are counted, scrubbed,
+// in outbox/diag.json for the updater to send.
+func TestRunNotesFaults(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(dir, "outbox"), 0770))
+	noRoute := errors.New("dial 198.51.100.7: no route to host")
+	run(dir, &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}, piHost())
+	h := piHost()
+	h.now = h.now.AddDate(0, 1, 0)
+	must(t, os.WriteFile(monthlyPath(dir, h.now), []byte("not a database"), 0600))
+	if runPings(dir, h) == nil {
+		t.Fatal("accepted a bad database")
+	}
+	got := diag.Read(filepath.Join(dir, "outbox", "diag.json"))
+	codes := map[string]diag.Entry{}
+	for _, e := range got {
+		codes[e.Code] = e
+	}
+	scan, db := codes["net.no_route"], codes["db.corrupt"]
+	if len(got) != 2 || scan.Subsystem != "scan" || !strings.HasPrefix(scan.Site, "main.go:") || strings.Contains(scan.Message, "198.51") {
+		t.Errorf("scan fault %+v in %+v", scan, got)
+	}
+	if db.Subsystem != "store" || !strings.HasPrefix(db.Site, "health.go:") || strings.Contains(db.Message, dir) {
+		t.Errorf("database fault %+v in %+v", db, got)
 	}
 }
 
@@ -429,8 +496,7 @@ func TestUploadURL(t *testing.T) {
 // a check-in the page approved, and an upload that fails doesn't fail the
 // wake.
 func TestUpdateUploadsLast(t *testing.T) {
-	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
-	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	stubWake(t)
 	checkinURL = "https://fleet.example/api/checkin"
 	var steps []string
 	runUpdate = func(dir, health string, _ update.Repo, _ string) error {
@@ -445,6 +511,10 @@ func TestUpdateUploadsLast(t *testing.T) {
 		steps = append(steps, "upload "+outbox+" "+url)
 		return errors.New("unreachable")
 	}
+	uploadDiagnostics = func(dir, outboxDiag, url, v string) error {
+		steps = append(steps, "diagnostics "+outboxDiag+" "+url+" "+v)
+		return errors.New("unreachable")
+	}
 	if err := start([]string{"update"}); err != nil {
 		t.Errorf("error %v, want none from a failed upload", err)
 	}
@@ -452,6 +522,7 @@ func TestUpdateUploadsLast(t *testing.T) {
 		"update " + healthPath,
 		"check-in https://fleet.example/api/checkin " + healthPath,
 		"upload " + outboxPath + " https://fleet.example/api/upload",
+		"diagnostics " + filepath.Join(outboxPath, "diag.json") + " https://fleet.example/api/diagnostics " + version,
 	}
 	if !reflect.DeepEqual(steps, want) {
 		t.Errorf("steps %q\nwant %q", steps, want)
@@ -461,13 +532,16 @@ func TestUpdateUploadsLast(t *testing.T) {
 // A box the page has not approved, or that couldn't check in, sends none of
 // its outbox: the wake ends after the check-in.
 func TestUpdateUploadsOnlyWhenApproved(t *testing.T) {
-	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
-	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	stubWake(t)
 	checkinURL = "https://fleet.example/api/checkin"
 	runUpdate = func(string, string, update.Repo, string) error { return nil }
 	checkIn = func(string, string, string, string, int) bool { return false }
 	uploadOutbox = func(string, string, string) error {
 		t.Error("the outbox was sent by a box that is not approved")
+		return nil
+	}
+	uploadDiagnostics = func(string, string, string, string) error {
+		t.Error("diagnostics were sent by a box that is not approved")
 		return nil
 	}
 	if err := start([]string{"update"}); err != nil {

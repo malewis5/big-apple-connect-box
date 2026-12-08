@@ -34,11 +34,19 @@ test("only lib/session.ts reads the session on the server, and it goes through R
 });
 
 test("every page reads the session through requireOperator before it reads the store", () => {
-  for (const path of ["app/page.tsx", "app/status/page.tsx", "app/box/[hash]/page.tsx", "app/pending.tsx"]) {
+  const pages = [
+    "app/page.tsx",
+    "app/pending.tsx",
+    "app/status/page.tsx",
+    "app/diagnostics/page.tsx",
+    "app/box/[hash]/page.tsx",
+  ];
+  for (const path of pages) {
     const text = read(path);
     assert.match(text, /await requireOperator\(\)/, path);
     // And it is the first thing the part that reads does.
-    assert.ok(text.indexOf("requireOperator()") < text.search(/\bread(Boxes|Pending|Fleet|FleetEvents|History)\(|\breadFleet\(/), path);
+    const reads = /\bread(Boxes|Pending|Fleet|FleetEvents|History|FleetDiagnostics|BoxDiagnostics)\(/;
+    assert.ok(text.indexOf("requireOperator()") < text.search(reads), path);
   }
 });
 

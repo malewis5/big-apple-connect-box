@@ -47,6 +47,7 @@ func CheckIn(dir, url, healthPath, version string, uptime int) (approved bool) {
 	status, err := checkIn(dir, url, healthPath, inUse(dir, version), uptime)
 	if err != nil {
 		log.Printf("check-in failed: %v", err)
+		note(dir, "upload", err)
 		return false
 	}
 	return status == http.StatusOK || status == http.StatusNoContent
