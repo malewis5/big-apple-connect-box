@@ -12,20 +12,20 @@ export function KpiStrip({ summary }: { summary: FleetSummary }) {
     <StatStrip columns={4} aria-label="Fleet status summary">
       <StatItem
         label="Up to date"
-        value={percent(ok, total)}
+        value={latest === null ? "Unknown" : percent(ok, total)}
         detail={
-          <>
-            <span>
-              {ok} of {total}
-            </span>
-            {latest ? (
+          latest === null ? (
+            "Target release unknown"
+          ) : (
+            <>
+              <span>
+                {ok} of {total}
+              </span>
               <span>
                 on <span className="font-mono text-xs">{latest}</span>
               </span>
-            ) : (
-              <span>Target release unknown</span>
-            )}
-          </>
+            </>
+          )
         }
       />
       <StatItem
