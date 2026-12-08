@@ -49,6 +49,7 @@ check "the program is for 64-bit ARM" test "$(od -An -tx1 -j18 -N1 "$program" | 
 check "updater belongs to the handoff group" grep -Fxq "m $name-update $name" usr/lib/sysusers.d/$name.conf
 check "the outbox is writable by that group only" grep -Fxq "d /var/lib/$name/outbox 2770 $name $name -" usr/lib/tmpfiles.d/$name.conf
 check "the file that lets the program ping" test -f usr/lib/sysctl.d/$name.conf
+check "the udev rule that gives the measuring group LED access" test -f usr/lib/udev/rules.d/99-$name-leds.rules
 # systemd makes the accounts only on a boot it takes for the first since
 # /usr changed. This file would tell it there is nothing to do.
 check "first boot will make the accounts" no etc/.updated
@@ -59,6 +60,10 @@ done
 for unit in $name $name-ping; do
 	check "$unit protects the measuring directory" grep -Fxq 'StateDirectoryMode=0750' "etc/systemd/system/$unit.service"
 done
+check "ping can write the Pi LEDs" grep -Fxq 'ReadWritePaths=-/sys/class/leds/ACT -/sys/class/leds/PWR' "etc/systemd/system/$name-ping.service"
+check "updater timer wakes 45 seconds after boot" grep -Fxq 'OnBootSec=45s' "etc/systemd/system/$name-update.timer"
+check "updater timer adds up to 30 seconds of jitter" grep -Fxq 'RandomizedDelaySec=30s' "etc/systemd/system/$name-update.timer"
+check "updater timer limits coalescing to one second" grep -Fxq 'AccuracySec=1s' "etc/systemd/system/$name-update.timer"
 check "updater can read health" grep -Fxq "ReadOnlyPaths=-/var/lib/$name/health.json" "etc/systemd/system/$name-update.service"
 check "updater can drain outbox" grep -Fxq "ReadWritePaths=-/var/lib/$name/outbox" "etc/systemd/system/$name-update.service"
 check "PID 1 feeds the hardware watchdog" grep -Fxq 'RuntimeWatchdogSec=15s' etc/systemd/system.conf.d/90-box-watchdog.conf

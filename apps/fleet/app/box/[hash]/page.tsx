@@ -7,6 +7,7 @@ import { BoxIdentity } from "@/components/box/box-identity";
 import { BoxHistorySkeleton, BoxPageSkeleton } from "@/components/box/box-skeleton";
 import { CheckinActivity } from "@/components/box/checkin-activity";
 import { HealthTelemetry } from "@/components/box/health-telemetry";
+import { SetupShipping } from "@/components/box/setup-shipping";
 import { Skeleton } from "@/components/ui/skeleton";
 import { readFleet } from "../../fleet";
 import { Frame } from "../../frame";
@@ -36,6 +37,7 @@ async function Box({ params }: { params: Params }) {
       <BoxIdentity box={box} />
       <BoxFacts box={box} latest={latest} />
       <HealthTelemetry health={box.health} />
+      <SetupShipping box={box} />
     </>
   );
 }

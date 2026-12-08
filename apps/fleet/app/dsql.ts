@@ -1,11 +1,12 @@
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import pg from "pg";
+import { generateSetupCode } from "./setup-code.ts";
 import type { Signed } from "./api/signed.ts";
 import {
   BOX_KEPT_DAYS, DIAG_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_DIAGNOSTICS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
   changes, cutoff, groupDiagnostics, hourOf, lastDays, newestDiagnostic, seenAt,
-  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore, type Health,
+  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore, type Health, type PendingBox,
 } from "./model.ts";
 
 const need = (name: string) => {
@@ -69,7 +70,7 @@ function dsqlPool() {
 const kept = globalThis as { dsqlPool?: pg.Pool };
 export const getDsqlPool = () => (kept.dsqlPool ??= dsqlPool());
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, string | number | boolean | null>;
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: Row[] }> };
 type Pool = Db & { connect(): Promise<Db & { release(): void }> };
 
@@ -102,6 +103,7 @@ export async function retryConflicts<T>(work: () => Promise<T>, sleep = wait, tr
 // each is the way it is looked up. There are no foreign keys, which DSQL does
 // not have. Times are text, "2026-12-07T05:00:00Z", which sorts as they do.
 //   boxes         approved boxes, one row each
+//   setup_codes   resident lookup and unique reservation by primary key
 //   pending_boxes boxes that have signed a check-in and wait for approval
 //   pending_slots one row, id 1: how many places of the 50 are taken. All admissions write this row.
 //   events        what changed in a box's check-ins
@@ -110,7 +112,8 @@ export async function retryConflicts<T>(work: () => Promise<T>, sleep = wait, tr
 const COLUMNS = `box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text NOT NULL, last_seen text NOT NULL,
   version text NOT NULL, uptime_s integer NOT NULL, last_result text NOT NULL, health_json text`;
 export const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS boxes (${COLUMNS})`,
+  `CREATE TABLE IF NOT EXISTS boxes (${COLUMNS}, setup_code text, shipped_at text, post_ship_seen boolean)`,
+  `CREATE TABLE IF NOT EXISTS setup_codes (setup_code text PRIMARY KEY, box_key text NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS pending_boxes (${COLUMNS})`,
   `CREATE TABLE IF NOT EXISTS pending_slots (id integer PRIMARY KEY, count integer NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), box_key text NOT NULL,
@@ -120,10 +123,29 @@ export const SCHEMA = [
     subsystem text NOT NULL, message text NOT NULL, http_status integer, exit_code integer, count integer NOT NULL,
     first_seen text NOT NULL, last_seen text NOT NULL, PRIMARY KEY (box_key, version, code, site))`,
 ];
+export const SHIPPING_MIGRATIONS = [
+  "ALTER TABLE boxes ADD COLUMN IF NOT EXISTS setup_code text",
+  "ALTER TABLE boxes ADD COLUMN IF NOT EXISTS shipped_at text",
+  "ALTER TABLE boxes ADD COLUMN IF NOT EXISTS post_ship_seen boolean",
+];
+
+// A primary key arbitrates concurrent allocations without waiting on an asynchronous index build.
+export async function reserveSetupCode(db: Db, key: string) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateSetupCode();
+    const { rows } = await db.query(
+      "INSERT INTO setup_codes (setup_code, box_key) VALUES ($1, $2) ON CONFLICT (setup_code) DO NOTHING RETURNING setup_code",
+      [code, key],
+    );
+    if (rows.length) return code;
+  }
+  throw new Error("Could not assign a unique setup code");
+}
+
 // The one row of pending_slots, made once, as full as the list already is.
 export const SEED = "INSERT INTO pending_slots (id, count) SELECT 1, count(*)::int FROM pending_boxes ON CONFLICT (id) DO NOTHING";
 
-const toBox = (row: Row): BoxRow => ({
+const toPending = (row: Row): PendingBox => ({
   key: String(row.box_key),
   pubkey: String(row.pubkey),
   first_seen: String(row.first_seen),
@@ -133,6 +155,16 @@ const toBox = (row: Row): BoxRow => ({
   last_result: String(row.last_result),
   health: row.health_json ? (JSON.parse(String(row.health_json)) as Health) : null,
 });
+
+const toBox = (row: Row): BoxRow | null => {
+  if (typeof row.setup_code !== "string") return null;
+  return {
+    ...toPending(row),
+    setup_code: row.setup_code,
+    shipped_at: row.shipped_at == null ? null : String(row.shipped_at),
+    post_ship_seen: row.post_ship_seen === true || row.post_ship_seen === 1,
+  };
+};
 
 // An event without its empty parts, so it reads the way the endpoint made it.
 const toEvent = (row: Row, withBox: boolean): BoxEvent => ({
@@ -204,7 +236,7 @@ export class DsqlStore implements FleetStore {
   // next request tries again.
   private ready() {
     this.schema ??= (async () => {
-      for (const statement of [...SCHEMA, SEED]) await retryConflicts(() => this.pool.query(statement), this.sleep);
+      for (const statement of [...SCHEMA, ...SHIPPING_MIGRATIONS, SEED]) await retryConflicts(() => this.pool.query(statement), this.sleep);
     })().catch((error) => {
       this.schema = null;
       throw error;
@@ -270,6 +302,7 @@ export class DsqlStore implements FleetStore {
     };
     // The boxes first, so that what they leave behind goes in the same sweep.
     await drain(async (db) => (await db.query(`DELETE FROM boxes WHERE box_key IN (SELECT box_key FROM boxes WHERE last_seen < $1 LIMIT ${BATCH}) RETURNING box_key`, [box])).rows.length);
+    await drain(async (db) => (await db.query(`DELETE FROM setup_codes WHERE setup_code IN (SELECT setup_code FROM setup_codes WHERE ${gone} LIMIT ${BATCH}) RETURNING setup_code`)).rows.length);
     await drain(async (db) => (await db.query(`DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at < $1 OR ${gone} LIMIT ${BATCH}) RETURNING id`, [oldest])).rows.length);
     await drain(async (db) =>
       (await db.query(`DELETE FROM checkin_days WHERE (box_key, day) IN (SELECT box_key, day FROM checkin_days WHERE day < $1 OR ${gone} LIMIT ${BATCH}) RETURNING day`, [day])).rows.length,
@@ -291,6 +324,7 @@ export class DsqlStore implements FleetStore {
     await db.query("DELETE FROM events WHERE box_key = $1", [key]);
     await db.query("DELETE FROM checkin_days WHERE box_key = $1", [key]);
     await db.query("DELETE FROM diagnostics WHERE box_key = $1", [key]);
+    await db.query("DELETE FROM setup_codes WHERE setup_code = (SELECT setup_code FROM boxes WHERE box_key = $1)", [key]);
     await db.query("DELETE FROM boxes WHERE box_key = $1", [key]);
   }
 
@@ -304,10 +338,10 @@ export class DsqlStore implements FleetStore {
       if (row && !known) await this.forget(db, who.key);
       if (known) {
         await db.query(
-          "UPDATE boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6 WHERE box_key = $1",
+          "UPDATE boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6, post_ship_seen = true WHERE box_key = $1",
           [who.key, at, box.version, box.uptime_s, box.last_result, health],
         );
-        const events = changes(toBox(known), box);
+        const events = changes(toPending(known), box);
         for (const { type, from, to } of events) await db.query(INSERT_EVENT, [who.key, at, type, from ?? null, to ?? null]);
         if (events.length) {
           await db.query("DELETE FROM events WHERE box_key = $1 AND at < $2", [who.key, oldest]);
@@ -354,8 +388,52 @@ export class DsqlStore implements FleetStore {
     return (await this.rows("SELECT box_key FROM boxes WHERE box_key = $1 AND last_seen >= $2", [key, alive])).length > 0;
   }
 
+  private async backfillSetupCodes() {
+    const alive = cutoff(this.clock(), BOX_KEPT_DAYS);
+    // Only the operator listing assigns codes to boxes approved before this feature.
+    for (;;) {
+      const count = await this.transaction(async (db) => {
+        const { rows } = await db.query(
+          "SELECT box_key FROM boxes WHERE setup_code IS NULL AND last_seen >= $1 ORDER BY box_key LIMIT 100",
+          [alive],
+        );
+        for (const { box_key } of rows) {
+          const code = await reserveSetupCode(db, String(box_key));
+          const updated = await db.query(
+            "UPDATE boxes SET setup_code = $2 WHERE box_key = $1 AND setup_code IS NULL RETURNING box_key",
+            [box_key, code],
+          );
+          if (!updated.rows.length) await db.query("DELETE FROM setup_codes WHERE setup_code = $1", [code]);
+        }
+        return rows.length;
+      });
+      if (count < 100) return;
+    }
+  }
+
   async boxes() {
-    return (await this.rows("SELECT * FROM boxes WHERE last_seen >= $1", [cutoff(this.clock(), BOX_KEPT_DAYS)])).map(toBox);
+    const active = () => this.rows("SELECT * FROM boxes WHERE last_seen >= $1", [cutoff(this.clock(), BOX_KEPT_DAYS)]);
+    const boxes = (await active()).map(toBox);
+    if (boxes.every((box) => box !== null)) return boxes;
+    await this.backfillSetupCodes();
+    return (await active()).map(toBox).filter((box) => box !== null);
+  }
+
+  async boxBySetupCode(code: string) {
+    await this.ready();
+    const { rows: [row] } = await this.pool.query(
+      "SELECT * FROM boxes WHERE box_key = (SELECT box_key FROM setup_codes WHERE setup_code = $1) AND setup_code = $1 AND last_seen >= $2",
+      [code, cutoff(this.clock(), BOX_KEPT_DAYS)],
+    );
+    return row ? toBox(row) : null;
+  }
+
+  async markShipped(key: string, now: Date) {
+    const alive = cutoff(this.clock(), BOX_KEPT_DAYS);
+    return this.transaction(async (db) => (await db.query(
+      "UPDATE boxes SET shipped_at = $2, post_ship_seen = false WHERE box_key = $1 AND last_seen >= $3 RETURNING box_key",
+      [key, now.toISOString(), alive],
+    )).rows.length > 0);
   }
 
   async fleetEvents(most: number) {
@@ -382,7 +460,7 @@ export class DsqlStore implements FleetStore {
 
   async pending() {
     const rows = await this.rows("SELECT * FROM pending_boxes WHERE last_seen >= $1 ORDER BY first_seen, box_key", [cutoff(this.clock(), PENDING_KEPT_DAYS)]);
-    return rows.map(toBox);
+    return rows.map(toPending);
   }
 
   approve(key: string, now: Date) {
@@ -390,10 +468,14 @@ export class DsqlStore implements FleetStore {
     return this.transaction(async (db) => {
       const [box] = (await db.query("SELECT * FROM pending_boxes WHERE box_key = $1 AND last_seen >= $2", [key, alive])).rows;
       if (!box) return false;
-      await db.query(
-        "INSERT INTO boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (box_key) DO NOTHING",
+      const inserted = await db.query(
+        "INSERT INTO boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json, post_ship_seen) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false) ON CONFLICT (box_key) DO NOTHING RETURNING box_key",
         [box.box_key, box.pubkey, box.first_seen, box.last_seen, box.version, box.uptime_s, box.last_result, box.health_json],
       );
+      if (inserted.rows.length) {
+        const code = await reserveSetupCode(db, key);
+        await db.query("UPDATE boxes SET setup_code = $2 WHERE box_key = $1", [key, code]);
+      }
       await db.query("DELETE FROM pending_boxes WHERE box_key = $1", [key]);
       await db.query(GIVE);
       // A box starts with no history: what an earlier life of this key left

@@ -12,8 +12,8 @@ export function proxy(request: NextRequest) {
 }
 
 // Pages only. Left alone: Next.js's own addresses, files, /sign-in, and every
-// address under /api: Better Auth's (/api/auth), and the boxes', which are
-// signed by the box and not by a person (/api/checkin and /api/upload).
+// address under /api: Better Auth, signed box requests, and public resident
+// status (/api/status/[code]).
 export const config = {
   matcher: ["/", "/((?!_next/|api/|sign-in|.*\\..*).*)"],
 };

@@ -6,11 +6,13 @@ Documentation=https://github.com/malewis5/big-apple-connect-box
 # Counted from start-up and then from the last wake. The program decides
 # what a wake does, so a new version can change how often it looks for one
 # without changing this file, which a box in someone's home keeps for good.
-OnBootSec=10min
+OnBootSec=45s
 OnUnitActiveSec=1h
 
 # So that boxes started together don't all ask at the same moment.
-RandomizedDelaySec=10min
+RandomizedDelaySec=30s
+# Do not let systemd's default one-minute coalescing delay the first wake.
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

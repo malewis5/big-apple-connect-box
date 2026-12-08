@@ -41,9 +41,21 @@ sudo sh install.sh
 - `big-apple-connect-box-ping.timer` runs a round of pings every minute from
   30 seconds after boot. It waits for neither, so time without a connection
   is recorded too.
-- `big-apple-connect-box-update.timer` wakes the update program every hour.
+- `big-apple-connect-box-update.timer` schedules its first wake 45–75 seconds
+  after boot, then wakes the update program every hour. The service still
+  waits for the network and clock before checking in.
 - Data is stored in `/var/lib/big-apple-connect-box/scans-YYYY-MM.db` and kept when
   `install.sh` runs again.
+
+On a Raspberry Pi 5, the ping service updates the onboard LEDs after each round:
+
+| LED | Meaning |
+| --- | --- |
+| Solid red | The router did not answer, there is no default route, or the round could not be saved. |
+| Blinking green | The round saved and the router answered, but neither internet target replied. |
+| Solid green | The round saved and the router and at least one internet target answered. |
+
+The LEDs are best effort and do not affect the ping command's exit status.
 
 With `DESTDIR` set, `install.sh` writes the same files under that folder and
 starts nothing. The golden image is built that way.

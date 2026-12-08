@@ -175,6 +175,33 @@ async function load(locale: string) {
       unavailable: t("Confirm.unavailable"),
       back: t("Confirm.back"),
     },
+    boxStatus: {
+      title: t("BoxStatus.title"),
+      description: t("BoxStatus.description"),
+      codeLabel: t("BoxStatus.codeLabel"),
+      checking: t("BoxStatus.checking"),
+      unavailable: t("BoxStatus.unavailable"),
+      online: { title: t("BoxStatus.online.title"), body: t("BoxStatus.online.body") },
+      waiting: {
+        title: t("BoxStatus.waiting.title"),
+        body: t("BoxStatus.waiting.body"),
+        stepsTitle: t("BoxStatus.waiting.stepsTitle"),
+        steps: list("BoxStatus.waiting.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
+      },
+      offline: {
+        title: t("BoxStatus.offline.title"),
+        body: t("BoxStatus.offline.body"),
+        checksTitle: t("BoxStatus.offline.checksTitle"),
+        checks: list("BoxStatus.offline.checks", (key, c) => ({ key, text: t(c) })),
+      },
+      lights: {
+        title: t("BoxStatus.lights.title"),
+        items: list("BoxStatus.lights.items", (key, l) => ({ key, label: t(`${l}.label`), body: t(`${l}.body`) })),
+      },
+      notFound: { title: t("BoxStatus.notFound.title"), body: t("BoxStatus.notFound.body") },
+      help: t("BoxStatus.help"),
+      helpHref: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(t("BoxStatus.helpSubject"))}`,
+    },
     email: {
       subject: t("Email.subject"),
       heading: t("Email.heading"),
