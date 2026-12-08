@@ -15,9 +15,13 @@ import (
 // that is a tag is a fetched version; any other name is a folder outside
 // versions, as the factory program is. It also holds each of the fetched
 // versions, as fetch leaves them, so installing one downloads nothing.
+// Its key is one whose turn for a release comes at once.
 func box(t *testing.T, old string, fetched ...string) string {
 	t.Helper()
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "key"), []byte(noWait), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(dir, old)
 	if releaseTag.MatchString(old) {
 		target = filepath.Join("versions", old)
@@ -77,22 +81,22 @@ func TestInstall(t *testing.T) {
 	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
-	if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err != nil {
+	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
 		t.Fatal(err)
 	}
 	runs(t, dir, "v0.1.2")
 	if left, _ := os.ReadDir(filepath.Join(dir, "versions")); len(left) != 2 || left[0].Name() != "v0.1.1" || left[1].Name() != "v0.1.2" {
 		t.Errorf("versions holds %v, want the one in use and the one before", left)
 	}
-	if got := readState(dir).LastResult; got != "updated" {
-		t.Errorf("last result %q, want updated", got)
+	if got := readState(dir); got.LastResult != "updated" || got.PendingTag != "v0.1.2" || got.PendingWakes != 0 {
+		t.Errorf("state %+v, want updated, v0.1.2 pending", got)
 	}
 }
 
 func TestInstallRefusesOlder(t *testing.T) {
 	dir := box(t, "v0.1.2", "v0.1.1")
 	for _, tag := range []string{"v0.1.2", "v0.1.1"} {
-		if result, err := install(dir, Repo{Name: repo}, tag, true); result != "install failed" || !strings.Contains(err.Error(), "not newer") {
+		if result, err := install(dir, "", Repo{Name: repo}, tag, true, ptr(readState(dir))); result != "install failed" || !strings.Contains(err.Error(), "not newer") {
 			t.Errorf("%s: %q, error %v: want a refusal", tag, result, err)
 		}
 	}
@@ -101,13 +105,15 @@ func TestInstallRefusesOlder(t *testing.T) {
 
 // An install that fails at any step leaves stable leading to a complete
 // version, and the next install still works. Each case blocks one step by
-// putting a folder where that step writes.
+// putting a folder where that step writes. The switch is saved as pending
+// before stable moves, so a box that can't save it doesn't switch: no
+// release is ever in use unwatched.
 func TestInstallCutOff(t *testing.T) {
 	for _, c := range []struct{ step, block, runs, result string }{
 		{"fetch", "", "v0.1.1", "fetch failed"},
 		{"remember the version in use", "previous.new", "v0.1.1", "install failed"},
 		{"flip", "stable.new", "v0.1.1", "install failed"},
-		{"save the state", "state.json.new", "v0.1.2", ""},
+		{"save the pending switch", "state.json.new", "v0.1.1", ""},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			trusting(t)
@@ -120,17 +126,17 @@ func TestInstallCutOff(t *testing.T) {
 			} else if err := os.MkdirAll(filepath.Join(block, "x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := Run(dir, Repo{Name: repo}, "v0.1.1"); err == nil {
+			if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err == nil {
 				t.Fatal("no error")
 			}
 			runs(t, dir, c.runs)
-			if got := readState(dir).LastResult; got != c.result {
-				t.Errorf("last result %q, want %q", got, c.result)
+			if got := readState(dir); got.LastResult != c.result || got.PendingTag != "" {
+				t.Errorf("state %+v, want %q and nothing pending", got, c.result)
 			}
 
 			os.RemoveAll(block)
 			release(t, filepath.Join(dir, "versions", "v0.1.3"), "v0.1.3")
-			if result, err := install(dir, Repo{Name: repo}, "v0.1.3", true); result != "updated" || err != nil {
+			if result, err := install(dir, "", Repo{Name: repo}, "v0.1.3", true, ptr(readState(dir))); result != "updated" || err != nil {
 				t.Fatal(result, err)
 			}
 			runs(t, dir, "v0.1.3")
@@ -147,7 +153,7 @@ func TestInstallWrongProgram(t *testing.T) {
 	dir := box(t, "v0.1.1")
 	found := filepath.Join(dir, "versions", "v1.2.3")
 	release(t, found, string(attestation))
-	if result, err := install(dir, Repo{Name: repo}, "v1.2.3", true); result != "fetch failed" {
+	if result, err := install(dir, "", Repo{Name: repo}, "v1.2.3", true, ptr(readState(dir))); result != "fetch failed" {
 		t.Errorf("%q, error %v: want fetch failed", result, err)
 	}
 	runs(t, dir, "v0.1.1")
@@ -164,8 +170,10 @@ func TestInstallUnverified(t *testing.T) {
 		attestedBy:                           text(string(attestation)),
 	})
 	dir := box(t, "v0.1.1")
-	if result, err := install(dir, Repo{repo, "1", "1"}, "v1.2.3", true); result != "verify failed" || err == nil {
+	if result, err := install(dir, "", Repo{repo, "1", "1"}, "v1.2.3", true, ptr(readState(dir))); result != "verify failed" || err == nil {
 		t.Errorf("%q, error %v: want verify failed", result, err)
 	}
 	runs(t, dir, "v0.1.1")
 }
+
+func ptr[T any](v T) *T { return &v }

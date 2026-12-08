@@ -361,12 +361,13 @@ func TestVersion(t *testing.T) {
 // crashes, even one that brings the program down, must find the update
 // already done.
 func TestUpdateRunsBeforeCheckIn(t *testing.T) {
-	oldRun, oldCheckIn := runUpdate, checkIn
-	t.Cleanup(func() { runUpdate, checkIn = oldRun, oldCheckIn })
+	oldRun, oldCheckIn, oldUpload := runUpdate, checkIn, uploadOutbox
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox = oldRun, oldCheckIn, oldUpload })
+	uploadOutbox = func(string, string, string) error { return nil }
 	failed := errors.New("the update failed")
 	updated := false
-	runUpdate = func(string, update.Repo, string) error { updated = true; return failed }
-	checkIn = func(string, string, string, int) {}
+	runUpdate = func(string, string, update.Repo, string) error { updated = true; return failed }
+	checkIn = func(string, string, string, string, int) {}
 	if err := start([]string{"update"}); !updated || err != failed {
 		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
 	}
@@ -374,7 +375,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 	// A check-in that never returns: the update is done when it starts.
 	updated = false
 	entered, release, done := make(chan bool), make(chan bool), make(chan bool)
-	checkIn = func(string, string, string, int) { entered <- updated; <-release }
+	checkIn = func(string, string, string, string, int) { entered <- updated; <-release }
 	go func() { start([]string{"update"}); close(done) }()
 	if !<-entered {
 		t.Error("the check-in ran before the updater had finished")
@@ -384,7 +385,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 
 	// One that panics: the same.
 	updated = false
-	checkIn = func(string, string, string, int) {
+	checkIn = func(string, string, string, string, int) {
 		if !updated {
 			t.Error("the check-in ran before the updater had finished")
 		}
@@ -409,5 +410,48 @@ func TestStartUnknownArgument(t *testing.T) {
 	}
 	if _, err := os.Stat(monthlyPath(".", time.Now())); err == nil {
 		t.Error("a database was created")
+	}
+}
+
+// The outbox goes to /api/upload beside the check-in address, and nowhere
+// when there is no check-in address of that shape.
+func TestUploadURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://fleet.example/api/checkin": "https://fleet.example/api/upload",
+		"":                                  "",
+		"https://fleet.example/checkin":     "",
+	} {
+		if got := uploadURL(in); got != want {
+			t.Errorf("uploadURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An update wake hands the upload the outbox and the upload address, after
+// the check-in, and an upload that fails doesn't fail the wake.
+func TestUpdateUploadsLast(t *testing.T) {
+	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	checkinURL = "https://fleet.example/api/checkin"
+	var steps []string
+	runUpdate = func(dir, health string, _ update.Repo, _ string) error {
+		steps = append(steps, "update "+health)
+		return nil
+	}
+	checkIn = func(dir, url, health, _ string, _ int) { steps = append(steps, "check-in "+url+" "+health) }
+	uploadOutbox = func(dir, outbox, url string) error {
+		steps = append(steps, "upload "+outbox+" "+url)
+		return errors.New("unreachable")
+	}
+	if err := start([]string{"update"}); err != nil {
+		t.Errorf("error %v, want none from a failed upload", err)
+	}
+	want := []string{
+		"update " + healthPath,
+		"check-in https://fleet.example/api/checkin " + healthPath,
+		"upload " + outboxPath + " https://fleet.example/api/upload",
+	}
+	if !reflect.DeepEqual(steps, want) {
+		t.Errorf("steps %q\nwant %q", steps, want)
 	}
 }
