@@ -5,6 +5,15 @@ const nextConfig: NextConfig = {
   // every request (app/page.tsx).
   cacheComponents: true,
   partialPrefetching: true,
+  // Tailwind CSS v4 runs on every stylesheet, as in apps/web.
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
 };
 
 export default nextConfig;

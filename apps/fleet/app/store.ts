@@ -1,14 +1,16 @@
 import { connection } from "next/server";
-import { DSQL_HOST_MISSING, DsqlStore, dsqlHost, getDsqlPool } from "./dsql.ts";
+import { DSQL_HOST_MISSING, DsqlStore, getDsqlPool, hasDatabase } from "./dsql.ts";
 import { MemoryStore } from "./memory-store.ts";
 import type { FleetStore } from "./model.ts";
 
-// Keep one store across hot reloads. A missing production cluster must never fall back to memory.
+// Keep one store across hot reloads. A missing production cluster must never
+// fall back to memory. In development, DATABASE_URL points it at a local
+// PostgreSQL instead (app/dsql.ts).
 const kept = globalThis as { fleetStore?: FleetStore };
 
 export function getStore(): FleetStore {
   if (kept.fleetStore) return kept.fleetStore;
-  if (dsqlHost()) return (kept.fleetStore = new DsqlStore(getDsqlPool()));
+  if (hasDatabase()) return (kept.fleetStore = new DsqlStore(getDsqlPool()));
   if (process.env.NODE_ENV === "production") throw new Error(DSQL_HOST_MISSING);
   return (kept.fleetStore = new MemoryStore());
 }

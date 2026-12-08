@@ -79,6 +79,30 @@ in as; they are forgotten when the server stops. `/api/upload` needs
 `vercel env pull` for the Blob store. A production start without the cluster is
 an error.
 
+### Local PostgreSQL
+
+To keep a fleet between restarts, point local work at a throwaway PostgreSQL
+with `DATABASE_URL` in `.env.local` (gitignored):
+
+```bash
+createdb fleet_dev
+cat > .env.local <<EOF
+DATABASE_URL=postgres://localhost:5432/fleet_dev
+BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+BETTER_AUTH_URL=http://localhost:3001
+EOF
+pnpm --filter fleet seed:local
+pnpm --filter fleet dev
+```
+
+`seed:local` makes Better Auth's tables and the fleet's, empties them, and
+fills them again with 8 boxes in every state the pages draw, their events and
+30 days of check-ins, 2 boxes waiting for approval, and an operator
+(`ops@bigappleconnect.local` / `local-fleet-dev-pass`, or `FLEET_DEV_EMAIL` and
+`FLEET_DEV_PASSWORD`). It refuses a database that is not on this machine, and
+production. `DATABASE_URL` is read only outside production and only when no
+DSQL cluster is set: a production build or start never uses it.
+
 ## Tests
 
 Run `pnpm test` with Node 24 or newer. The same contract exercises the memory

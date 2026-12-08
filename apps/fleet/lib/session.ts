@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -10,6 +11,7 @@ export type ReadSession = () => Promise<Session>;
 const readSession = (query?: { disableCookieCache: true }): ReadSession =>
   cache(async () => {
     const sent = await headers(); // Wait for a request before initializing a production database.
+    await io(); // Better Auth checks cookie-cache expiry with Date.now(), which must not run during runtime prerendering.
     return getAuth().api.getSession({ headers: sent, query });
   });
 const currentSession = readSession();

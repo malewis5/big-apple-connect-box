@@ -30,7 +30,20 @@ export function dsqlConnection(env: Env = process.env) {
   };
 }
 
+// A plain local PostgreSQL for development, from DATABASE_URL, like
+// postgres://localhost:5432/fleet_dev. Never in production, and never over a
+// DSQL cluster that is set: production reads only the cluster.
+export const localDatabaseUrl = (env: Env = process.env) =>
+  env.NODE_ENV !== "production" && !dsqlHost(env) ? env.DATABASE_URL || undefined : undefined;
+
+// Whether there is a database to keep the fleet and the operators in: the
+// cluster, or in development a local PostgreSQL. Without one, local work
+// keeps them in memory.
+export const hasDatabase = (env: Env = process.env) => Boolean(dsqlHost(env) || localDatabaseUrl(env));
+
 function dsqlPool() {
+  const local = localDatabaseUrl();
+  if (local) return new pg.Pool({ connectionString: local, max: 5, idleTimeoutMillis: 10_000 });
   const connection = dsqlConnection();
   const region = need("AWS_REGION");
   const signer = new DsqlSigner({
