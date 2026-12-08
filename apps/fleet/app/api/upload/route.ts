@@ -1,11 +1,8 @@
-import { put } from "@vercel/blob";
 import { getStore } from "../../get-store.ts";
+import { keepBatch } from "./blob.ts";
 import { upload } from "./upload.ts";
 
-// The store is private and is reached with the deployment's OIDC token, not a
-// read-write token: the SDK uses BLOB_STORE_ID and VERCEL_OIDC_TOKEN when it
-// is given no token. A random suffix keeps a batch from replacing another.
-export const POST = (request: Request) =>
-  upload(request, getStore(), async (path, body) => {
-    await put(path, Buffer.from(body), { access: "private", addRandomSuffix: true, contentType: "application/gzip" });
-  });
+// A box's batch of measurements, from an approved box only, kept in the
+// private Blob store with the deployment's OIDC token. Like the check-in it is
+// let in by the box's signature and not by a sign-in.
+export const POST = (request: Request) => upload(request, getStore(), keepBatch());

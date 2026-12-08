@@ -1,9 +1,11 @@
-import { readBody, verifyBox } from "../auth.ts";
+import { readBody, sha256, verifyBox } from "../auth.ts";
 import type { FleetStore } from "../../fleet-store.ts";
 
 // A box's batch of measurements, stripped of anything that names a person or
 // a place, gzipped. Only an approved box may send one. It is kept as it came
-// (the box strips it; the server only holds it), under the box's name.
+// (the box strips it; the server only holds it), under the box's name and the
+// hash of its bytes. The same bytes sent twice, as when a box that missed the
+// answer sends them again, are one file, not two.
 
 // A batch is half a megabyte at the most.
 export const MOST_BYTES = 512 * 1024;
@@ -25,7 +27,7 @@ export async function upload(request: Request, store: FleetStore, keep: Keep, no
   if (!gzip) return new Response(null, { status: 400 });
   try {
     if (!(await store.isApproved(who.key))) return new Response(null, { status: 403 });
-    await keep(`batches/${who.key}/${now}.json.gz`, bytes);
+    await keep(`batches/${who.key}/${sha256(bytes)}.json.gz`, bytes);
     return new Response(null, { status: 204 });
   } catch {
     return new Response(null, { status: 503 });

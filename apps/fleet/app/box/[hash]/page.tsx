@@ -5,6 +5,7 @@ import { Events, hour } from "../../events";
 import { duration, readFleet, resultMark, since } from "../../fleet";
 import { Frame } from "../../frame";
 import { Mark } from "../../mark";
+import { requireOperator } from "../../../lib/session.ts";
 import { readHistory } from "../../store";
 
 export const metadata = { title: "Box | Big Apple Connect Box" };
@@ -26,6 +27,7 @@ function Fact({ label, detail, children }: { label: string; detail?: React.React
 }
 
 async function Box({ params }: { params: Promise<{ hash: string }> }) {
+  await requireOperator();
   const { hash } = await params;
   const [{ boxes, latest }, history] = await Promise.all([readFleet(), readHistory(hash)]);
   const box = boxes.find((box) => box.key === hash);
@@ -86,7 +88,7 @@ async function Box({ params }: { params: Promise<{ hash: string }> }) {
             <Fact
               label="Last scan"
               detail={
-                health.last_scan_passed !== null && (
+                health.last_scan_age_s !== null && (
                   <Mark of={health.last_scan_passed ? "ok" : "failing"}>{health.last_scan_passed ? "passed" : "failed"}</Mark>
                 )
               }

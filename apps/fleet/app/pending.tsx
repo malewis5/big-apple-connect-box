@@ -1,7 +1,8 @@
 import { Button } from "@ui-sdk/react/button";
 import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { hour } from "./events";
-import { approve, dismiss } from "./pending-actions";
+import { approveBox, dismissBox } from "./pending-actions";
+import { requireOperator } from "../lib/session.ts";
 import { readPending } from "./store";
 
 // A button that does one thing to one box: a form with the box's hash in it,
@@ -19,6 +20,7 @@ function Act({ action, box, children }: { action: (form: FormData) => Promise<vo
 // in. Until approved, a box is kept out of the fleet, and may not upload.
 // Nothing is drawn when none is waiting.
 export async function Pending() {
+  await requireOperator();
   const waiting = await readPending();
   if (waiting.length === 0) return null;
   return (
@@ -49,10 +51,10 @@ export async function Pending() {
                   </td>
                   <td>
                     <div className="vbg-cluster">
-                      <Act action={approve} box={box.key}>
+                      <Act action={approveBox} box={box.key}>
                         Approve
                       </Act>
-                      <Act action={dismiss} box={box.key}>
+                      <Act action={dismissBox} box={box.key}>
                         Dismiss
                       </Act>
                     </div>

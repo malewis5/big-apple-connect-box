@@ -3,14 +3,19 @@ import {
   type BoxEvent,
   type BoxRow,
   type Checkin,
+  type Clock,
   type FleetStore,
   type Health,
+  BOX_KEPT_DAYS,
   changes,
+  cutoff,
   EVENTS_KEPT_DAYS,
   hourOf,
   lastDays,
   MOST_EVENTS,
   MOST_PENDING,
+  PENDING_KEPT_DAYS,
+  SWEEP_EVERY,
 } from "./fleet-store.ts";
 
 // The fleet in Aurora DSQL, over the Postgres protocol. How the connection
@@ -20,9 +25,10 @@ type Row = Record<string, string | number | null>;
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: Row[] }> };
 export type Pool = Db & { connect(): Promise<Db & { release(): void }> };
 
-// DSQL never locks. Two transactions that touch the same row both run, and
+// DSQL never locks. Two transactions that write the same row both run, and
 // the one that commits second is told to try again: SQLSTATE 40001, with the
-// words OC000 (data) or OC001 (schema) in the message.
+// words OC000 (data) or OC001 (schema) in the message. Two transactions that
+// only read the same rows and write different ones do not conflict at all.
 const conflict = (error: unknown) => {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   return code === "40001" || /\bOC00[01]\b/.test(message ?? "");
@@ -49,6 +55,8 @@ export async function retryConflicts<T>(work: () => Promise<T>, sleep = wait, tr
 // not have. Times are text, "2026-12-07T05:00:00Z", which sorts as they do.
 //   boxes         approved boxes, one row each
 //   pending_boxes boxes that have signed a check-in and wait for approval
+//   pending_slots one row, id 1: how many places of the 50 are taken. See
+//                 `admit` for why it is a row of its own.
 //   events        what changed in a box's check-ins
 //   checkin_days  how many check-ins arrived on each UTC day
 const COLUMNS = `box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text NOT NULL, last_seen text NOT NULL,
@@ -56,10 +64,13 @@ const COLUMNS = `box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS boxes (${COLUMNS})`,
   `CREATE TABLE IF NOT EXISTS pending_boxes (${COLUMNS})`,
+  `CREATE TABLE IF NOT EXISTS pending_slots (id integer PRIMARY KEY, count integer NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), box_key text NOT NULL,
     at text NOT NULL, type text NOT NULL, from_value text, to_value text)`,
   `CREATE TABLE IF NOT EXISTS checkin_days (box_key text NOT NULL, day text NOT NULL, n integer NOT NULL, PRIMARY KEY (box_key, day))`,
 ];
+// The one row of pending_slots, made once, as full as the list already is.
+export const SEED = "INSERT INTO pending_slots (id, count) SELECT 1, count(*)::int FROM pending_boxes ON CONFLICT (id) DO NOTHING";
 
 const toBox = (row: Row): BoxRow => ({
   key: String(row.box_key),
@@ -83,22 +94,37 @@ const toEvent = (row: Row, withBox: boolean): BoxEvent => ({
 
 const INSERT_EVENT = "INSERT INTO events (box_key, at, type, from_value, to_value) VALUES ($1, $2, $3, $4, $5)";
 
+// Takes a place of the 50, or says there is none. This is the only thing that
+// keeps the list to 50. Counting the rows and then adding one would not: DSQL
+// lets two transactions that count the same 49 each add a different row, and
+// neither is told. Every admission writes this one row instead, so of any
+// two that run together, the one that commits second conflicts, runs again,
+// and sees the place gone. The row is changed in the transaction that adds
+// or removes the box, so it cannot drift from the rows it counts.
+const TAKE = "UPDATE pending_slots SET count = count + 1 WHERE id = 1 AND count < $1 RETURNING count";
+const GIVE = "UPDATE pending_slots SET count = count - 1 WHERE id = 1 AND count > 0";
+const GIVE_MANY = "UPDATE pending_slots SET count = CASE WHEN count > $1::int THEN count - $1::int ELSE 0 END WHERE id = 1";
+
 export class DsqlStore implements FleetStore {
   private schema: Promise<void> | null = null;
   private pool: Pool;
   private sleep: (ms: number) => Promise<void>;
+  private clock: Clock;
+  private swept = 0;
 
-  // `sleep` is what waits between tries; the tests give it one that does not.
-  constructor(pool: Pool, sleep = wait) {
+  // `sleep` is what waits between tries; `clock` says what time expiry counts
+  // from. The tests give them ones that do not wait and ones they move.
+  constructor(pool: Pool, sleep = wait, clock: Clock = () => new Date()) {
     this.pool = pool;
     this.sleep = sleep;
+    this.clock = clock;
   }
 
   // Makes the tables on first use, once for each process. If that fails the
   // next request tries again.
   private ready() {
     this.schema ??= (async () => {
-      for (const statement of SCHEMA) await retryConflicts(() => this.pool.query(statement), this.sleep);
+      for (const statement of [...SCHEMA, SEED]) await retryConflicts(() => this.pool.query(statement), this.sleep);
     })().catch((error) => {
       this.schema = null;
       throw error;
@@ -127,14 +153,58 @@ export class DsqlStore implements FleetStore {
 
   private async rows(sql: string, params: unknown[] = []) {
     await this.ready();
+    await this.sweepIfDue();
     return (await this.pool.query(sql, params)).rows;
   }
 
-  checkin(who: Signed, box: Checkin, now: Date) {
+  // Forgets what has expired, if it has been an hour since this process last
+  // looked. Whatever calls the store pays for it, so a box that never calls
+  // again is forgotten all the same, and a failure is not the caller's: the
+  // next call tries again. Several instances may each look once an hour;
+  // doing it twice does no harm.
+  private async sweepIfDue() {
+    const now = this.clock();
+    const before = this.swept;
+    if (now.getTime() - before < SWEEP_EVERY) return;
+    this.swept = now.getTime();
+    try {
+      await this.sweep(now);
+    } catch {
+      this.swept = before;
+    }
+  }
+
+  // Each statement drops a bounded number of rows, because DSQL ends a
+  // transaction that changes more than 3,000. A fleet this size is far
+  // below that; if it ever is not, the rest goes the next hour.
+  private sweep(now: Date) {
+    const [box, pending, oldest, day] = [cutoff(now, BOX_KEPT_DAYS), cutoff(now, PENDING_KEPT_DAYS), cutoff(now, EVENTS_KEPT_DAYS), lastDays(now)[0]];
+    return this.transaction(async (db) => {
+      await db.query("DELETE FROM boxes WHERE last_seen < $1", [box]);
+      // What is left of a box that is gone goes with it.
+      await db.query("DELETE FROM events WHERE at < $1 OR box_key NOT IN (SELECT box_key FROM boxes)", [oldest]);
+      await db.query("DELETE FROM checkin_days WHERE day < $1 OR box_key NOT IN (SELECT box_key FROM boxes)", [day]);
+      const gone = (await db.query("DELETE FROM pending_boxes WHERE last_seen < $1 RETURNING box_key", [pending])).rows;
+      if (gone.length) await db.query(GIVE_MANY, [gone.length]);
+    });
+  }
+
+  // A box that has gone 90 days without a check-in is not approved any more,
+  // and nothing of it is kept.
+  private async forget(db: Db, key: string) {
+    await db.query("DELETE FROM events WHERE box_key = $1", [key]);
+    await db.query("DELETE FROM checkin_days WHERE box_key = $1", [key]);
+    await db.query("DELETE FROM boxes WHERE box_key = $1", [key]);
+  }
+
+  async checkin(who: Signed, box: Checkin, now: Date) {
     const at = hourOf(now);
     const health = box.health && JSON.stringify(box.health);
-    return this.transaction(async (db) => {
-      const [known] = (await db.query("SELECT * FROM boxes WHERE box_key = $1", [who.key])).rows;
+    const [alive, oldest] = [cutoff(this.clock(), BOX_KEPT_DAYS), cutoff(this.clock(), EVENTS_KEPT_DAYS)];
+    const kept = await this.transaction(async (db) => {
+      const [row] = (await db.query("SELECT * FROM boxes WHERE box_key = $1", [who.key])).rows;
+      const known = row && String(row.last_seen) >= alive ? row : undefined;
+      if (row && !known) await this.forget(db, who.key);
       if (known) {
         await db.query(
           "UPDATE boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6 WHERE box_key = $1",
@@ -143,7 +213,6 @@ export class DsqlStore implements FleetStore {
         const events = changes(toBox(known), box);
         for (const { type, from, to } of events) await db.query(INSERT_EVENT, [who.key, at, type, from ?? null, to ?? null]);
         if (events.length) {
-          const oldest = hourOf(new Date(now.getTime() - EVENTS_KEPT_DAYS * 86_400_000));
           await db.query("DELETE FROM events WHERE box_key = $1 AND at < $2", [who.key, oldest]);
           await db.query(
             "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE box_key = $1 ORDER BY at DESC, id DESC OFFSET $2)",
@@ -154,50 +223,53 @@ export class DsqlStore implements FleetStore {
           "INSERT INTO checkin_days (box_key, day, n) VALUES ($1, $2, 1) ON CONFLICT (box_key, day) DO UPDATE SET n = checkin_days.n + 1",
           [who.key, at.slice(0, 10)],
         );
-        await db.query("DELETE FROM checkin_days WHERE box_key = $1 AND day < $2", [who.key, lastDays(now)[0]]);
+        await db.query("DELETE FROM checkin_days WHERE box_key = $1 AND day < $2", [who.key, lastDays(this.clock())[0]]);
         return "approved" as const;
       }
 
-      // Not approved. A box already waiting is updated; a new one is added
-      // unless the list is full, and then it is dropped without a word, so the
-      // answer does not tell a stranger whether the list has room. (Two new
-      // boxes that arrive together can each take the last place: DSQL only
-      // sees a conflict on a row both write. That is one over, no more than
-      // the boxes that arrive in the same moment.)
+      // Not approved. A box already waiting is updated. A new one takes one
+      // of the 50 places, and if there is none it is dropped without a word,
+      // so the answer does not tell a stranger whether the list has room.
       const [waiting] = (await db.query("SELECT box_key FROM pending_boxes WHERE box_key = $1", [who.key])).rows;
       if (waiting) {
         await db.query(
           "UPDATE pending_boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6 WHERE box_key = $1",
           [who.key, at, box.version, box.uptime_s, box.last_result, health],
         );
-      } else {
-        const [{ n }] = (await db.query("SELECT count(*)::int AS n FROM pending_boxes")).rows;
-        if (Number(n) < MOST_PENDING)
-          await db.query(
-            "INSERT INTO pending_boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) VALUES ($1, $2, $3, $3, $4, $5, $6, $7)",
-            [who.key, who.pubkey, at, box.version, box.uptime_s, box.last_result, health],
-          );
+      } else if ((await db.query(TAKE, [MOST_PENDING])).rows.length) {
+        await db.query(
+          "INSERT INTO pending_boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) VALUES ($1, $2, $3, $3, $4, $5, $6, $7)",
+          [who.key, who.pubkey, at, box.version, box.uptime_s, box.last_result, health],
+        );
       }
       return "pending" as const;
     });
+    await this.sweepIfDue();
+    return kept;
   }
 
   async isApproved(key: string) {
-    return (await this.rows("SELECT box_key FROM boxes WHERE box_key = $1", [key])).length > 0;
+    const alive = cutoff(this.clock(), BOX_KEPT_DAYS);
+    return (await this.rows("SELECT box_key FROM boxes WHERE box_key = $1 AND last_seen >= $2", [key, alive])).length > 0;
   }
 
   async boxes() {
-    return (await this.rows("SELECT * FROM boxes")).map(toBox);
+    return (await this.rows("SELECT * FROM boxes WHERE last_seen >= $1", [cutoff(this.clock(), BOX_KEPT_DAYS)])).map(toBox);
   }
 
   async fleetEvents(most: number) {
-    return (await this.rows("SELECT * FROM events ORDER BY at DESC, id DESC LIMIT $1", [most])).map((row) => toEvent(row, true));
+    const now = this.clock();
+    const rows = await this.rows(
+      "SELECT * FROM events WHERE at >= $2 AND box_key IN (SELECT box_key FROM boxes WHERE last_seen >= $3) ORDER BY at DESC, id DESC LIMIT $1",
+      [most, cutoff(now, EVENTS_KEPT_DAYS), cutoff(now, BOX_KEPT_DAYS)],
+    );
+    return rows.map((row) => toEvent(row, true));
   }
 
   async history(key: string, now = new Date()) {
     if (!(await this.isApproved(key))) return null;
     const [events, days] = await Promise.all([
-      this.rows("SELECT * FROM events WHERE box_key = $1 ORDER BY at DESC, id DESC", [key]),
+      this.rows("SELECT * FROM events WHERE box_key = $1 AND at >= $2 ORDER BY at DESC, id DESC", [key, cutoff(this.clock(), EVENTS_KEPT_DAYS)]),
       this.rows("SELECT day, n FROM checkin_days WHERE box_key = $1", [key]),
     ]);
     const counts = new Map(days.map((row) => [String(row.day), Number(row.n)]));
@@ -208,24 +280,31 @@ export class DsqlStore implements FleetStore {
   }
 
   async pending() {
-    return (await this.rows("SELECT * FROM pending_boxes ORDER BY first_seen, box_key")).map(toBox);
+    const rows = await this.rows("SELECT * FROM pending_boxes WHERE last_seen >= $1 ORDER BY first_seen, box_key", [cutoff(this.clock(), PENDING_KEPT_DAYS)]);
+    return rows.map(toBox);
   }
 
   approve(key: string, now: Date) {
+    const alive = cutoff(this.clock(), PENDING_KEPT_DAYS);
     return this.transaction(async (db) => {
-      const [box] = (await db.query("SELECT * FROM pending_boxes WHERE box_key = $1", [key])).rows;
+      const [box] = (await db.query("SELECT * FROM pending_boxes WHERE box_key = $1 AND last_seen >= $2", [key, alive])).rows;
       if (!box) return false;
       await db.query(
         "INSERT INTO boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (box_key) DO NOTHING",
         [box.box_key, box.pubkey, box.first_seen, box.last_seen, box.version, box.uptime_s, box.last_result, box.health_json],
       );
       await db.query("DELETE FROM pending_boxes WHERE box_key = $1", [key]);
+      await db.query(GIVE);
       await db.query(INSERT_EVENT, [key, hourOf(now), "first seen", null, null]);
       return true;
     });
   }
 
   async dismiss(key: string) {
-    await this.transaction((db) => db.query("DELETE FROM pending_boxes WHERE box_key = $1", [key]));
+    await this.transaction(async (db) => {
+      // Gives the place back only if there was a box to give it.
+      const gone = (await db.query("DELETE FROM pending_boxes WHERE box_key = $1 RETURNING box_key", [key])).rows;
+      if (gone.length) await db.query(GIVE);
+    });
   }
 }

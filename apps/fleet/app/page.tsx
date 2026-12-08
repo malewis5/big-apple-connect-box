@@ -5,6 +5,7 @@ import { readFleet, resultMark, STALE_HOURS } from "./fleet";
 import { Frame } from "./frame";
 import { Mark } from "./mark";
 import { Pending } from "./pending";
+import { requireOperator } from "../lib/session.ts";
 
 // The table can show every box or only those with one of the marks. Which one
 // is in the address (/?show=stale), so it can be bookmarked and sent.
@@ -12,6 +13,7 @@ const SHOW = { all: "All", behind: "Behind", stale: "Stale", failing: "Failing" 
 type Show = keyof typeof SHOW;
 
 async function Boxes({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  await requireOperator();
   const asked = (await searchParams).show;
   const show: Show = asked && Object.hasOwn(SHOW, asked) ? (asked as Show) : "all";
   const { boxes, latest } = await readFleet();

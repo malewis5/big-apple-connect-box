@@ -19,14 +19,14 @@ async function post(store: FleetStore, box: ReturnType<typeof newBox>, body: unk
 
 // A box that is already approved.
 async function approved() {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   await post(store, box, valid);
   await store.approve(box.key, new Date(NOW));
   return { store, box };
 }
 
 test("answers 202 to a good signature from a box not approved, and keeps it as pending", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   assert.equal(await post(store, box, valid), 202);
   assert.deepEqual(await store.pending(), [
     { key: box.key, pubkey: box.pubkey, first_seen: "2026-12-07T18:00:00Z", last_seen: "2026-12-07T18:00:00Z", ...valid },
@@ -48,7 +48,7 @@ test("takes a check-in with no health, null health, or null ages", async () => {
   const bare = { version: valid.version, uptime_s: valid.uptime_s, last_result: valid.last_result };
   assert.equal(await post(store, box, bare), 204);
   assert.equal(await post(store, box, { ...bare, health: null }), 204);
-  assert.equal(await post(store, box, { ...valid, health: { ...health, last_ping_age_s: null, last_scan_age_s: null, last_scan_passed: null } }), 204);
+  assert.equal(await post(store, box, { ...valid, health: { ...health, last_ping_age_s: null, last_scan_age_s: null, last_scan_passed: false } }), 204);
   assert.equal((await store.boxes())[0].health?.last_ping_age_s, null);
 });
 
@@ -60,7 +60,7 @@ test("takes every phrase a box says, waiting among them, and no other", async ()
 });
 
 test("answers 401 to a signature that is missing, wrong, or out of date, and keeps nothing", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   const text = JSON.stringify(valid);
   const good = signed(box, { body: text, type: "application/json", now: NOW });
   const tampered = new Request(good.url, { method: "POST", headers: good.headers, body: text.replace("7200", "7201") });
@@ -71,7 +71,7 @@ test("answers 401 to a signature that is missing, wrong, or out of date, and kee
 });
 
 test("answers 413 to a body over 2 KB, signed or not, and takes 2 KB", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   const pad = (n: number) => JSON.stringify({ ...valid, version: "v0.1.6" }).padEnd(n, " ");
   assert.equal(await post(store, box, pad(2049)), 413);
   assert.equal(await post(store, box, pad(2048)), 202);
@@ -80,7 +80,7 @@ test("answers 413 to a body over 2 KB, signed or not, and takes 2 KB", async () 
 });
 
 test("answers 400 for a body that is not exactly the fields a box sends", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   const bad: [string, unknown][] = [
     ["not json", "{"],
     ["an array", []],
@@ -102,6 +102,7 @@ test("answers 400 for a body that is not exactly the fields a box sends", async 
     ["health error that is words", { ...valid, health: { ...health, last_error: "dial tcp 10.0.0.1: refused" } }],
     ["health pings negative", { ...valid, health: { ...health, pings_24h: -1 } }],
     ["health scan passed a string", { ...valid, health: { ...health, last_scan_passed: "yes" } }],
+    ["health scan passed null, which is only for the ages", { ...valid, health: { ...health, last_scan_passed: null } }],
     ["health age a float", { ...valid, health: { ...health, last_ping_age_s: 0.5 } }],
   ];
   for (const [name, body] of bad) assert.equal(await post(store, box, body), 400, name);
@@ -109,7 +110,7 @@ test("answers 400 for a body that is not exactly the fields a box sends", async 
 });
 
 test("takes only application/json, exactly", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   for (const type of [null, "text/plain", "application/json; charset=utf-8", "application/gzip"])
     assert.equal(await post(store, box, valid, type), 400, String(type));
 });
@@ -130,7 +131,7 @@ test("does not read the sender's address or program name into the store", async 
 });
 
 test("sends the first pending box's check-in on, and a pending box updates in place", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   await post(store, box, valid, "application/json", NOW);
   await post(store, box, { ...valid, version: "v0.1.7" }, "application/json", NOW + 7_200_000);
   const [only] = await store.pending();
@@ -140,7 +141,7 @@ test("sends the first pending box's check-in on, and a pending box updates in pl
 });
 
 test("keeps no more than 50 pending boxes, and still answers 202 to the 51st", async () => {
-  const store = new MemoryStore();
+  const store = new MemoryStore(() => new Date(NOW));
   for (let i = 0; i < 50; i++) assert.equal(await post(store, newBox(), valid), 202);
   assert.equal((await store.pending()).length, 50);
   assert.equal(await post(store, newBox(), valid), 202);

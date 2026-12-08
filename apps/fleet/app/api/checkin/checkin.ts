@@ -51,7 +51,7 @@ function health(value: unknown): Health | null | undefined {
   // The two ages are a number of seconds, or null before the first success.
   if (last_ping_age_s !== null && !whole(last_ping_age_s, LONGEST)) return undefined;
   if (last_scan_age_s !== null && !whole(last_scan_age_s, LONGEST)) return undefined;
-  if (last_scan_passed !== null && typeof last_scan_passed !== "boolean") return undefined;
+  if (typeof last_scan_passed !== "boolean") return undefined;
   if (typeof last_error !== "string" || !(ERRORS as readonly string[]).includes(last_error)) return undefined;
   return { pings_24h, last_ping_age_s, last_scan_age_s, last_scan_passed, db_mb, last_error: last_error as Health["last_error"] };
 }

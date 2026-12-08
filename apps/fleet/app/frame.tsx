@@ -7,6 +7,7 @@ import {
 import { Progress, ProgressLabel } from "@ui-sdk/react/progress";
 import Link from "next/link";
 import { Suspense } from "react";
+import { SignOut } from "./sign-out";
 
 const PAGES = { "/": "Fleet", "/status": "Status" };
 
@@ -35,6 +36,8 @@ export function Frame({ title, children }: { title: string; children: React.Reac
               ))}
             </NavigationMenuList>
           </NavigationMenu>
+          {/* Ends the session. Every page here is for an operator who is signed in. */}
+          <SignOut />
         </div>
       </header>
       <main id="main">

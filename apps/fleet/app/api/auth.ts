@@ -15,7 +15,7 @@ const SPKI = Buffer.from("302a300506032b6570032100", "hex");
 
 export type Signed = { key: string; pubkey: string };
 
-const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
+export const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
 
 // Who signed this request, or null if the signature is missing, malformed,
 // out of date or wrong. `body` is the raw bytes the signature covers. `now` is
@@ -25,7 +25,7 @@ export function verifyBox(request: Request, body: Uint8Array, now: number): Sign
   const time = request.headers.get("x-box-timestamp") ?? "";
   const sig = request.headers.get("x-box-sig") ?? "";
   if (!/^[0-9a-f]{64}$/.test(pubkey) || !/^[0-9a-f]{128}$/.test(sig) || !/^\d{1,12}$/.test(time)) return null;
-  if (Math.abs(now / 1000 - Number(time)) > SKEW) return null;
+  if (Math.abs(Math.floor(now / 1000) - Number(time)) > SKEW) return null;
 
   const message = `${request.method}\n${new URL(request.url).pathname}\n${time}\n${sha256(body)}`;
   try {

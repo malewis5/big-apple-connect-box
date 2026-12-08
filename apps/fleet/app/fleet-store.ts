@@ -5,14 +5,14 @@ import type { Signed } from "./api/auth.ts";
 // memory (memory-store.ts) stands in for local work and for the tests.
 
 // A box's own account of how it is doing, from health.json on the box. Every
-// part is a number, a yes or no, or one of six words, so none can hold a name
+// part is a number, a yes or no, or one of five words, so none can hold a name
 // or an address.
 export const ERRORS = ["none", "db", "network", "dns", "scan"] as const;
 export type Health = {
   pings_24h: number;
   last_ping_age_s: number | null;
   last_scan_age_s: number | null;
-  last_scan_passed: boolean | null;
+  last_scan_passed: boolean;
   db_mb: number;
   last_error: (typeof ERRORS)[number];
 };
@@ -35,7 +35,8 @@ export interface FleetStore {
   // the box is approved. One that is not goes to the pending list instead.
   checkin(who: Signed, checkin: Checkin, now: Date): Promise<"approved" | "pending">;
   isApproved(key: string): Promise<boolean>;
-  // Every approved box, in no order.
+  // Every approved box, in no order. A box that has not checked in for 90
+  // days is not approved any more, and has to be approved again.
   boxes(): Promise<BoxRow[]>;
   // The fleet's newest events, newest first.
   fleetEvents(most: number): Promise<BoxEvent[]>;
@@ -55,7 +56,24 @@ export const MOST_PENDING = 50;
 // What is kept of a box's history.
 export const MOST_EVENTS = 100;
 export const DAYS_KEPT = 30;
+// What is forgotten, with nothing heard from the box: an approved box, and
+// all of its events, after 90 days; a pending box after 30; a day's count of
+// check-ins after 30. The privacy page promises the first.
 export const EVENTS_KEPT_DAYS = 90;
+export const BOX_KEPT_DAYS = 90;
+export const PENDING_KEPT_DAYS = 30;
+// The stores look for what has expired when they are used, and at most this
+// often (an hour, in milliseconds), so a box that never calls again is
+// forgotten all the same.
+export const SWEEP_EVERY = 3_600_000;
+
+// The time that expiry counts from. A store is given one so the tests can
+// move it.
+export type Clock = () => Date;
+
+// The hour that was `days` days before `now`. A time that is earlier than this
+// has expired.
+export const cutoff = (now: Date, days: number) => hourOf(new Date(now.getTime() - days * 86_400_000));
 
 // A time as its hour: "2026-12-07T05:13:44.100Z" is "2026-12-07T05:00:00Z".
 export const hourOf = (at: Date) => at.toISOString().slice(0, 13) + ":00:00Z";

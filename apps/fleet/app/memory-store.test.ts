@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changes, hourOf, lastDays, MOST_EVENTS, MOST_PENDING, type Checkin } from "./fleet-store.ts";
+import { changes, cutoff, hourOf, lastDays, MOST_EVENTS, MOST_PENDING, type Checkin } from "./fleet-store.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { newBox } from "./api/signed-request.ts";
 
@@ -8,7 +8,7 @@ const T0 = new Date("2026-12-07T18:13:44Z");
 const hours = (n: number) => new Date(T0.getTime() + n * 3_600_000);
 const box = (over: Partial<Checkin> = {}): Checkin => ({ version: "v0.1.6", uptime_s: 7200, last_result: "up to date", health: null, ...over });
 
-async function approved(store = new MemoryStore()) {
+async function approved(store = new MemoryStore(() => T0)) {
   const who = newBox();
   await store.checkin(who, box(), T0);
   await store.approve(who.key, T0);
@@ -45,7 +45,7 @@ test("approving moves a box from pending to the fleet and records that it was fi
 });
 
 test("dismissing drops a pending box, and a dismissed box can come back", async () => {
-  const [store, who] = [new MemoryStore(), newBox()];
+  const [store, who] = [new MemoryStore(() => T0), newBox()];
   await store.checkin(who, box(), T0);
   await store.dismiss(who.key);
   assert.deepEqual(await store.pending(), []);
@@ -55,7 +55,7 @@ test("dismissing drops a pending box, and a dismissed box can come back", async 
 });
 
 test("a box that is not approved is not in the fleet and has no history", async () => {
-  const [store, who] = [new MemoryStore(), newBox()];
+  const [store, who] = [new MemoryStore(() => T0), newBox()];
   await store.checkin(who, box(), T0);
   assert.deepEqual(await store.boxes(), []);
   assert.equal(await store.history(who.key), null);
@@ -98,7 +98,7 @@ test("keeps the last 100 events of a box", async () => {
 });
 
 test("holds at most 50 pending boxes, and lists the oldest first", async () => {
-  const store = new MemoryStore();
+  const store = new MemoryStore(() => T0);
   const first = newBox();
   await store.checkin(first, box(), T0);
   for (let i = 1; i < MOST_PENDING + 5; i++) await store.checkin(newBox(), box(), hours(i));
@@ -117,8 +117,72 @@ test("holds at most 50 pending boxes, and lists the oldest first", async () => {
 });
 
 test("a pending box can never write into the approved fleet", async () => {
-  const [store, who] = [new MemoryStore(), newBox()];
+  const [store, who] = [new MemoryStore(() => T0), newBox()];
   for (let i = 0; i < 3; i++) await store.checkin(who, box({ version: `v0.1.${i}` }), hours(i));
   assert.deepEqual(await store.boxes(), []);
   assert.deepEqual(await store.fleetEvents(10), []);
+});
+
+// A clock that the test moves, in days after T0.
+function moving() {
+  let now = T0;
+  return { clock: () => now, after: (days: number) => void (now = new Date(T0.getTime() + days * 86_400_000)) };
+}
+
+test("forgets an approved box after 90 days without a check-in, with no check-in to make it", async () => {
+  const time = moving();
+  const { store, who } = await approved(new MemoryStore(time.clock));
+  await store.checkin(who, box({ version: "v0.1.7" }), T0);
+  time.after(89);
+  assert.equal(await store.isApproved(who.key), true);
+  assert.equal((await store.boxes()).length, 1);
+  assert.ok((await store.history(who.key, time.clock())) !== null);
+  time.after(91);
+  assert.equal(await store.isApproved(who.key), false);
+  assert.deepEqual(await store.boxes(), []);
+  assert.deepEqual(await store.fleetEvents(10), []);
+  assert.equal(await store.history(who.key, time.clock()), null);
+});
+
+test("a box forgotten after 90 days starts again as pending, with none of its old history", async () => {
+  const time = moving();
+  const { store, who } = await approved(new MemoryStore(time.clock));
+  await store.checkin(who, box({ version: "v0.1.7" }), T0);
+  time.after(91);
+  assert.equal(await store.checkin(who, box(), time.clock()), "pending");
+  assert.equal((await store.pending()).length, 1);
+  await store.approve(who.key, time.clock());
+  assert.deepEqual((await store.history(who.key, time.clock()))?.events.map((e) => e.type), ["first seen"]);
+});
+
+test("forgets a pending box after 30 days, and its place goes to another box", async () => {
+  const time = moving();
+  const store = new MemoryStore(time.clock);
+  const first = newBox();
+  await store.checkin(first, box(), T0);
+  for (let i = 1; i < MOST_PENDING; i++) await store.checkin(newBox(), box(), T0);
+  assert.equal(await store.checkin(newBox(), box(), T0), "pending");
+  assert.equal((await store.pending()).length, MOST_PENDING);
+  time.after(29);
+  assert.equal((await store.pending()).length, MOST_PENDING);
+  time.after(31);
+  assert.deepEqual(await store.pending(), []);
+  assert.equal(await store.approve(first.key, time.clock()), false);
+  await store.checkin(newBox(), box(), time.clock());
+  assert.equal((await store.pending()).length, 1);
+});
+
+test("a box that keeps checking in keeps its place, and loses events older than 90 days", async () => {
+  const time = moving();
+  const { store, who } = await approved(new MemoryStore(time.clock));
+  for (let day = 1; day <= 95; day++) {
+    time.after(day);
+    await store.checkin(who, box(), time.clock());
+  }
+  assert.equal(await store.isApproved(who.key), true);
+  const { events, days } = (await store.history(who.key, time.clock()))!;
+  assert.deepEqual(events, []);
+  assert.equal(days.length, 30);
+  assert.equal(days.reduce((sum, d) => sum + d.count, 0), 30);
+  assert.equal(cutoff(time.clock(), 90) > "2026-12-07T18:00:00Z", true);
 });

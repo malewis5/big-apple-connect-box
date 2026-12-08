@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 import { MemoryStore } from "../../memory-store.ts";
 import type { FleetStore } from "../../fleet-store.ts";
+import { sha256 } from "../auth.ts";
 import { newBox, signed } from "../signed-request.ts";
 import { MOST_BYTES, upload } from "./upload.ts";
 
@@ -21,23 +22,38 @@ async function send(store: FleetStore, box: ReturnType<typeof newBox>, body: Uin
 
 // A box the fleet has approved.
 async function approved() {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   await store.checkin(box, { version: "v0.1.6", uptime_s: 1, last_result: "", health: null }, new Date(NOW));
   await store.approve(box.key, new Date(NOW));
   return { store, box };
 }
 
-test("keeps a batch from an approved box under the box's name, and answers 204", async () => {
+test("keeps a batch from an approved box under the box's name and the hash of the batch, and answers 204", async () => {
   const { store, box } = await approved();
   const { status, kept } = await send(store, box);
   assert.equal(status, 204);
   assert.equal(kept.length, 1);
-  assert.equal(kept[0][0], `batches/${box.key}/${NOW}.json.gz`);
+  assert.equal(kept[0][0], `batches/${box.key}/${sha256(batch)}.json.gz`);
   assert.deepEqual(Buffer.from(kept[0][1]), batch);
 });
 
+test("a batch sent again, later or from a retry, is kept under the same name, and another batch is not", async () => {
+  const { store, box } = await approved();
+  const other = gzipSync("another");
+  const names: string[] = [];
+  const keep = async (path: string) => void names.push(path);
+  for (const [body, at] of [[batch, NOW], [batch, NOW + 60_000], [other, NOW]] as const) {
+    const request = signed(box, { path: "/api/upload", body, type: "application/gzip", now: at });
+    assert.equal((await upload(request, store, keep, at)).status, 204);
+  }
+  assert.equal(names[0], names[1]);
+  assert.notEqual(names[0], names[2]);
+  // The name has nothing in it but the box and the hash: no time, no sender.
+  assert.match(names[0], /^batches\/[0-9a-f]{64}\/[0-9a-f]{64}\.json\.gz$/);
+});
+
 test("answers 403 to a good signature from a box that is not approved, and keeps nothing", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   assert.deepEqual(await send(store, box), { status: 403, kept: [] });
   // Waiting in the pending list is not approved.
   await store.checkin(box, { version: "v0.1.6", uptime_s: 1, last_result: "", health: null }, new Date(NOW));
@@ -88,7 +104,7 @@ test("answers 503 when Blob fails or the store fails", async () => {
 });
 
 test("a box that checks in and then is approved can upload", async () => {
-  const [store, box] = [new MemoryStore(), newBox()];
+  const [store, box] = [new MemoryStore(() => new Date(NOW)), newBox()];
   assert.equal((await send(store, box)).status, 403);
   await store.checkin(box, { version: "v0.1.6", uptime_s: 1, last_result: "", health: null }, new Date(NOW));
   await store.approve(box.key, new Date(NOW));

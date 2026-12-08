@@ -20,7 +20,7 @@ const need = (name: string) => {
   return value;
 };
 
-export function dsqlPool(): Pool {
+function dsqlPool(): Pool {
   const hostname = need("DSQL_CLUSTER_ENDPOINT");
   const region = need("AWS_REGION");
   const signer = new DsqlSigner({
@@ -42,3 +42,8 @@ export function dsqlPool(): Pool {
     idleTimeoutMillis: 10_000,
   }) as unknown as Pool;
 }
+
+// The one pool of the process, for the fleet's store and for sign-in. A
+// global lets it outlive a hot reload.
+const kept = globalThis as { dsqlPool?: Pool };
+export const getDsqlPool = () => (kept.dsqlPool ??= dsqlPool());

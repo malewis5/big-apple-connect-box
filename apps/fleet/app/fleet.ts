@@ -5,7 +5,7 @@ import { readBoxes } from "./store";
 // without a check-in, plus two hours of slack, and it is stale: 26 h or more.
 export const STALE_HOURS = 26;
 
-// 93,600 seconds as "1 d 2 h". 
+// 93,600 seconds as "1 d 2 h".
 export function duration(seconds: number) {
   const hours = Math.floor(seconds / 3600);
   return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d ${hours % 24} h`;
