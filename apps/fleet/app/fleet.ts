@@ -1,10 +1,8 @@
 import { cacheLife } from "next/cache";
-import { type BoxRow, type Health } from "./model";
+import { hasHealthIssue, STALE_HOURS, type BoxRow, type Health } from "./model";
 import { readBoxes } from "./store";
 
-// A box checks in about once an hour, and only the hour is kept. A day
-// without a check-in, plus two hours of slack, and it is stale: 26 h or more.
-export const STALE_HOURS = 26;
+export { hasHealthIssue, STALE_HOURS } from "./model";
 
 // 93,600 seconds as "1 d 2 h".
 export function duration(seconds: number) {
@@ -65,12 +63,6 @@ export async function readFleet(): Promise<{ latest: string | null; boxes: Fleet
     }),
   };
 }
-
-// Whether a box's own health report says something is wrong: an error, or a
-// scan that ran and did not pass. A box with no report yet has no issue.
-export const hasHealthIssue = (box: Pick<BoxRow, "health">) =>
-  box.health !== null &&
-  (box.health.last_error !== "none" || (box.health.last_scan_age_s !== null && !box.health.last_scan_passed));
 
 // Whether a box has an active update failure or health error (shown on Diagnostics).
 export const hasBoxIssue = (box: Pick<FleetBox, "failing" | "health">) => box.failing || hasHealthIssue(box);

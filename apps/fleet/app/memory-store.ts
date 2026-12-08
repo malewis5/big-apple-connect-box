@@ -1,8 +1,9 @@
+import { generateSetupCode } from "./setup-code.ts";
 import type { Signed } from "./api/signed.ts";
 import {
   BOX_KEPT_DAYS, DIAG_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_DIAGNOSTICS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
   changes, cutoff, groupDiagnostics, hourOf, lastDays, newestDiagnostic, seenAt,
-  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore,
+  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore, type PendingBox,
 } from "./model.ts";
 
 type Stamped = { event: BoxEvent; seq: number };
@@ -12,7 +13,8 @@ const newest = (a: Stamped, b: Stamped) => b.event.at.localeCompare(a.event.at) 
 // A local-only store. Keep history with its approved row so forgetting a box forgets all of it.
 export class MemoryStore implements FleetStore {
   private approved = new Map<string, Entry>();
-  private waiting = new Map<string, BoxRow>();
+  private waiting = new Map<string, PendingBox>();
+  private codes = new Map<string, string>();
   private seq = 0;
   private swept = 0;
   private clock: Clock;
@@ -28,7 +30,7 @@ export class MemoryStore implements FleetStore {
     const alive = cutoff(now, BOX_KEPT_DAYS), pending = cutoff(now, PENDING_KEPT_DAYS);
     const oldest = cutoff(now, EVENTS_KEPT_DAYS), day = lastDays(now)[0], diag = cutoff(now, DIAG_KEPT_DAYS);
     for (const [key, record] of this.approved) {
-      if (record.row.last_seen < alive) this.approved.delete(key);
+      if (record.row.last_seen < alive) this.forget(key);
       else {
         record.events = record.events.filter((e) => e.event.at >= oldest);
         for (const date of record.days.keys()) if (date < day) record.days.delete(date);
@@ -36,6 +38,13 @@ export class MemoryStore implements FleetStore {
       }
     }
     for (const [key, row] of this.waiting) if (row.last_seen < pending) this.waiting.delete(key);
+  }
+
+  private forget(key: string) {
+    const record = this.approved.get(key);
+    if (!record) return;
+    this.codes.delete(record.row.setup_code);
+    this.approved.delete(key);
   }
 
   private live(key: string) {
@@ -49,11 +58,11 @@ export class MemoryStore implements FleetStore {
       for (const event of changes(record.row, box)) record.events.push({ event: { ...event, at }, seq: ++this.seq });
       const oldest = cutoff(now, EVENTS_KEPT_DAYS);
       record.events = record.events.filter((e) => e.event.at >= oldest).slice(-MOST_EVENTS);
-      record.row = { ...record.row, ...box, last_seen: at };
+      record.row = { ...record.row, ...box, last_seen: at, post_ship_seen: true };
       const day = at.slice(0, 10);
       record.days.set(day, (record.days.get(day) ?? 0) + 1);
     } else {
-      this.approved.delete(key);
+      this.forget(key);
       const waiting = this.waiting.get(key);
       if (waiting || this.waiting.size < MOST_PENDING) {
         const first_seen = waiting && waiting.last_seen >= cutoff(this.clock(), PENDING_KEPT_DAYS) ? waiting.first_seen : at;
@@ -107,7 +116,22 @@ export class MemoryStore implements FleetStore {
     if (!row || row.last_seen < cutoff(this.clock(), PENDING_KEPT_DAYS)) return false;
     this.waiting.delete(key);
     const events = [{ event: { at: hourOf(now), type: "first seen" }, seq: ++this.seq }];
-    this.approved.set(key, { row, events, days: new Map(), diagnostics: new Map() });
+    let setup_code: string;
+    do setup_code = generateSetupCode(); while (this.codes.has(setup_code));
+    this.codes.set(setup_code, key);
+    this.approved.set(key, { row: { ...row, setup_code, shipped_at: null, post_ship_seen: false }, events, days: new Map(), diagnostics: new Map() });
+    return true;
+  }
+
+  async boxBySetupCode(code: string) {
+    const key = this.codes.get(code);
+    return key === undefined ? null : this.live(key)?.row ?? null;
+  }
+
+  async markShipped(key: string, now: Date) {
+    const record = this.live(key);
+    if (!record) return false;
+    record.row = { ...record.row, shipped_at: now.toISOString(), post_ship_seen: false };
     return true;
   }
 

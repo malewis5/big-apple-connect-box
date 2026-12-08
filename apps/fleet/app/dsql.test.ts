@@ -4,7 +4,7 @@ import { sqlFleet } from "../fixtures/sql-fleet.ts";
 import { AUTH_SCHEMA, authSchemaFor } from "../lib/auth-schema.ts";
 import { hourOf } from "./model.ts";
 import {
-  DsqlStore, DSQL_HOST_MISSING, dsqlConnection, dsqlHost, hasDatabase, localDatabaseUrl, retryConflicts, SCHEMA, SEED, type Db,
+  DsqlStore, DSQL_HOST_MISSING, dsqlConnection, dsqlHost, hasDatabase, localDatabaseUrl, retryConflicts, SCHEMA, SEED, SHIPPING_MIGRATIONS, type Db,
 } from "./dsql.ts";
 
 const T0 = new Date("2026-12-07T18:13:44Z");
@@ -71,9 +71,45 @@ test("schema resets on failure, retries OC001 and executes each statement only o
   await assert.rejects(store.isApproved("a"), /no route/);
   await store.isApproved("a");
   await store.isApproved("b");
-  assert.deepEqual(log.map((e) => e.sql).filter((sql) => sql.startsWith("CREATE") || sql === SEED), [SCHEMA[0], SCHEMA[0], ...SCHEMA, SEED]);
-  assert.deepEqual(SCHEMA.map((sql) => sql.split(" ")[5]), ["boxes", "pending_boxes", "pending_slots", "events", "checkin_days", "diagnostics"]);
+  assert.deepEqual(log.map((e) => e.sql).filter((sql) => /^(CREATE|ALTER)/.test(sql) || sql === SEED), [SCHEMA[0], SCHEMA[0], ...SCHEMA, ...SHIPPING_MIGRATIONS, SEED]);
+  assert.deepEqual(SCHEMA.map((sql) => sql.split(" ")[5]), ["boxes", "setup_codes", "pending_boxes", "pending_slots", "events", "checkin_days", "diagnostics"]);
   assert.match(SEED, /SELECT 1, count\(\*\)::int FROM pending_boxes ON CONFLICT \(id\) DO NOTHING$/);
+});
+
+test("legacy approved rows survive the shipping migration and get stable codes", async () => {
+  const { store, sqlite, log } = sqlFleet(() => T0);
+  sqlite.exec(`CREATE TABLE boxes (box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text NOT NULL,
+    last_seen text NOT NULL, version text NOT NULL, uptime_s integer NOT NULL, last_result text NOT NULL, health_json text)`);
+  const at = hourOf(T0);
+  sqlite.prepare("INSERT INTO boxes VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(who(1).key, who(1).pubkey, at, at, "v1", 2, "ok", null);
+  assert.equal(await store.boxBySetupCode("2345-ABCD"), null);
+  assert.ok(!log.some(({ sql }) => sql.startsWith("DELETE") || sql.startsWith("INSERT INTO setup_codes")));
+  const [legacy] = await store.boxes();
+  assert.equal(legacy.key, who(1).key);
+  assert.equal(legacy.last_seen, at);
+  assert.equal(legacy.shipped_at, null);
+  assert.equal(legacy.post_ship_seen, false);
+  assert.match(legacy.setup_code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.deepEqual(await store.boxBySetupCode(legacy.setup_code), legacy);
+  assert.deepEqual(await store.boxes(), [legacy]);
+});
+
+test("backfill preserves a setup code assigned after selection and releases the unused reservation", async () => {
+  const { key, pubkey } = who(1);
+  const code = "2345-ABCD";
+  const { store, sqlite } = sqlFleet(() => T0, (sql) => {
+    if (!sql.startsWith("UPDATE boxes SET setup_code")) return;
+    sqlite.prepare("UPDATE boxes SET setup_code = ? WHERE box_key = ?").run(code, key);
+    sqlite.prepare("INSERT INTO setup_codes (setup_code, box_key) VALUES (?, ?)").run(code, key);
+  });
+  await store.boxes();
+  const at = hourOf(T0);
+  sqlite.prepare("INSERT INTO boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(key, pubkey, at, at, "v1", 2, "ok");
+  const [saved] = await store.boxes();
+  assert.equal(saved.setup_code, code);
+  assert.deepEqual(await store.boxBySetupCode(code), saved);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM setup_codes").get()!.n, 1);
 });
 
 test("a failed commit rolls back the whole admission and always releases the connection", async () => {
@@ -215,7 +251,7 @@ async function backlog(rows: { boxes?: number; events?: number; checkin_days?: n
       events: "(box_key, at, type) SELECT n, '0', 'old'",
       checkin_days: "SELECT n, '0', 1",
       diagnostics: "SELECT n, 'v1', 'db.busy', '', 'store', '', NULL, NULL, 1, '0', '0'",
-    }[table] ?? "SELECT n, '', '0', '0', '', 1, '', NULL";
+    }[table] ?? "(box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) SELECT n, '', '0', '0', '', 1, '', NULL";
     db.sqlite.exec(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < ${n}) INSERT INTO ${table} ${values} FROM seq`);
   }
   db.sqlite.exec("UPDATE pending_slots SET count = (SELECT count(*) FROM pending_boxes)");

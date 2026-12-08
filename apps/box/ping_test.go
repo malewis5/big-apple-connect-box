@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestPingRound(t *testing.T) {
 	host.pings = map[string]error{"1.1.1.1": errTimeout}
 	began := host.now
 
-	pings, err := pingRound(host, roundStamp(host))
+	pings, _, err := pingRound(host, roundStamp(host))
 	must(t, err)
 
 	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version}
@@ -167,7 +168,7 @@ func TestPingRoundNoRoute(t *testing.T) {
 	delete(host.files, "/proc/net/route")
 	began := host.now
 
-	pings, err := pingRound(host, roundStamp(host))
+	pings, _, err := pingRound(host, roundStamp(host))
 	must(t, err)
 
 	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version, Output: "network unreachable"}
@@ -184,7 +185,7 @@ func TestPingRoundClockNotSynchronized(t *testing.T) {
 	host := piHost()
 	delete(host.files, "/run/systemd/timesync/synchronized")
 
-	pings, err := pingRound(host, roundStamp(host))
+	pings, _, err := pingRound(host, roundStamp(host))
 	must(t, err)
 	if len(pings) != 3 {
 		t.Fatalf("%d pings, want 3", len(pings))
@@ -202,7 +203,7 @@ func TestPingRoundUnreadableBox(t *testing.T) {
 	for _, missing := range []string{"/proc/sys/kernel/random/boot_id", "/proc/uptime"} {
 		host := piHost()
 		delete(host.files, missing)
-		pings, err := pingRound(host, roundStamp(host))
+		pings, _, err := pingRound(host, roundStamp(host))
 		if err == nil || len(pings) != 0 || len(host.pinged) != 0 {
 			t.Errorf("without %s: %d pings, pinged %q, error %v; want an error and nothing pinged", missing, len(pings), host.pinged, err)
 		}
@@ -264,4 +265,55 @@ func TestRunPingsUnreadableBox(t *testing.T) {
 	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
 		t.Errorf("%d pings saved, want none", n)
 	}
+}
+
+func TestRunPingsLEDStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		noRoute      bool
+		pings        map[string]error
+		failSave     bool
+		pwr, actTrig string
+	}{
+		{name: "no default route, even with internet replies", noRoute: true, pwr: "1", actTrig: "none"},
+		{name: "router did not reply", pings: map[string]error{"192.168.0.1": errTimeout}, pwr: "1", actTrig: "none"},
+		{name: "neither internet target replied", pings: map[string]error{"1.1.1.1": errTimeout, "8.8.8.8": errTimeout}, pwr: "0", actTrig: "timer"},
+		{name: "only Cloudflare replied", pings: map[string]error{"8.8.8.8": errTimeout}, pwr: "0", actTrig: "none"},
+		{name: "only Google replied", pings: map[string]error{"1.1.1.1": errTimeout}, pwr: "0", actTrig: "none"},
+		{name: "save failed, even with replies", failSave: true, pwr: "1", actTrig: "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := piHost()
+			dir := t.TempDir()
+			if tc.noRoute {
+				delete(host.files, "/proc/net/route")
+			}
+			host.pings = tc.pings
+			if tc.failSave {
+				db := testDB(t, monthlyPath(dir, host.now))
+				_, err := db.Exec(`CREATE TRIGGER reject_ping BEFORE INSERT ON pings
+					BEGIN SELECT RAISE(ABORT, 'test save failure'); END`)
+				must(t, err)
+			}
+			leds := fakeLEDs(t)
+			err := runPingsWithLEDs(dir, host, leds)
+			if tc.failSave {
+				if err == nil || !strings.Contains(err.Error(), "test save failure") {
+					t.Errorf("expected injected save failure, got %v", err)
+				}
+			} else {
+				must(t, err)
+			}
+			wantLED(t, leds.pwr, "brightness", tc.pwr)
+			wantLED(t, leds.act, "trigger", tc.actTrig)
+		})
+	}
+}
+
+func TestRunPingsIgnoresLEDIOErrors(t *testing.T) {
+	leds := fakeLEDs(t)
+	attr := filepath.Join(leds.act, "brightness")
+	must(t, os.Remove(attr))
+	must(t, os.Mkdir(attr, 0755)) // writing to a directory always fails
+	must(t, runPingsWithLEDs(t.TempDir(), piHost(), leds))
 }

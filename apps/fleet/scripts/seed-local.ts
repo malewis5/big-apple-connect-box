@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { authSchemaFor } from "../lib/auth-schema.ts";
 import { createOperator, getAuth } from "../lib/auth.ts";
-import { dsqlHost, getDsqlPool, localDatabaseUrl, SCHEMA, SEED } from "../app/dsql.ts";
+import { dsqlHost, getDsqlPool, localDatabaseUrl, reserveSetupCode, SCHEMA, SEED, SHIPPING_MIGRATIONS } from "../app/dsql.ts";
 import { hourOf, lastDays, type DiagnosticInput, type Health } from "../app/model.ts";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -176,14 +176,14 @@ async function main() {
   ];
 
   const pool = getDsqlPool();
-  for (const statement of [...authSchemaFor("postgres"), ...SCHEMA, SEED]) await pool.query(statement);
+  for (const statement of [...authSchemaFor("postgres"), ...SCHEMA, ...SHIPPING_MIGRATIONS, SEED]) await pool.query(statement);
 
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
     // Reset fleet data only; leave Better Auth tables intact so re-seeding
     // does not sign out an operator's localhost browser session.
-    await db.query("TRUNCATE boxes, pending_boxes, pending_slots, events, checkin_days, diagnostics");
+    await db.query("TRUNCATE boxes, setup_codes, pending_boxes, pending_slots, events, checkin_days, diagnostics");
 
     const INSERT_BOX = (table: string) =>
       `INSERT INTO ${table} (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`;
@@ -192,10 +192,13 @@ async function main() {
     for (const [place, box] of boxes.entries()) {
       const { key, pubkey } = identity(box.name);
       const lastSeen = at(box.age);
-      await db.query(INSERT_BOX("boxes"), [
-        key, pubkey, at(box.firstDaysAgo * 24), lastSeen, box.version, box.uptime_s, box.last_result,
-        box.health && JSON.stringify(box.health),
-      ]);
+      const setupCode = await reserveSetupCode(db, key);
+      const shippedAt = place === 1 ? at(48) : place === 7 ? now.toISOString() : null;
+      await db.query(
+        "INSERT INTO boxes (box_key, pubkey, first_seen, last_seen, version, uptime_s, last_result, health_json, setup_code, shipped_at, post_ship_seen) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        [key, pubkey, at(box.firstDaysAgo * 24), lastSeen, box.version, box.uptime_s, box.last_result,
+          box.health && JSON.stringify(box.health), setupCode, shippedAt, place !== 7],
+      );
       for (const [hoursAgo, type, from, to] of box.events)
         await db.query("INSERT INTO events (box_key, at, type, from_value, to_value) VALUES ($1, $2, $3, $4, $5)", [
           key, at(hoursAgo), type, from ?? null, to ?? null,

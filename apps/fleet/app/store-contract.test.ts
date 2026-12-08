@@ -40,10 +40,52 @@ for (const [name, create] of Object.entries({ memory: (clock: Clock) => new Memo
       assert.deepEqual(await store.fleetEvents(5), [{ box: key, at: "2026-12-07T18:00:00Z", type: "first seen" }]);
     });
 
+    test("approval assigns distinct setup codes; shipping waits for the next approved check-in", async () => {
+      const { store, key, check, approve, hour } = fixture(create);
+      const now = hour(0);
+      assert.equal(await store.markShipped(key, now), false);
+      assert.equal(await store.boxBySetupCode("2345-ABCD"), null);
+      await check();
+      assert.equal(await store.markShipped(key, now), false);
+      await approve();
+      await check(1);
+      await store.approve(who(1).key, now);
+      const boxes = await store.boxes();
+      assert.equal(new Set(boxes.map((box) => box.setup_code)).size, 2);
+      for (const box of boxes) {
+        assert.match(box.setup_code, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/);
+        assert.equal(box.shipped_at, null);
+        assert.equal(box.post_ship_seen, false);
+        assert.deepEqual(await store.boxBySetupCode(box.setup_code), box);
+      }
+      const code = boxes.find((box) => box.key === key)!.setup_code;
+      await check();
+      assert.equal((await store.boxBySetupCode(code))?.post_ship_seen, true);
+      const shipped = hour(2);
+      assert.equal(await store.markShipped(key, shipped), true);
+      const waiting = await store.boxBySetupCode(code);
+      assert.equal(waiting?.shipped_at, shipped.toISOString());
+      assert.equal(waiting?.post_ship_seen, false);
+      await check(1);
+      assert.equal((await store.boxBySetupCode(code))?.post_ship_seen, false);
+      await check(); // A check-in in the same retained hour still counts after shipping.
+      assert.equal((await store.boxBySetupCode(code))?.post_ship_seen, true);
+      assert.equal((await store.boxBySetupCode(code))?.shipped_at, shipped.toISOString());
+      const reshipped = hour(3);
+      assert.equal(await store.markShipped(key, reshipped), true);
+      const waitingAgain = await store.boxBySetupCode(code);
+      assert.equal(waitingAgain?.shipped_at, reshipped.toISOString());
+      assert.equal(waitingAgain?.post_ship_seen, false);
+      hour(91 * 24);
+      assert.equal(await store.boxBySetupCode(code), null);
+      assert.equal(await store.markShipped(key, now), false);
+    });
+
     test("only changed fields create events; reads keep hours, health and 30 UTC day counts", async () => {
       const { store, key, hour, check, approve, history } = fixture(create);
       await check();
       await approve();
+      const [{ setup_code }] = await store.boxes();
       hour(1);
       const patch = { version: "v2", last_result: "updated", uptime_s: 1, health };
       assert.equal(await check(0, patch), "approved");
@@ -51,7 +93,7 @@ for (const [name, create] of Object.entries({ memory: (clock: Clock) => new Memo
       await check(0, { ...patch, uptime_s: 2 });
       const last = hour(30);
       await check(0, { ...patch, uptime_s: 3 });
-      assert.deepEqual(await store.boxes(), [{ ...who(0), ...patch, uptime_s: 3, first_seen: "2026-12-07T18:00:00Z", last_seen: hourOf(last) }]);
+      assert.deepEqual(await store.boxes(), [{ ...who(0), ...patch, uptime_s: 3, first_seen: "2026-12-07T18:00:00Z", last_seen: hourOf(last), setup_code, shipped_at: null, post_ship_seen: true }]);
       const { events, days } = (await history())!;
       assert.deepEqual(events.slice(0, 3).map((e) => e.type).sort(), ["restarted", "result", "version"]);
       assert.deepEqual(events.find((e) => e.type === "version"), { type: "version", from: "v1", to: "v2", at: "2026-12-07T19:00:00Z" });

@@ -192,6 +192,69 @@
     "textLink": "Open this link to confirm: {link}",
     "expiry": "The link works for 7 days. If you didn't ask for this, you can ignore this email and you won't hear from us."
   },
+  "BoxStatus": {
+    "title": "Your box",
+    "description": "Check whether your Big Apple Connect Box is connected and working.",
+    "codeLabel": "Setup code",
+    "checking": "Checking your box…",
+    "unavailable": "We can't check your box right now. We'll keep trying.",
+    "online": {
+      "title": "Your box is connected and working.",
+      "body": "You're all set. Leave the box plugged in and connected to your router. It runs on its own, so you can close this page."
+    },
+    "waiting": {
+      "title": "Waiting for your box to connect…",
+      "body": "This page checks again every 10 seconds. Most boxes connect a few minutes after they're plugged in.",
+      "stepsTitle": "While you wait, check three things",
+      "steps": {
+        "power": {
+          "title": "Plug in the power",
+          "body": "Connect the power cable to the box and to a wall outlet."
+        },
+        "ethernet": {
+          "title": "Connect the Ethernet cable",
+          "body": "Plug one end into the box and the other into a free port on your router. Push until it clicks."
+        },
+        "light": {
+          "title": "Wait about a minute",
+          "body": "The light on the box turns solid green when it's connected. If it stays solid red, check both cables."
+        }
+      }
+    },
+    "offline": {
+      "title": "Your box lost its connection.",
+      "body": "We haven't heard from your box lately, or it reported a problem. A loose cable is the most common cause.",
+      "checksTitle": "What to check",
+      "checks": {
+        "power": "Make sure the power cable is plugged in at the box and at the wall outlet.",
+        "ethernet": "Make sure the Ethernet cable clicks into the box and into your router.",
+        "restart": "Unplug the power for 10 seconds, then plug it back in."
+      }
+    },
+    "lights": {
+      "title": "What the light on the box means",
+      "items": {
+        "green": {
+          "label": "Solid green",
+          "body": "The box is connected and working."
+        },
+        "blinking": {
+          "label": "Blinking green",
+          "body": "Your home internet is down. The box reconnects on its own when it comes back."
+        },
+        "red": {
+          "label": "Solid red",
+          "body": "The box has a problem it can't fix on its own. Check the cables, then unplug the power and plug it back in."
+        }
+      }
+    },
+    "notFound": {
+      "title": "We couldn't find that box.",
+      "body": "Check the setup code on the sticker and try the address again. You can also scan the QR code on the box with your phone's camera."
+    },
+    "help": "Still stuck? Email us and we'll help.",
+    "helpSubject": "Help setting up my box"
+  },
   "NotFound": {
     "metaTitle": "Page not found",
     "eyebrow": "Page not found",

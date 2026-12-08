@@ -182,6 +182,20 @@ export function BoxPageSkeleton() {
         ))}
       </StatStrip>
       <HealthTelemetrySkeleton />
+      <Card aria-busy="true">
+        <CardHeader>
+          <CardTitle>Setup &amp; Shipping</CardTitle>
+          <CardDescription>Include the setup code or QR code with the box so the resident can check its status.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6" aria-hidden="true">
+          <Skeleton square className="size-[148px] shrink-0" />
+          <div className="flex h-[122px] max-w-full flex-col justify-center gap-3">
+            <Skeleton className="h-6 w-24" />
+            <Skeleton className="h-5 w-64 max-w-full" />
+            <Skeleton className="h-8 w-28" />
+          </div>
+        </CardContent>
+      </Card>
       <BoxHistorySkeleton announce={false} />
     </div>
   );

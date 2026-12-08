@@ -13,7 +13,18 @@ export type Health = {
 export type Checkin = { version: string; uptime_s: number; last_result: string; health: Health | null };
 
 // Persist only the hour: exact times could identify senders in request logs.
-export type BoxRow = Checkin & { key: string; pubkey: string; first_seen: string; last_seen: string };
+export type PendingBox = Checkin & { key: string; pubkey: string; first_seen: string; last_seen: string };
+export type BoxRow = PendingBox & { setup_code: string; shipped_at: string | null; post_ship_seen: boolean };
+
+// A box checks in about once an hour, and only the hour is kept. A day
+// without a check-in, plus two hours of slack, and it is stale: 26 h or more.
+export const STALE_HOURS = 26;
+
+// Whether a box's own health report says something is wrong: an error, or a
+// scan that ran and did not pass. A box with no report yet has no issue.
+export const hasHealthIssue = (box: Pick<BoxRow, "health">) =>
+  box.health !== null &&
+  (box.health.last_error !== "none" || (box.health.last_scan_age_s !== null && !box.health.last_scan_passed));
 
 export type BoxEvent = { at: string; box?: string; type: string; from?: string; to?: string };
 type History = { events: BoxEvent[]; days: { date: string; count: number }[] };
@@ -42,7 +53,9 @@ export interface FleetStore {
   boxes(): Promise<BoxRow[]>;
   fleetEvents(most: number): Promise<BoxEvent[]>;
   history(key: string, now?: Date): Promise<History | null>;
-  pending(): Promise<BoxRow[]>;
+  pending(): Promise<PendingBox[]>;
+  boxBySetupCode(code: string): Promise<BoxRow | null>;
+  markShipped(key: string, now: Date): Promise<boolean>;
   approve(key: string, now: Date): Promise<boolean>;
   dismiss(key: string): Promise<void>;
   // Adds the entries to an approved box's counts; anyone else's are dropped.

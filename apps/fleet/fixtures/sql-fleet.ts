@@ -19,7 +19,10 @@ export function sqlFleet(clock = () => new Date(0), before?: (sql: string) => vo
       const query = sql.replace("gen_random_uuid()", "(randomblob(16))").replaceAll("::int", "")
         .replace("FROM pending_boxes ON CONFLICT", "FROM pending_boxes WHERE true ON CONFLICT")
         .replace("DESC OFFSET", "DESC LIMIT -1 OFFSET");
-      const rows = sqlite.prepare(query).all(bindings) as Awaited<ReturnType<Db["query"]>>["rows"];
+      // SQLite supports ADD COLUMN but not its IF NOT EXISTS clause.
+      const migration = /^ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/.exec(query);
+      if (migration && sqlite.prepare(`PRAGMA table_info(${migration[1]})`).all().some(({ name }) => name === migration[2])) return { rows: [] };
+      const rows = sqlite.prepare(query.replace("ADD COLUMN IF NOT EXISTS", "ADD COLUMN")).all(bindings) as Awaited<ReturnType<Db["query"]>>["rows"];
       if (/^(DELETE|INSERT|UPDATE)/.test(sql)) entry.changed = Number(changes.get()!.n);
       return { rows };
     },

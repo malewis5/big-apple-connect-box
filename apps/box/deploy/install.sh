@@ -27,6 +27,7 @@ install -D -m 755 "$name" "$root/usr/lib/$name/factory/$name"
 install -D -m 644 sysusers.conf "$root/usr/lib/sysusers.d/$name.conf"
 install -D -m 644 tmpfiles.conf "$root/usr/lib/tmpfiles.d/$name.conf"
 install -D -m 644 sysctl.conf "$root/usr/lib/sysctl.d/$name.conf"
+install -D -m 644 "99-$name-leds.rules" "$root/usr/lib/udev/rules.d/99-$name-leds.rules"
 
 install -d "$units/timers.target.wants" "$units/sysinit.target.wants"
 install -m 644 "$name.service" "$name.timer" "$name-ping.service" "$name-ping.timer" \
@@ -53,6 +54,10 @@ done
 
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"
+# Use the new LED rule now for LEDs already present, as well as on next boot.
+if udevadm control --reload-rules; then
+	udevadm trigger --action=add --subsystem-match=leds --sysname-match=ACT --sysname-match=PWR || true
+fi
 /usr/lib/systemd/systemd-sysctl "/usr/lib/sysctl.d/$name.conf"
 systemctl daemon-reload
 
