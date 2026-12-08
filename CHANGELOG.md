@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.5...v0.1.6) (2026-12-08)
+
+
+### Features
+
+* v2 box storage, auto-rollback updater, Ed25519 signed check-in, and OIDC fleet app ([#124](https://github.com/malewis5/big-apple-connect-box/issues/124)) ([9a57140](https://github.com/malewis5/big-apple-connect-box/commit/9a57140a5425e1a69648eaf291278cd1232ecce6))
+
 ## [0.1.5](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.4...v0.1.5) (2026-12-07)
 
 
