@@ -1,9 +1,8 @@
 "use client";
 
-import { Activity, Boxes, Menu, X } from "lucide-react";
+import { Activity, Boxes, Menu, Stethoscope, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { SignOut } from "@/app/sign-out";
 import { buttonVariants } from "@/components/ui/button";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import {
@@ -18,6 +17,7 @@ import { cn } from "@/lib/utils";
 export const NAV_ITEMS = [
   { key: "fleet", href: "/", label: "Fleet", icon: Boxes },
   { key: "status", href: "/status", label: "Status", icon: Activity },
+  { key: "diagnostics", href: "/diagnostics", label: "Diagnostics", icon: Stethoscope },
 ] as const;
 
 export type NavKey = (typeof NAV_ITEMS)[number]["key"];
@@ -35,10 +35,8 @@ export type ControlPlaneShellProps = {
   // The trail after "Control Plane", such as [{ label: "Fleet", href: "/" }, { label: "1a2b3c4d", mono: true }].
   // By default the current page's sidebar entry, then the title when it differs.
   breadcrumbs?: Breadcrumb[];
-  // The target release, already wrapped in <Suspense> by the server (app/frame.tsx).
-  release?: React.ReactNode;
-  // The operating facts under the release, like "Check-in: hourly · 26h stale · 90d retention".
-  policy?: React.ReactNode;
+  // The signed-in operator menu, already wrapped in <Suspense> by the server (app/frame.tsx).
+  user?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -82,19 +80,9 @@ function SidebarNav({ activeNav, onNavigate }: { activeNav?: NavKey | null; onNa
   );
 }
 
-function SidebarFooter({ release, policy }: Pick<ControlPlaneShellProps, "release" | "policy">) {
-  return (
-    <div className="flex flex-col gap-3 border-t border-sidebar-border p-3">
-      <dl className="flex flex-col gap-1.5 px-2 text-xs">
-        <div className="flex items-baseline justify-between gap-2">
-          <dt className="text-muted-foreground">Target release</dt>
-          <dd className="min-w-0 truncate font-mono text-foreground">{release}</dd>
-        </div>
-        {policy && <dd className="text-muted-foreground tabular-nums">{policy}</dd>}
-      </dl>
-      <SignOut className="w-full justify-start" />
-    </div>
-  );
+function SidebarFooter({ user }: Pick<ControlPlaneShellProps, "user">) {
+  if (!user) return null;
+  return <div className="border-t border-sidebar-border p-3">{user}</div>;
 }
 
 function Breadcrumbs({ items }: { items: Breadcrumb[] }) {
@@ -121,7 +109,10 @@ function Breadcrumbs({ items }: { items: Breadcrumb[] }) {
               {item.href && !last ? (
                 <Link
                   href={item.href}
-                  className={cn("truncate text-muted-foreground transition-colors hover:text-foreground", item.mono && "font-mono")}
+                  className={cn(
+                    "truncate text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline",
+                    item.mono && "font-mono",
+                  )}
                 >
                   {item.label}
                 </Link>
@@ -146,12 +137,10 @@ function Breadcrumbs({ items }: { items: Breadcrumb[] }) {
 }
 
 // The frame of every signed-in page: a 240px sidebar on a desktop (a drawer
-// on a phone) with the workspace, its pages, the target release and sign
-// out; a calm 56px top bar with only the drawer trigger and the trail; and
-// the workspace, at most 1400px wide. The target release is shown once, in
-// the sidebar's footer. It reads nothing itself: the server passes the
-// release in, so the shell stays static for cacheComponents.
-export function ControlPlaneShell({ title, activeNav, breadcrumbs, release, policy, children }: ControlPlaneShellProps) {
+// on a phone) with workspace identity, navigation, and the operator menu; a
+// calm 56px top bar with drawer trigger and breadcrumbs; and main workspace.
+// Reads nothing itself so the shell stays static under cacheComponents.
+export function ControlPlaneShell({ title, activeNav, breadcrumbs, user, children }: ControlPlaneShellProps) {
   const [open, setOpen] = useState(false);
   const nav = activeNav === undefined ? (NAV_ITEMS.find((item) => item.label === title)?.key ?? "fleet") : activeNav;
   const page = NAV_ITEMS.find((item) => item.key === nav);
@@ -179,7 +168,7 @@ export function ControlPlaneShell({ title, activeNav, breadcrumbs, release, poli
         <div className="flex-1 overflow-y-auto p-3">
           <SidebarNav activeNav={nav} />
         </div>
-        <SidebarFooter release={release} policy={policy} />
+        <SidebarFooter user={user} />
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-col lg:pl-60">
@@ -207,12 +196,11 @@ export function ControlPlaneShell({ title, activeNav, breadcrumbs, release, poli
               <div className="flex-1 overflow-y-auto p-3">
                 <SidebarNav activeNav={nav} onNavigate={() => setOpen(false)} />
               </div>
-              <SidebarFooter release={release} policy={policy} />
+              <SidebarFooter user={user} />
             </DrawerContent>
           </Drawer>
 
           <Breadcrumbs items={trail} />
-
         </header>
 
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">

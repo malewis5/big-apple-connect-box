@@ -8,7 +8,7 @@ const at = (path: string, cookie?: string) => new NextRequest(`https://fleet.exa
 const runsOn = (path: string) => config.matcher.some((pattern) => new RegExp(`^${pattern}$`).test(path));
 
 test("sends a request with no session cookie to sign in", () => {
-  for (const path of ["/", "/status", `/box/${"a".repeat(64)}`]) {
+  for (const path of ["/", "/status", "/diagnostics", `/box/${"a".repeat(64)}`]) {
     const response = proxy(at(path));
     assert.equal(response.status, 307);
     assert.equal(response.headers.get("location"), "https://fleet.example.test/sign-in");
@@ -24,7 +24,7 @@ test("lets a request through that has a session cookie, for the page to check", 
 });
 
 test("runs on every page, and not on sign-in, Better Auth's address, the boxes' addresses, or files", () => {
-  for (const path of ["/", "/status", "/box/abc", "/anything"]) assert.equal(runsOn(path), true, path);
+  for (const path of ["/", "/status", "/diagnostics", "/box/abc", "/anything"]) assert.equal(runsOn(path), true, path);
   for (const path of ["/sign-in", "/api/auth/sign-in/email", "/api/auth/get-session", "/api/checkin", "/api/upload", "/_next/static/a.js", "/favicon.ico"])
     assert.equal(runsOn(path), false, path);
 });

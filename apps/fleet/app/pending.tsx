@@ -1,9 +1,10 @@
+import { cache } from "react";
 import { PendingActionsCell, PendingDismissDialog } from "@/components/fleet/pending-actions-cell";
-import { EDGE_CELL } from "@/components/fleet/format";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaViewport } from "@/components/ui/scroll-area";
 import {
+  EDGE_CELL,
   Table,
   TableBody,
   TableCell,
@@ -19,18 +20,25 @@ import { approveBox, dismissBox } from "./pending-actions";
 import { requireOperator } from "../lib/session.ts";
 import { readPending } from "./store";
 
+// The boxes waiting for approval, read once for a render: this card and the
+// fleet's "Total boxes" figure share it. The session is checked first.
+export const pendingForOperator = cache(async () => {
+  await requireOperator();
+  return readPending();
+});
+
 // The boxes that have checked in with a good signature and wait to be let
 // in. Until approved, a box is kept out of the fleet, and may not upload.
 // Nothing is drawn when none is waiting. On a phone each box is a stacked
-// row with its buttons in reach; from sm up it is a table.
+// row with its buttons in reach; from sm up it is a table. It sits under the
+// fleet, so it never pushes it down; the fleet's figures link here (#pending).
 export async function Pending() {
-  await requireOperator();
-  const waiting = await readPending();
+  const waiting = await pendingForOperator();
   if (waiting.length === 0) return null;
   const cell = cn(EDGE_CELL, "whitespace-nowrap align-middle");
   return (
     <PendingDismissDialog dismiss={dismissBox}>
-      <Card className="overflow-hidden border-border-strong">
+      <Card id="pending" className="scroll-mt-20 overflow-hidden border-border-strong">
         <CardHeader>
           <CardTitle>Pending admissions</CardTitle>
           <CardDescription>Signed by a valid Ed25519 key, these boxes wait for approval to join the fleet.</CardDescription>

@@ -4,13 +4,13 @@ import { EventsTimeline } from "@/components/events-timeline";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaViewport } from "@/components/ui/scroll-area";
 
-// The fleet's newest events, scrolling inside their own area.
+// Recent check-in state changes across approved boxes.
 export function RecentEvents({ events }: { events: BoxEvent[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent fleet events</CardTitle>
-        <CardDescription>Newest state changes across approved boxes.</CardDescription>
+        <CardTitle>Recent check-in events</CardTitle>
+        <CardDescription>Version changes, update results, and restarts across approved boxes.</CardDescription>
         {events.length > 0 && (
           <CardAction className="text-[13px] text-muted-foreground tabular-nums">{plural(events.length, "event")}</CardAction>
         )}
@@ -18,13 +18,13 @@ export function RecentEvents({ events }: { events: BoxEvent[] }) {
       <CardContent>
         {events.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No fleet events yet. Version changes, update results and restarts appear here as boxes check in.
+            No check-in events yet. Version changes, update results, and restarts appear here as boxes check in.
           </p>
         ) : (
           <ScrollArea className="max-h-[28rem]">
-            <ScrollAreaViewport role="region" aria-label="Recent fleet events" className="pr-3">
+            <ScrollAreaViewport role="region" aria-label="Recent check-in events" className="pr-3">
               <ScrollAreaContent>
-                <EventsTimeline label="The fleet's newest events" events={events} />
+                <EventsTimeline label="Recent check-in events" events={events} />
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar />

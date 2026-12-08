@@ -1,6 +1,6 @@
 import { ERROR_LABELS, since } from "@/app/fleet";
 import type { Health } from "@/app/model";
-import { Signal } from "@/components/status/signal";
+import { Signal } from "@/components/signal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 // One metric: its name, its value, and a line under the value.

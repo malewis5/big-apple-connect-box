@@ -19,6 +19,7 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
+	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
 	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 	_ "golang.org/x/crypto/x509roots/fallback" // TLS roots when no system pool is available
 )
@@ -59,13 +60,15 @@ const (
 // are variables so that the tests can show the first has finished before
 // anything of the second runs.
 var (
-	runUpdate    = update.Run
-	checkIn      = update.CheckIn
-	uploadOutbox = update.UploadOutbox
+	runUpdate         = update.Run
+	checkIn           = update.CheckIn
+	uploadOutbox      = update.UploadOutbox
+	uploadDiagnostics = update.UploadDiagnostics
 )
 
 func main() {
 	log.SetFlags(0)
+	defer recordPanic(os.Args[1:])
 	err := start(os.Args[1:])
 	if errors.Is(err, update.ErrTryAgain) {
 		// The version that ran this one's self-test reads the exit code:
@@ -113,6 +116,9 @@ func start(args []string) error {
 			if err := uploadOutbox(".", outboxPath, uploadURL(checkinURL)); err != nil {
 				log.Printf("upload failed: %v", err)
 			}
+			if err := uploadDiagnostics(".", filepath.Join(outboxPath, "diag.json"), diagnosticsURL(checkinURL), version); err != nil {
+				log.Printf("diagnostics upload failed: %v", err)
+			}
 		}
 		return err
 	case len(args) == 1 && args[0] == "selftest":
@@ -124,11 +130,36 @@ func start(args []string) error {
 
 // uploadURL is where the outbox goes: /api/upload beside the check-in
 // address. A check-in address of another shape gets no uploads.
-func uploadURL(checkinURL string) string {
+func uploadURL(checkinURL string) string { return sibling(checkinURL, "upload") }
+
+// diagnosticsURL is where diagnostics go: /api/diagnostics beside it.
+func diagnosticsURL(checkinURL string) string { return sibling(checkinURL, "diagnostics") }
+
+func sibling(checkinURL, name string) string {
 	if base, ok := strings.CutSuffix(checkinURL, "/api/checkin"); ok {
-		return base + "/api/upload"
+		return base + "/api/" + name
 	}
 	return ""
+}
+
+// recordPanic counts a crash as runtime.panic in the diagnostics of the
+// account that ran: the updater's diag.json, or the measuring account's in
+// its outbox. Then the panic goes on, so the program still exits non-zero
+// with the stack.
+func recordPanic(args []string) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	path := filepath.Join("outbox", "diag.json")
+	if len(args) > 0 && (args[0] == "update" || args[0] == "selftest") {
+		path = "diag.json"
+	}
+	e := diag.Entry{Code: "runtime.panic", Subsystem: "runtime", Message: fmt.Sprint(r), Site: diag.PanicFrames(1)}
+	if err := diag.Record(path, time.Now(), e); err != nil {
+		log.Printf("diagnostics: %v", err)
+	}
+	panic(r)
 }
 
 // selfTest is what a release must pass on a box before the box switches to
@@ -196,6 +227,7 @@ func run(dir string, client tester, h host) error {
 	}
 	link := readLink(h)
 	scan, testErr := runTest(client, started, h.Now)
+	noteFault(dir, scan.CompletedAt, "scan", testErr)
 	scan.Link = link
 	report(scan)
 	var id int64

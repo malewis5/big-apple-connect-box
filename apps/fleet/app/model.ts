@@ -18,6 +18,24 @@ export type BoxRow = Checkin & { key: string; pubkey: string; first_seen: string
 export type BoxEvent = { at: string; box?: string; type: string; from?: string; to?: string };
 type History = { events: BoxEvent[]; days: { date: string; count: number }[] };
 
+// A box's faults, from POST /api/diagnostics. Zeros and an empty site are what
+// the box left out; they are kept as "" and null.
+export const DIAG_SUBSYSTEMS = ["ping", "scan", "store", "outbox", "upload", "update", "runtime"] as const;
+export type DiagnosticInput = {
+  code: string;
+  subsystem: (typeof DIAG_SUBSYSTEMS)[number];
+  message: string;
+  site: string;
+  http_status: number | null;
+  exit_code: number | null;
+  count: number;
+  last_hour: string;
+};
+// One per (box, version, code, site). Times are hours.
+export type DiagnosticRow = Omit<DiagnosticInput, "last_hour"> & { box: string; version: string; first_seen: string; last_seen: string };
+// One per (code, version) across the fleet, with the newest row's words.
+export type DiagnosticGroup = Pick<DiagnosticRow, "code" | "version" | "subsystem" | "message" | "site" | "count" | "last_seen"> & { boxes: string[] };
+
 export interface FleetStore {
   checkin(who: Signed, checkin: Checkin, now: Date): Promise<"approved" | "pending">;
   isApproved(key: string): Promise<boolean>;
@@ -27,6 +45,10 @@ export interface FleetStore {
   pending(): Promise<BoxRow[]>;
   approve(key: string, now: Date): Promise<boolean>;
   dismiss(key: string): Promise<void>;
+  // Adds the entries to an approved box's counts; anyone else's are dropped.
+  recordDiagnostics(key: string, version: string, entries: DiagnosticInput[], now: Date): Promise<void>;
+  fleetDiagnostics(): Promise<DiagnosticGroup[]>;
+  boxDiagnostics(key: string): Promise<DiagnosticRow[]>;
 }
 
 // Admission must be bounded even after signature verification: anyone can generate a key.
@@ -37,6 +59,10 @@ export const EVENTS_KEPT_DAYS = 90;
 export const BOX_KEPT_DAYS = 90;
 export const PENDING_KEPT_DAYS = 30;
 export const SWEEP_EVERY = 3_600_000;
+export const MOST_DIAG_UPLOAD = 16;
+// A box keeps its newest 100 rows, so no box can fill the table.
+export const MOST_DIAGNOSTICS = 100;
+export const DIAG_KEPT_DAYS = 90;
 
 export type Clock = () => Date;
 
@@ -50,6 +76,29 @@ export function changes(last: Checkin, box: Checkin): Omit<BoxEvent, "at">[] {
   if (last.last_result !== box.last_result) events.push({ type: "result", from: last.last_result, to: box.last_result });
   if (box.uptime_s < last.uptime_s) events.push({ type: "restarted" });
   return events;
+}
+
+// An entry is counted at its own hour, but never later than now.
+export const seenAt = (hour: string, now: Date) => (hour < hourOf(now) ? hour : hourOf(now));
+
+export const newestDiagnostic = (a: DiagnosticRow, b: DiagnosticRow) =>
+  b.last_seen.localeCompare(a.last_seen) || b.count - a.count || a.code.localeCompare(b.code) ||
+  a.version.localeCompare(b.version) || a.site.localeCompare(b.site) || a.box.localeCompare(b.box);
+
+// Rows by (code, version), most recently seen first, each box once.
+export function groupDiagnostics(rows: DiagnosticRow[]): DiagnosticGroup[] {
+  const groups = new Map<string, DiagnosticGroup>();
+  for (const { code, version, subsystem, message, site, count, last_seen, box } of [...rows].sort(newestDiagnostic)) {
+    const group = groups.get(`${code} ${version}`);
+    if (!group) groups.set(`${code} ${version}`, { code, version, subsystem, message, site, count, last_seen, boxes: [box] });
+    else {
+      group.count += count;
+      if (!group.boxes.includes(box)) group.boxes.push(box);
+    }
+  }
+  return [...groups.values()]
+    .map((group) => ({ ...group, boxes: group.boxes.sort() }))
+    .sort((a, b) => b.last_seen.localeCompare(a.last_seen) || b.count - a.count || a.code.localeCompare(b.code) || a.version.localeCompare(b.version));
 }
 
 export const lastDays = (now: Date) =>

@@ -1,11 +1,12 @@
 import type { Signed } from "./api/signed.ts";
 import {
-  BOX_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
-  changes, cutoff, hourOf, lastDays, type BoxEvent, type BoxRow, type Checkin, type Clock, type FleetStore,
+  BOX_KEPT_DAYS, DIAG_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_DIAGNOSTICS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
+  changes, cutoff, groupDiagnostics, hourOf, lastDays, newestDiagnostic, seenAt,
+  type BoxEvent, type BoxRow, type Checkin, type Clock, type DiagnosticInput, type DiagnosticRow, type FleetStore,
 } from "./model.ts";
 
 type Stamped = { event: BoxEvent; seq: number };
-type Entry = { row: BoxRow; events: Stamped[]; days: Map<string, number> };
+type Entry = { row: BoxRow; events: Stamped[]; days: Map<string, number>; diagnostics: Map<string, DiagnosticRow> };
 const newest = (a: Stamped, b: Stamped) => b.event.at.localeCompare(a.event.at) || b.seq - a.seq;
 
 // A local-only store. Keep history with its approved row so forgetting a box forgets all of it.
@@ -25,12 +26,13 @@ export class MemoryStore implements FleetStore {
     if (now.getTime() - this.swept < SWEEP_EVERY) return;
     this.swept = now.getTime();
     const alive = cutoff(now, BOX_KEPT_DAYS), pending = cutoff(now, PENDING_KEPT_DAYS);
-    const oldest = cutoff(now, EVENTS_KEPT_DAYS), day = lastDays(now)[0];
+    const oldest = cutoff(now, EVENTS_KEPT_DAYS), day = lastDays(now)[0], diag = cutoff(now, DIAG_KEPT_DAYS);
     for (const [key, record] of this.approved) {
       if (record.row.last_seen < alive) this.approved.delete(key);
       else {
         record.events = record.events.filter((e) => e.event.at >= oldest);
         for (const date of record.days.keys()) if (date < day) record.days.delete(date);
+        for (const [id, row] of record.diagnostics) if (row.last_seen < diag) record.diagnostics.delete(id);
       }
     }
     for (const [key, row] of this.waiting) if (row.last_seen < pending) this.waiting.delete(key);
@@ -104,11 +106,42 @@ export class MemoryStore implements FleetStore {
     const row = this.waiting.get(key);
     if (!row || row.last_seen < cutoff(this.clock(), PENDING_KEPT_DAYS)) return false;
     this.waiting.delete(key);
-    this.approved.set(key, { row, events: [{ event: { at: hourOf(now), type: "first seen" }, seq: ++this.seq }], days: new Map() });
+    const events = [{ event: { at: hourOf(now), type: "first seen" }, seq: ++this.seq }];
+    this.approved.set(key, { row, events, days: new Map(), diagnostics: new Map() });
     return true;
   }
 
   async dismiss(key: string) {
     this.waiting.delete(key);
+  }
+
+  async recordDiagnostics(key: string, version: string, entries: DiagnosticInput[], now: Date) {
+    const record = this.live(key);
+    if (!record) return;
+    for (const { last_hour, ...entry } of entries) {
+      const id = JSON.stringify([version, entry.code, entry.site]), seen = seenAt(last_hour, now), old = record.diagnostics.get(id);
+      record.diagnostics.set(id, {
+        ...entry, box: key, version, count: (old?.count ?? 0) + entry.count,
+        first_seen: old?.first_seen ?? seen, last_seen: old && old.last_seen > seen ? old.last_seen : seen,
+      });
+    }
+    const rows = [...record.diagnostics].sort(([, a], [, b]) => newestDiagnostic(a, b));
+    for (const [id] of rows.slice(MOST_DIAGNOSTICS)) record.diagnostics.delete(id);
+    this.sweep();
+  }
+
+  private diagnosticsOf(key: string) {
+    const oldest = cutoff(this.clock(), DIAG_KEPT_DAYS);
+    return [...(this.live(key)?.diagnostics.values() ?? [])].filter((row) => row.last_seen >= oldest).sort(newestDiagnostic);
+  }
+
+  async fleetDiagnostics() {
+    this.sweep();
+    return groupDiagnostics([...this.approved.keys()].flatMap((key) => this.diagnosticsOf(key)));
+  }
+
+  async boxDiagnostics(key: string) {
+    this.sweep();
+    return this.diagnosticsOf(key);
   }
 }

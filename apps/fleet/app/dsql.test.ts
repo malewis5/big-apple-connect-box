@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sqlFleet } from "../fixtures/sql-fleet.ts";
 import { AUTH_SCHEMA, authSchemaFor } from "../lib/auth-schema.ts";
+import { hourOf } from "./model.ts";
 import {
   DsqlStore, DSQL_HOST_MISSING, dsqlConnection, dsqlHost, hasDatabase, localDatabaseUrl, retryConflicts, SCHEMA, SEED, type Db,
 } from "./dsql.ts";
@@ -11,6 +12,7 @@ const box = { version: "v1", uptime_s: 2, last_result: "ok", health: null };
 const who = (n: number) => ({ key: n.toString(16).padStart(64, "0"), pubkey: "b".repeat(64) });
 const conflict = () => Object.assign(new Error("conflict"), { code: "40001" });
 const quick = async () => {};
+const diag = { code: "db.busy", subsystem: "store", message: "locked", site: "", http_status: null, exit_code: null, count: 1, last_hour: "2026-12-07T18:00:00Z" } as const;
 
 test("DSQL endpoint override and Vercel's PG settings", () => {
   assert.equal(dsqlHost({ DSQL_CLUSTER_ENDPOINT: "a", PGHOST: "b" }), "a");
@@ -70,7 +72,7 @@ test("schema resets on failure, retries OC001 and executes each statement only o
   await store.isApproved("a");
   await store.isApproved("b");
   assert.deepEqual(log.map((e) => e.sql).filter((sql) => sql.startsWith("CREATE") || sql === SEED), [SCHEMA[0], SCHEMA[0], ...SCHEMA, SEED]);
-  assert.deepEqual(SCHEMA.map((sql) => sql.split(" ")[5]), ["boxes", "pending_boxes", "pending_slots", "events", "checkin_days"]);
+  assert.deepEqual(SCHEMA.map((sql) => sql.split(" ")[5]), ["boxes", "pending_boxes", "pending_slots", "events", "checkin_days", "diagnostics"]);
   assert.match(SEED, /SELECT 1, count\(\*\)::int FROM pending_boxes ON CONFLICT \(id\) DO NOTHING$/);
 });
 
@@ -98,10 +100,12 @@ test("approval clears orphaned history, while an unchanged check-in doesn't writ
   assert.ok(!log.some(({ sql }) => /^(UPDATE|INSERT INTO) (boxes|events|checkin_days)/.test(sql)));
   sqlite.prepare("INSERT INTO events (box_key, at, type) VALUES (?, ?, 'old')").run(key, T0.toISOString());
   sqlite.prepare("INSERT INTO checkin_days VALUES (?, '2026-12-07', 9)").run(key);
+  sqlite.prepare("INSERT INTO diagnostics VALUES (?, 'v1', 'db.busy', '', 'store', 'old', NULL, NULL, 9, ?, ?)").run(key, hourOf(T0), hourOf(T0));
   assert.equal(await store.approve(key, T0), true);
   const h = (await store.history(key, T0))!;
   assert.deepEqual(h.events.map((e) => e.type), ["first seen"]);
   assert.ok(h.days.every((d) => !d.count));
+  assert.deepEqual(await store.boxDiagnostics(key), []);
   log.length = 0;
   await store.checkin(who(0), box, T0);
   assert.ok(!log.some(({ sql }) => /events|pending_boxes/.test(sql)));
@@ -112,6 +116,15 @@ test("fleet events exclude orphans even if the event is recent and no sweep is d
   await store.fleetEvents(5); // first read sweeps
   sqlite.prepare("INSERT INTO events (box_key, at, type) VALUES (?, ?, 'old life')").run(who(0).key, T0.toISOString());
   assert.deepEqual(await store.fleetEvents(5), []);
+});
+
+test("diagnostics of a box not approved are never written, and orphans are never read", async () => {
+  const { store, log, sqlite } = sqlFleet(() => T0);
+  await store.recordDiagnostics(who(0).key, "v1", [diag], T0);
+  assert.ok(!log.some(({ sql }) => sql.startsWith("INSERT INTO diagnostics")));
+  sqlite.prepare("INSERT INTO diagnostics VALUES (?, 'v1', 'db.busy', '', 'store', 'old life', NULL, NULL, 9, ?, ?)").run(who(0).key, hourOf(T0), hourOf(T0));
+  assert.deepEqual(await store.fleetDiagnostics(), []);
+  assert.deepEqual(await store.boxDiagnostics(who(0).key), []);
 });
 
 // Unlike SQLite, DSQL permits writes to different rows without conflict. Track
@@ -153,7 +166,7 @@ function contention() {
       else if (sql.startsWith("DELETE FROM pending_boxes")) {
         writes.push(() => keys.delete(key));
         return { rows: sql.includes("RETURNING") && pending.has(key) ? [{ box_key: key }] : [] };
-      } else if (!/^(ROLLBACK|SELECT \* FROM boxes|INSERT INTO (boxes|events)|DELETE FROM (events|checkin_days)|UPDATE pending_boxes)/.test(sql)) {
+      } else if (!/^(ROLLBACK|SELECT \* FROM boxes|INSERT INTO (boxes|events)|DELETE FROM (events|checkin_days|diagnostics)|UPDATE pending_boxes)/.test(sql)) {
         throw new Error(`unexpected transaction statement: ${sql}`);
       }
       return { rows: [] };
@@ -193,12 +206,16 @@ test("a flood may exhaust retries but never overfills the list", async () => {
 });
 
 // Populate actual rows, then measure changes per committed transaction (not just LIMIT clauses).
-async function backlog(rows: { boxes?: number; events?: number; checkin_days?: number; pending_boxes?: number }, before?: (sql: string) => void) {
+async function backlog(rows: { boxes?: number; events?: number; checkin_days?: number; diagnostics?: number; pending_boxes?: number }, before?: (sql: string) => void) {
   let hour = 0;
   const db = sqlFleet(() => new Date(hour * 3_600_000), before);
   await db.store.isApproved("a"); // make the schema without a sweep
   for (const [table, n] of Object.entries(rows)) {
-    const values = table === "events" ? "(box_key, at, type) SELECT n, '0', 'old'" : table === "checkin_days" ? "SELECT n, '0', 1" : "SELECT n, '', '0', '0', '', 1, '', NULL";
+    const values = {
+      events: "(box_key, at, type) SELECT n, '0', 'old'",
+      checkin_days: "SELECT n, '0', 1",
+      diagnostics: "SELECT n, 'v1', 'db.busy', '', 'store', '', NULL, NULL, 1, '0', '0'",
+    }[table] ?? "SELECT n, '', '0', '0', '', 1, '', NULL";
     db.sqlite.exec(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < ${n}) INSERT INTO ${table} ${values} FROM seq`);
   }
   db.sqlite.exec("UPDATE pending_slots SET count = (SELECT count(*) FROM pending_boxes)");
@@ -208,7 +225,7 @@ async function backlog(rows: { boxes?: number; events?: number; checkin_days?: n
 }
 
 test("sweeps all expired rows in batches <=500, including the slot row in every pending deletion", async () => {
-  const rows = { boxes: 700, events: 1300, checkin_days: 1800, pending_boxes: 1100 };
+  const rows = { boxes: 700, events: 1300, checkin_days: 1800, diagnostics: 1200, pending_boxes: 1100 };
   const { store, sqlite, log, count, advance } = await backlog(rows);
   await store.checkin(who(0), box, T0); // Hitting the full pending list must still trigger expiry.
   for (const table of Object.keys(rows)) assert.equal(count(table), 0);

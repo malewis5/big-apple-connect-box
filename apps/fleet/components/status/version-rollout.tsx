@@ -1,16 +1,14 @@
-import { plural, type versionBreakdown } from "@/app/fleet";
+import Link from "next/link";
+import { percent, plural, type versionBreakdown } from "@/app/fleet";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@/components/ui/meter";
 import { cn } from "@/lib/utils";
-import { EmptyFleet } from "./empty-fleet";
-import { percent } from "./format";
 
 type Version = ReturnType<typeof versionBreakdown>[number];
 
 // One meter per version, newest first. Every row is a subgrid of one shared
-// grid, so the version labels, the square tracks and the right-aligned counts
-// each sit in a lane with the same vertical lines.
+// grid, so version tags, square tracks, and right-aligned counts align cleanly.
 export function VersionRollout({
   versions,
   total,
@@ -26,7 +24,7 @@ export function VersionRollout({
     <Card className={className}>
       <CardHeader>
         <CardTitle>Version rollout</CardTitle>
-        <CardDescription>Share of the fleet on each reported version, newest first.</CardDescription>
+        <CardDescription>Share of approved boxes on each reported version, newest first.</CardDescription>
         <CardAction className="flex items-center gap-2 text-[13px] text-muted-foreground">
           <span>Target</span>
           {latest ? <Badge mono>{latest}</Badge> : <Badge variant="outline">Unknown</Badge>}
@@ -34,7 +32,13 @@ export function VersionRollout({
       </CardHeader>
       <CardContent className="flex-1">
         {versions.length === 0 ? (
-          <EmptyFleet latest={latest} />
+          <p className="text-sm text-muted-foreground">
+            No approved boxes have checked in yet. Approve waiting boxes on{" "}
+            <Link href="/" className="text-foreground underline underline-offset-4">
+              Fleet
+            </Link>{" "}
+            to track version rollout here.
+          </p>
         ) : (
           <div className="grid min-w-0 grid-cols-[minmax(7.5rem,auto)_1fr_minmax(5.5rem,auto)] gap-x-4 gap-y-3">
             {versions.map((row) => (

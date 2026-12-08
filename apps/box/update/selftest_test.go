@@ -56,7 +56,8 @@ func forget(dir string) {
 // nothing. Either way the box waits a day before it tries again.
 func TestSelfTest(t *testing.T) {
 	trusting(t)
-	selfTestLimit = 500 * time.Millisecond
+	// Long enough for a copied -race test binary to start on macOS.
+	selfTestLimit = 3 * time.Second
 	t.Cleanup(func() { selfTestLimit = 12 * time.Minute })
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	for _, c := range []struct {
