@@ -218,8 +218,9 @@ func TestAutoRollbackNothingToDo(t *testing.T) {
 	}
 }
 
-// A health file the update account can't read confirms nothing, even one
-// showing a fresh ping: the release is rolled back as if there were none.
+// A health file the update account has no permission to read (v0.1.x images
+// with a 0700 measuring folder) is unobservable, not a release failure: the
+// release is kept, pending is cleared, and no strike is recorded.
 func TestAutoRollbackHealthUnreadable(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads everything")
@@ -234,9 +235,11 @@ func TestAutoRollbackHealthUnreadable(t *testing.T) {
 	if _, err := readHealthFile(health); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("error %v, want a permission error", err)
 	}
-	wakeAt(t, dir, health, t0.Add(time.Hour))
-	wakeAt(t, dir, health, t0.Add(2*time.Hour))
-	struckOut(t, dir, health, t0.Add(48*time.Hour))
+	must(t, wakeAt(t, dir, health, t0.Add(time.Hour)))
+	runs(t, dir, "v0.1.2")
+	if s := readState(dir); s.PendingTag != "" || s.Strikes["v0.1.2"] != 0 {
+		t.Errorf("state %+v, want pending cleared and 0 strikes", s)
+	}
 }
 
 // While a release is pending the box asks GitHub nothing and installs

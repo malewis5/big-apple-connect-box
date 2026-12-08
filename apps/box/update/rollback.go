@@ -86,7 +86,16 @@ func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 	// A release already struck out is one whose rollback was cut off after
 	// saving its strikes. Nothing changes that: the rollback is finished.
 	struck := s.Strikes[s.PendingTag] >= maxStrikes
-	if h, err := readHealthFile(healthPath); !struck && err == nil && pinged(h, s) {
+	h, healthErr := readHealthFile(healthPath)
+	if !struck && errors.Is(healthErr, os.ErrPermission) {
+		// Boxes flashed from v0.1.x images keep the measuring folder 0700, so
+		// the updater cannot observe health.json. Keep the release instead of
+		// rolling back and striking every update after the first v2.
+		fmt.Printf("can't read health file (%v); keeping %s\n", healthErr, s.PendingTag)
+		s.clearPending()
+		return false, nil
+	}
+	if !struck && healthErr == nil && pinged(h, s) {
 		fmt.Printf("%s has pinged since the switch; it stays\n", s.PendingTag)
 		s.clearPending()
 		return false, nil

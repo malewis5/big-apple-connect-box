@@ -105,7 +105,9 @@ func updateHealth(dir string, at time.Time, b batch, kind string) error {
 			h.LastScanOKAt = v.CompletedAt
 		}
 	case sharedPings:
-		if v.InternetOK && v.ClockSynchronized {
+		// Any ping round saved cleanly to SQLite proves the measuring program
+		// works, even during an ISP outage when internet targets don't reply.
+		if v.ClockSynchronized {
 			h.LastPingOKAt = v.At
 		}
 	}

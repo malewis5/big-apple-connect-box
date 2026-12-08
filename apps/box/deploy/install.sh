@@ -46,6 +46,11 @@ ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.ta
 # and lets the measuring account ping.
 [ -z "$root" ] || exit 0
 
+# Tighten any legacy pre-v2 scans.db* before granting the updater group access.
+for f in "/var/lib/$name"/scans.db*; do
+	[ -e "$f" ] && chmod 600 "$f"
+done
+
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"
 /usr/lib/systemd/systemd-sysctl "/usr/lib/sysctl.d/$name.conf"

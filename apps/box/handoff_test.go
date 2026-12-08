@@ -185,11 +185,14 @@ func TestHandoffAllowlistAndErrors(t *testing.T) {
 		t.Fatal(got)
 	}
 	okPing := got.LastPingOKAt
+	h.now = h.now.Add(time.Minute)
 	h.pings = map[string]error{"1.1.1.1": errors.New("private-err"), "8.8.8.8": errNoRoute}
 	must(t, runPings(dir, h))
-	if got := readHealth(t, dir); got.LastError != "network" || got.LastPingOKAt != okPing {
+	got = readHealth(t, dir)
+	if got.LastError != "network" || got.LastPingOKAt == okPing || got.LastPingOKAt != got.UpdatedAt {
 		t.Fatal(got)
 	}
+	okPing = got.LastPingOKAt
 	c := goodClient()
 	c.startErr = map[spec.TestKind]error{spec.TestUpload: errors.New("private-err 198.51.100.7")}
 	if err := run(dir, c, h); err == nil {
