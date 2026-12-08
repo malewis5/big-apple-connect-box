@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useSyncExternalStore } from "react";
 import { confirmSignup, type ConfirmState } from "../signup/actions";
 
-export type ConfirmLabels = {
+type ConfirmLabels = {
   body: string;
   button: string;
   confirming: string;

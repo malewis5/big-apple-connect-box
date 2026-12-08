@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 // The custom events the site records, as named in Vercel Web Analytics. They
 // show which calls to action people use. Custom events need a Pro or
 // Enterprise plan; on Hobby, track() records nothing and nothing breaks.
-export type TrackedEvent = "Get updates clicked" | "Watch clicked" | "Partner clicked" | "Partner email clicked" | "GitHub clicked";
+type TrackedEvent = "Get updates clicked" | "Watch clicked" | "Partner clicked" | "Partner email clicked" | "GitHub clicked";
 
 // A link that records a custom event when pressed. `place` says which copy of
 // the link it was (the header, the hero, the partner section and so on).

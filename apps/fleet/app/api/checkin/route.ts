@@ -1,4 +1,4 @@
-import { getStore } from "../../get-store.ts";
+import { getStore } from "../../store.ts";
 import { checkin } from "./checkin.ts";
 
 // POST is the only method here; Next.js answers the others with 405.

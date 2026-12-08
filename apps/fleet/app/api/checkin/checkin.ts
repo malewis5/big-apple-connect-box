@@ -1,5 +1,5 @@
-import { readBody, verifyBox } from "../auth.ts";
-import { ERRORS, type Checkin, type FleetStore, type Health } from "../../fleet-store.ts";
+import { signedBody } from "../signed.ts";
+import { ERRORS, type Checkin, type FleetStore, type Health } from "../../model.ts";
 
 // A box's check-in, about once an hour: what version it runs, how long it has
 // been up, how its last update went, and a few numbers on how it is doing.
@@ -28,7 +28,7 @@ const RESULTS = new Set([
 // Ten years, in seconds.
 const LONGEST = 315_360_000;
 // A body is two kilobytes at the most.
-export const MOST_BYTES = 2048;
+const MOST_BYTES = 2048;
 
 const whole = (value: unknown, most: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= most;
@@ -59,7 +59,7 @@ function health(value: unknown): Health | null | undefined {
 // The body as a check-in, or null unless it is exactly the fields a box
 // sends, each of the right type and size. The box's name is not among them: it
 // is the hash of the key that signed the request.
-export function parse(text: string): Checkin | null {
+function parse(text: string): Checkin | null {
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -82,10 +82,9 @@ export function parse(text: string): Checkin | null {
 // is missing, old or wrong, 400 any other body or one not sent as JSON, and
 // 503 a store that could not take it. A box can try again in an hour.
 export async function checkin(request: Request, store: FleetStore, now = Date.now()) {
-  const bytes = await readBody(request, MOST_BYTES);
-  if (!bytes) return new Response(null, { status: 413 });
-  const who = verifyBox(request, bytes, now);
-  if (!who) return new Response(null, { status: 401 });
+  const signed = await signedBody(request, MOST_BYTES, now);
+  if (signed instanceof Response) return signed;
+  const { bytes, who } = signed;
   // A web page can't make its visitors' browsers send this type unasked.
   const body =
     request.headers.get("content-type") === "application/json" ? parse(new TextDecoder().decode(bytes)) : null;

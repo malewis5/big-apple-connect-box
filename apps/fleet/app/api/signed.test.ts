@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readBody, verifyBox } from "./auth.ts";
-import { newBox, signed } from "./signed-request.ts";
+import { readBody, verifyBox } from "./signed.ts";
+import { newBox, signed } from "../../fixtures/signed-request.ts";
 
 const NOW = 1_796_684_400_000;
 const body = '{"version":"v0.1.6","uptime_s":7200,"last_result":"up to date"}';

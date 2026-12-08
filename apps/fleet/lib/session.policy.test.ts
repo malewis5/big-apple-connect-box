@@ -28,8 +28,8 @@ test("only lib/session.ts reads the session on the server, and it goes through R
   for (const path of files.filter((file) => file !== "lib/session.ts")) assert.doesNotMatch(read(path), /\bgetSession\(/, path);
   const session = read("lib/session.ts");
   assert.match(session, /import \{ cache \} from "react"/);
-  assert.match(session, /memo\(async/);
-  assert.match(session, /export const currentSession = readSession\(\)/);
+  assert.match(session, /cache\(async/);
+  assert.match(session, /const currentSession = readSession\(\)/);
   assert.match(session, /export const freshSession = readSession\(\{ disableCookieCache: true \}\)/);
 });
 
@@ -44,6 +44,10 @@ test("every page reads the session through requireOperator before it reads the s
 
 test("the buttons that change the fleet read the session from the database, not the cookie cache", () => {
   const actions = read("app/pending-actions.ts");
-  assert.match(actions, /freshSession/);
+  assert.match(actions, /read: ReadSession = freshSession/);
+  assert.doesNotMatch(actions, /^\s*"use server"/); // The injectable helper is not callable over the network.
+  for (const action of ["approve", "dismiss"]) {
+    assert.match(actions, new RegExp(`${action}Box\\(form: FormData\\) \\{\\s*"use server";\\s*await decide\\("${action}", form\\)`));
+  }
   assert.doesNotMatch(actions, /currentSession/);
 });

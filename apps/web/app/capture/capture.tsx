@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 const BoxScene = dynamic(() => import("./box-scene"), { ssr: false });
 
 // CSS pixels; the canvas renders at twice this.
-export const SIZE = 1440;
+const SIZE = 1440;
 
 declare global {
   interface Window {

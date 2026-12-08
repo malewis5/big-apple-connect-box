@@ -2,12 +2,13 @@
   "name": "fleet",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./loader/register.mjs --test"
+    "test": "node --import ./loader.mjs --test"
   },
   "dependencies": {
     "@aws-sdk/dsql-signer": "^3.1185.0",

@@ -8,9 +8,9 @@ import { SIGNUP_ROLES, type SignupRole } from "../site";
 // server when the page loads, and doesn't end up in logs or Referer headers.
 
 // How long a link works, in milliseconds. The email and the confirm page say 7 days.
-export const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
-export type SignupClaim = { email: string; role: SignupRole | "" };
+type SignupClaim = { email: string; role: SignupRole | "" };
 
 function signature(body: string, secret: string) {
   return createHmac("sha256", secret).update(body).digest("base64url");

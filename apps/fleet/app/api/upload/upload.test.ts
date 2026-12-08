@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 import { MemoryStore } from "../../memory-store.ts";
-import type { FleetStore } from "../../fleet-store.ts";
-import { sha256 } from "../auth.ts";
-import { newBox, signed } from "../signed-request.ts";
-import { MOST_BYTES, upload } from "./upload.ts";
+import type { FleetStore } from "../../model.ts";
+import { sha256 } from "../signed.ts";
+import { newBox, signed } from "../../../fixtures/signed-request.ts";
+import { keepBatch, MOST_BYTES, upload } from "./upload.ts";
 
 const NOW = Date.parse("2026-12-07T18:13:44Z");
 const batch = gzipSync(JSON.stringify({ schema: 1, kind: "pings", at: "2026-12-07T18:00:00Z" }));
@@ -109,4 +109,16 @@ test("a box that checks in and then is approved can upload", async () => {
   await store.checkin(box, { version: "v0.1.6", uptime_s: 1, last_result: "", health: null }, new Date(NOW));
   await store.approve(box.key, new Date(NOW));
   assert.equal((await send(store, box)).status, 204);
+});
+
+test("writes a batch to a private store, over a file of the same name, with no random suffix and no token", async () => {
+  const calls: unknown[][] = [];
+  await keepBatch("batches/a/b.json.gz", new Uint8Array([0x1f, 0x8b, 1]), async (...args) => void calls.push(args));
+  assert.equal(calls.length, 1);
+  const [path, body, options] = calls[0] as [string, Buffer, Record<string, unknown>];
+  assert.equal(path, "batches/a/b.json.gz");
+  assert.deepEqual([...body], [0x1f, 0x8b, 1]);
+  assert.deepEqual(options, { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/gzip" });
+  // It is never given a token: the SDK signs in with OIDC.
+  assert.ok(!("token" in options));
 });

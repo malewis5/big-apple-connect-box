@@ -9,10 +9,8 @@
 // email that is an operator already. Sign-up on the site is off, so this is the
 // only way in.
 import { AUTH_SCHEMA } from "../lib/auth-schema.ts";
-import { getAuth } from "../lib/auth.ts";
-import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool } from "../app/dsql-pool.ts";
-import { retryConflicts } from "../app/dsql-store.ts";
-import { createOperator } from "../lib/operator.ts";
+import { createOperator, getAuth } from "../lib/auth.ts";
+import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool, retryConflicts } from "../app/dsql.ts";
 
 // A line from the terminal, with nothing echoed. Piped in, it is the first line.
 async function secret(question: string) {

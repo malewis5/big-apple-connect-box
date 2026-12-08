@@ -2,29 +2,21 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getAuth } from "./auth.ts";
-import { operatorOrNull, type ReadSession } from "./operator.ts";
 
-// A session lookup for a request: its headers first, because that is what
-// makes a page wait for a request and not be built before there is one. Wrapped
-// by React's `cache`, so however many parts of a page ask, Better Auth is asked
-// once for the render. `memo` is for the tests.
-export const readSession = (query?: { disableCookieCache: true }, memo: typeof cache = cache): ReadSession =>
-  memo(async () => {
-    const sent = await headers();
+type Session = { user: { id: string; email: string } } | null;
+export type ReadSession = () => Promise<Session>;
+
+// Deduplicate within a render, never across requests. Mutations bypass the signed cookie cache.
+const readSession = (query?: { disableCookieCache: true }): ReadSession =>
+  cache(async () => {
+    const sent = await headers(); // Wait for a request before initializing a production database.
     return getAuth().api.getSession({ headers: sent, query });
   });
-
-// For pages. It may answer from the signed cookie, which is good for five
-// minutes (lib/auth.ts), and so costs no database call on most requests.
-export const currentSession = readSession();
-
-// For what changes the fleet: the session as the database has it now.
+const currentSession = readSession();
 export const freshSession = readSession({ disableCookieCache: true });
 
-// The operator who is signed in, or off to the sign-in page. Every page asks
-// this before it reads the store. `read` is for the tests.
 export async function requireOperator(read: ReadSession = currentSession) {
-  const operator = await operatorOrNull(read);
+  const operator = (await read())?.user;
   if (!operator) redirect("/sign-in");
   return operator;
 }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryStore } from "../../memory-store.ts";
-import type { FleetStore } from "../../fleet-store.ts";
-import { newBox, signed } from "../signed-request.ts";
+import type { FleetStore } from "../../model.ts";
+import { newBox, signed } from "../../../fixtures/signed-request.ts";
 import { checkin } from "./checkin.ts";
 
 const NOW = Date.parse("2026-12-07T18:13:44Z");
