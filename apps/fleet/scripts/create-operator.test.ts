@@ -10,6 +10,7 @@ const root = new URL("..", import.meta.url).pathname;
 function run(...args: string[]) {
   const env = { ...process.env };
   delete env.DSQL_CLUSTER_ENDPOINT;
+  delete env.PGHOST;
   delete env.NODE_OPTIONS;
   return spawnSync(process.execPath, ["scripts/create-operator.ts", ...args], { cwd: root, env, encoding: "utf8" });
 }
@@ -24,6 +25,6 @@ test("with no email it prints the usage and exits 2, under plain Node", () => {
 test("with no cluster it says so and exits 2, and makes nothing", () => {
   const { status, stderr } = run("owner@example.com");
   assert.doesNotMatch(stderr, /ERR_MODULE_NOT_FOUND|Cannot find module/);
-  assert.match(stderr, /DSQL_CLUSTER_ENDPOINT is not set/);
+  assert.match(stderr, /DSQL_CLUSTER_ENDPOINT \(or PGHOST\) is not set/);
   assert.equal(status, 2);
 });

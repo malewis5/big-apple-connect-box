@@ -10,7 +10,7 @@
 // only way in.
 import { AUTH_SCHEMA } from "../lib/auth-schema.ts";
 import { getAuth } from "../lib/auth.ts";
-import { getDsqlPool } from "../app/dsql-pool.ts";
+import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool } from "../app/dsql-pool.ts";
 import { retryConflicts } from "../app/dsql-store.ts";
 import { createOperator } from "../lib/operator.ts";
 
@@ -43,8 +43,8 @@ if (!email) {
   console.error('Usage: node --env-file=.env.local scripts/create-operator.ts <email> ["Name"]');
   process.exit(2);
 }
-if (!process.env.DSQL_CLUSTER_ENDPOINT) {
-  console.error("DSQL_CLUSTER_ENDPOINT is not set. This makes the operator in the real database; see the README.");
+if (!dsqlHost()) {
+  console.error(`${DSQL_HOST_MISSING}. This makes the operator in the real database; see the README.`);
   process.exit(2);
 }
 

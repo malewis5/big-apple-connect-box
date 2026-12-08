@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { nextCookies } from "better-auth/next-js";
-import { getDsqlPool } from "../app/dsql-pool.ts";
+import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool } from "../app/dsql-pool.ts";
 import { background } from "./background.ts";
 import { createOperator } from "./operator.ts";
 
@@ -48,8 +48,8 @@ const kept = globalThis as { fleetAuth?: Auth; fleetDevOperator?: Promise<unknow
 
 export function getAuth(): Auth {
   if (kept.fleetAuth) return kept.fleetAuth;
-  if (process.env.DSQL_CLUSTER_ENDPOINT) return (kept.fleetAuth = createAuth(getDsqlPool() as never));
-  if (process.env.NODE_ENV === "production") throw new Error("DSQL_CLUSTER_ENDPOINT is not set");
+  if (dsqlHost()) return (kept.fleetAuth = createAuth(getDsqlPool() as never));
+  if (process.env.NODE_ENV === "production") throw new Error(DSQL_HOST_MISSING);
   const auth = (kept.fleetAuth = createAuth(memoryAdapter(emptyTables())));
   const [email, password] = [process.env.FLEET_DEV_EMAIL, process.env.FLEET_DEV_PASSWORD];
   if (email && password) kept.fleetDevOperator = createOperator(auth, { email, name: "Operator", password }).catch(() => {});

@@ -140,6 +140,7 @@ test("a session ended in the database still works from its cookie for pages, and
 test("with no cluster, the dev operator can sign in as soon as the auth is ready", async () => {
   const env = { ...process.env };
   delete process.env.DSQL_CLUSTER_ENDPOINT;
+  delete process.env.PGHOST;
   process.env.FLEET_DEV_EMAIL = "dev@example.com";
   process.env.FLEET_DEV_PASSWORD = PASSWORD;
   try {

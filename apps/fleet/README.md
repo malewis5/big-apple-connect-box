@@ -36,8 +36,10 @@ doing. It has two kinds of address, kept apart:
 | Variable | What it is |
 | --- | --- |
 | `AWS_ROLE_ARN` | The IAM role that the project's Vercel OIDC token may assume. Not a secret |
-| `AWS_REGION` | The region of the cluster; set it in the project, because Vercel's own value follows the function. Not a secret |
-| `DSQL_CLUSTER_ENDPOINT` | The cluster's host name. Not a secret |
+| `AWS_REGION` | The region of the cluster. Vercel's Aurora DSQL integration sets it; if it is ever set by hand, use the cluster's region, because Vercel's own value follows the function. Not a secret |
+| `PGHOST` | The cluster's host name, as Vercel's Aurora DSQL integration sets it. Not a secret |
+| `DSQL_CLUSTER_ENDPOINT` | The same, if you would rather name it yourself; it wins over `PGHOST`. Not a secret |
+| `PGUSER`, `PGDATABASE`, `PGPORT` | Also from the integration. Without them: `admin`, `postgres` and `5432` |
 | `BETTER_AUTH_SECRET` | A long random string that signs the session cookie. It is the one secret here, and no store's credential. Make it with `openssl rand -base64 32` and keep it sensitive |
 | `BETTER_AUTH_URL` | The address of this app, for example `https://fleet.bigappleconnect.com` |
 
@@ -72,7 +74,7 @@ response has gone (Better Auth's `backgroundTasks`) runs in Next.js's `after`.
 
 ## Local work
 
-With no `DSQL_CLUSTER_ENDPOINT`, `next dev` keeps the fleet and the operators in
+With neither `DSQL_CLUSTER_ENDPOINT` nor `PGHOST`, `next dev` keeps the fleet and the operators in
 memory. Set `FLEET_DEV_EMAIL` and `FLEET_DEV_PASSWORD` to get an operator to sign
 in as; they are forgotten when the server stops. `/api/upload` needs
 `vercel env pull` for the Blob store. A production start without the cluster is

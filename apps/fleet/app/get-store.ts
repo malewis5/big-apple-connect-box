@@ -1,4 +1,4 @@
-import { getDsqlPool } from "./dsql-pool.ts";
+import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool } from "./dsql-pool.ts";
 import { DsqlStore } from "./dsql-store.ts";
 import type { FleetStore } from "./fleet-store.ts";
 import { MemoryStore } from "./memory-store.ts";
@@ -11,7 +11,7 @@ const kept = globalThis as { fleetStore?: FleetStore };
 
 export function getStore(): FleetStore {
   if (kept.fleetStore) return kept.fleetStore;
-  if (process.env.DSQL_CLUSTER_ENDPOINT) return (kept.fleetStore = new DsqlStore(getDsqlPool()));
-  if (process.env.NODE_ENV === "production") throw new Error("DSQL_CLUSTER_ENDPOINT is not set");
+  if (dsqlHost()) return (kept.fleetStore = new DsqlStore(getDsqlPool()));
+  if (process.env.NODE_ENV === "production") throw new Error(DSQL_HOST_MISSING);
   return (kept.fleetStore = new MemoryStore());
 }
