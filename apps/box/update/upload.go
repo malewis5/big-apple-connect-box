@@ -35,7 +35,7 @@ func UploadOutbox(dir, outboxDir, uploadURL string) error {
 	sort.Strings(names)
 	var errs []error
 	for _, name := range names {
-		status, sent, err := upload(dir, name, uploadURL)
+		status, err := upload(dir, name, uploadURL)
 		switch {
 		case status == 0 && err != nil:
 			// The page wasn't reached: the rest wouldn't be either.
@@ -45,35 +45,40 @@ func UploadOutbox(dir, outboxDir, uploadURL string) error {
 			return errors.Join(errs...)
 		case err != nil:
 			errs = append(errs, err)
-		default:
-			if err := remove(name, sent); err != nil {
-				errs = append(errs, err)
-			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// upload sends the plain file at path and returns the page's answer, and
-// the file it sent. A status of 0 means the page wasn't asked.
-func upload(dir, path, uploadURL string) (int, os.FileInfo, error) {
+// upload sends the plain file at path, deletes it once the page has kept
+// it (200 or 204), and returns the page's status. Keeping f open until
+// remove finishes prevents the filesystem from reusing the inode if the
+// file is unlinked and replaced while it is being sent. A status of 0
+// means the page wasn't asked.
+func upload(dir, path, uploadURL string) (int, error) {
 	f, sent, err := openRegular(path)
 	if err != nil {
-		return -1, nil, err // gone, unreadable or not a file: no fault of the page
+		return -1, err // gone, unreadable or not a file: no fault of the page
 	}
+	defer f.Close()
 	body, err := io.ReadAll(io.LimitReader(f, uploadLimit+1))
-	f.Close()
 	if err != nil {
-		return -1, nil, err
+		return -1, err
 	}
 	if len(body) > uploadLimit {
-		return -1, nil, fmt.Errorf("%s: larger than %d bytes", filepath.Base(path), uploadLimit)
+		return -1, fmt.Errorf("%s: larger than %d bytes", filepath.Base(path), uploadLimit)
 	}
 	status, err := post(dir, uploadURL, "application/gzip", body)
-	if err != nil && status != 0 {
-		err = fmt.Errorf("%s: %w", filepath.Base(path), err)
+	if err != nil {
+		if status != 0 {
+			err = fmt.Errorf("%s: %w", filepath.Base(path), err)
+		}
+		return status, err
 	}
-	return status, sent, err
+	if status == http.StatusAccepted {
+		return status, nil
+	}
+	return status, remove(path, sent)
 }
 
 // remove deletes the file at path once the page has kept it, but only if

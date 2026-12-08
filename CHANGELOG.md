@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.6...v0.1.7) (2026-12-08)
+
+
+### Bug Fixes
+
+* **box:** keep outbox file open during upload to prevent inode reuse ([#126](https://github.com/malewis5/big-apple-connect-box/issues/126)) ([494a385](https://github.com/malewis5/big-apple-connect-box/commit/494a38518bb0f02b3001bb85ef8f64d7f4ded1af))
+
 ## [0.1.6](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.5...v0.1.6) (2026-12-08)
 
 
