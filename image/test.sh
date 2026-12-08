@@ -47,7 +47,7 @@ check "the program is in the factory folder" test -x "$program"
 # other program would leave every box flashed from this image dead.
 check "the program is for 64-bit ARM" test "$(od -An -tx1 -j18 -N1 "$program" | tr -d ' ')" = b7
 check "updater belongs to the handoff group" grep -Fxq "m $name-update $name" usr/lib/sysusers.d/$name.conf
-check "the outbox is writable by that group only" grep -Fxq "d /var/lib/$name/outbox 0770 $name $name -" usr/lib/tmpfiles.d/$name.conf
+check "the outbox is writable by that group only" grep -Fxq "d /var/lib/$name/outbox 2770 $name $name -" usr/lib/tmpfiles.d/$name.conf
 check "the file that lets the program ping" test -f usr/lib/sysctl.d/$name.conf
 # systemd makes the accounts only on a boot it takes for the first since
 # /usr changed. This file would tell it there is nothing to do.
