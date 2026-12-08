@@ -11,6 +11,10 @@
       "outputs": ["bin/**"],
       "tags": ["ci"]
     },
+    "cli#build": {
+      "outputs": ["bin/**"],
+      "tags": ["ci"]
+    },
     "lint": {
       "tags": ["ci"]
     },
