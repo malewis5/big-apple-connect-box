@@ -91,7 +91,7 @@ func TestCheckIn(t *testing.T) {
 	dir := t.TempDir()
 	state{LastResult: "up to date"}.write(dir)
 	for range 2 {
-		if err := checkIn(dir, url, filepath.Join(dir, "no-health.json"), "v0.1.3", 1234); err != nil {
+		if _, err := checkIn(dir, url, filepath.Join(dir, "no-health.json"), "v0.1.3", 1234); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestCheckInAnswers(t *testing.T) {
 		ok     bool
 	}{{204, true}, {202, true}, {200, true}, {400, false}, {401, false}, {413, false}, {500, false}} {
 		url := fleet(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(c.status) })
-		if err := checkIn(t.TempDir(), url, "", "v0.1.3", 1); (err == nil) != c.ok {
+		if _, err := checkIn(t.TempDir(), url, "", "v0.1.3", 1); (err == nil) != c.ok {
 			t.Errorf("%d: error %v", c.status, err)
 		}
 	}
@@ -190,11 +190,11 @@ func TestCheckInFollowsNoRedirect(t *testing.T) {
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 	})
-	if err := checkIn(t.TempDir(), url, "", "v0.1.3", 1234); err == nil {
+	if _, err := checkIn(t.TempDir(), url, "", "v0.1.3", 1234); err == nil {
 		t.Error("no error from a redirect")
 	}
 	plain := "http" + strings.TrimPrefix(url, "https")
-	if err := checkIn(t.TempDir(), plain, "", "v0.1.3", 1234); err == nil || !strings.Contains(err.Error(), "not HTTPS") {
+	if _, err := checkIn(t.TempDir(), plain, "", "v0.1.3", 1234); err == nil || !strings.Contains(err.Error(), "not HTTPS") {
 		t.Errorf("error %v, want a refusal of plain HTTP", err)
 	}
 }
@@ -253,7 +253,7 @@ func TestCheckInHygiene(t *testing.T) {
 	})
 	dir := t.TempDir()
 	state{LastResult: "dial tcp 192.168.0.1:443: refused"}.write(dir)
-	if err := checkIn(dir, url, "", "v0.1.3", 1); err != nil {
+	if _, err := checkIn(dir, url, "", "v0.1.3", 1); err != nil {
 		t.Fatal(err)
 	}
 	for phrase := range results {
@@ -263,7 +263,33 @@ func TestCheckInHygiene(t *testing.T) {
 	if len(got) != 1+len(results) || !strings.Contains(got[0], `"last_result":""`) || strings.Contains(got[0], "192.168") {
 		t.Errorf("sent %q, want the damaged result as \"\" and every phrase as it is", got)
 	}
-	if err := checkIn(dir, url, "", strings.Repeat("v", checkinBodyLimit), 1); err == nil || len(got) != 1+len(results) {
+	if _, err := checkIn(dir, url, "", strings.Repeat("v", checkinBodyLimit), 1); err == nil || len(got) != 1+len(results) {
 		t.Errorf("error %v, %d sent: want an oversized check-in refused unsent", err, len(got))
+	}
+}
+
+// CheckIn reports a box the page knows (200 or 204) as approved, and
+// anything else, pending (202) included, as not.
+func TestCheckInApproved(t *testing.T) {
+	status := 0
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.WriteHeader(status)
+	})
+	dir := t.TempDir()
+	for _, c := range []struct {
+		status int
+		want   bool
+	}{{204, true}, {200, true}, {202, false}, {403, false}, {401, false}, {500, false}} {
+		status = c.status
+		if got := CheckIn(dir, url, "", "v0.1.3", 60); got != c.want {
+			t.Errorf("%d: approved %v, want %v", c.status, got, c.want)
+		}
+	}
+	if CheckIn(dir, "", "", "v0.1.3", 60) || CheckIn(dir, url, "", "dev", 60) {
+		t.Error("approved with nobody told")
+	}
+	if CheckIn(dir, "http"+strings.TrimPrefix(url, "https"), "", "v0.1.3", 60) {
+		t.Error("approved when the page wasn't reached")
 	}
 }

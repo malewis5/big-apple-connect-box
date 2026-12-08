@@ -38,14 +38,18 @@ var results = map[string]bool{
 // how the page tells boxes apart. Nothing in it says whose box it is or
 // where. The fleet page is only told: a check-in that fails is logged, and
 // that is all. With no address, or a version that isn't a release, nobody
-// is told.
-func CheckIn(dir, url, healthPath, version string, uptime int) {
+// is told. It reports whether the page knows this box (200 or 204): only
+// then is the outbox worth sending.
+func CheckIn(dir, url, healthPath, version string, uptime int) (approved bool) {
 	if url == "" || !releaseTag.MatchString(version) {
-		return
+		return false
 	}
-	if err := checkIn(dir, url, healthPath, inUse(dir, version), uptime); err != nil {
+	status, err := checkIn(dir, url, healthPath, inUse(dir, version), uptime)
+	if err != nil {
 		log.Printf("check-in failed: %v", err)
+		return false
 	}
+	return status == http.StatusOK || status == http.StatusNoContent
 }
 
 // inUse returns the version the box runs: the release that stable points
@@ -60,7 +64,7 @@ func inUse(dir, version string) string {
 	return version
 }
 
-func checkIn(dir, url, healthPath, version string, uptime int) error {
+func checkIn(dir, url, healthPath, version string, uptime int) (int, error) {
 	result := readState(dir).LastResult
 	if !results[result] {
 		result = ""
@@ -72,10 +76,9 @@ func checkIn(dir, url, healthPath, version string, uptime int) error {
 		Health     *health `json:"health"`
 	}{version, min(max(uptime, 0), maxUptime), result, readHealth(healthPath)})
 	if len(body) > checkinBodyLimit {
-		return fmt.Errorf("a check-in of %d bytes is over the fleet page's %d", len(body), checkinBodyLimit)
+		return 0, fmt.Errorf("a check-in of %d bytes is over the fleet page's %d", len(body), checkinBodyLimit)
 	}
-	_, err := post(dir, url, "application/json", body)
-	return err
+	return post(dir, url, "application/json", body)
 }
 
 // post sends body to url, signed with the box's key, and returns the

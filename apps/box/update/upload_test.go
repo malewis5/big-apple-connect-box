@@ -2,6 +2,7 @@ package update
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -181,5 +182,67 @@ func TestUploadOutboxReplacedMeanwhile(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "1-scan.json.gz")); string(got) != "newer" {
 		t.Errorf("outbox file %q, want the newer one kept", got)
+	}
+}
+
+// The page answers an unapproved box's upload 403 as well: like 202, it
+// stops at the first file, deletes nothing and is no error, so a box not
+// yet approved never sends the rest of a full outbox.
+func TestUploadOutboxForbidden(t *testing.T) {
+	calls := 0
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusForbidden)
+	})
+	var names []string
+	for i := range 100 {
+		names = append(names, fmt.Sprintf("%013d-pings.json.gz", 1796666400000+i))
+	}
+	dir := outbox(t, names...)
+	if err := UploadOutbox(t.TempDir(), dir, url); err != nil {
+		t.Errorf("error %v, want none for 403", err)
+	}
+	if calls != 1 || len(left(t, dir)) != 100 {
+		t.Errorf("%d calls, %d files left: want one call and all 100 kept", calls, len(left(t, dir)))
+	}
+}
+
+// What an update wake does, check-in then outbox, against a page that has
+// not approved the box and then has: while pending (202) nothing of the
+// outbox is sent, and once approved (204) it drains.
+func TestPendingBoxSendsNoOutbox(t *testing.T) {
+	approved, uploads := false, 0
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		switch {
+		case r.URL.Path == "/api/upload" && !approved:
+			uploads++
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Path == "/api/upload":
+			uploads++
+			w.WriteHeader(http.StatusNoContent)
+		case !approved:
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	upload := strings.TrimSuffix(url, "/api/checkin") + "/api/upload"
+	dir, box := outbox(t, "1-scan.json.gz", "2-pings.json.gz", "3-pings.json.gz"), t.TempDir()
+	wake := func() {
+		if CheckIn(box, url, "", "v0.1.3", 60) {
+			if err := UploadOutbox(box, dir, upload); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	wake()
+	if uploads != 0 || len(left(t, dir)) != 3 {
+		t.Errorf("pending: %d uploads, left %q: want none sent and all kept", uploads, left(t, dir))
+	}
+	approved = true
+	wake()
+	if uploads != 3 || len(left(t, dir)) != 0 {
+		t.Errorf("approved: %d uploads, left %q: want all three sent and deleted", uploads, left(t, dir))
 	}
 }

@@ -104,13 +104,16 @@ func start(args []string) error {
 		// may come before: one that crashed or hung there would make that
 		// release the last the box ever took. The fleet page is told
 		// afterwards, of the result just saved, whether the update worked
-		// or not. An uptime that can't be read is 0. The outbox goes last;
-		// what goes wrong with it is only logged.
+		// or not. An uptime that can't be read is 0. The outbox goes last,
+		// and only when the page answered that it knows this box: one still
+		// waiting to be approved sends none of it. What goes wrong with it
+		// is only logged.
 		err := runUpdate(".", healthPath, update.Repo{Name: repo, ID: repoID, OwnerID: ownerID}, version)
 		up, _ := uptime(system{})
-		checkIn(".", checkinURL, healthPath, version, int(up))
-		if err := uploadOutbox(".", outboxPath, uploadURL(checkinURL)); err != nil {
-			log.Printf("upload failed: %v", err)
+		if checkIn(".", checkinURL, healthPath, version, int(up)) {
+			if err := uploadOutbox(".", outboxPath, uploadURL(checkinURL)); err != nil {
+				log.Printf("upload failed: %v", err)
+			}
 		}
 		return err
 	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":

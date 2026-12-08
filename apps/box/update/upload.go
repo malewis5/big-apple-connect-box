@@ -17,11 +17,11 @@ const uploadLimit = 512 << 10
 
 // UploadOutbox sends each file in outboxDir to the fleet page at uploadURL,
 // oldest first, signed with the box's key in dir. A file is deleted only
-// once the page has kept it (200 or 204). The page answers 202 to a box it
-// has not been told to trust yet, and keeps nothing from it, so every file
-// stays and the rest are not sent. A file the page refuses stays too, and
-// the rest are still sent; trouble reaching the page stops it. With no
-// address nothing is sent.
+// once the page has kept it (200 or 204). A box the page has not been told
+// to trust yet is answered 202 or 403 and nothing of it is kept, so every
+// file stays and the rest are not sent. Another file the page refuses
+// stays too, and the rest are still sent; trouble reaching the page stops
+// it. With no address nothing is sent.
 func UploadOutbox(dir, outboxDir, uploadURL string) error {
 	if uploadURL == "" {
 		return nil
@@ -40,10 +40,11 @@ func UploadOutbox(dir, outboxDir, uploadURL string) error {
 		case status == 0 && err != nil:
 			// The page wasn't reached: the rest wouldn't be either.
 			return errors.Join(append(errs, err)...)
+		case status == http.StatusAccepted || status == http.StatusForbidden:
+			// Not approved: the rest would be refused the same way.
+			return errors.Join(errs...)
 		case err != nil:
 			errs = append(errs, err)
-		case status == http.StatusAccepted:
-			return errors.Join(errs...)
 		default:
 			if err := remove(name, sent); err != nil {
 				errs = append(errs, err)

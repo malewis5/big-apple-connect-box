@@ -367,7 +367,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 	failed := errors.New("the update failed")
 	updated := false
 	runUpdate = func(string, string, update.Repo, string) error { updated = true; return failed }
-	checkIn = func(string, string, string, string, int) {}
+	checkIn = func(string, string, string, string, int) bool { return false }
 	if err := start([]string{"update"}); !updated || err != failed {
 		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
 	}
@@ -375,7 +375,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 	// A check-in that never returns: the update is done when it starts.
 	updated = false
 	entered, release, done := make(chan bool), make(chan bool), make(chan bool)
-	checkIn = func(string, string, string, string, int) { entered <- updated; <-release }
+	checkIn = func(string, string, string, string, int) bool { entered <- updated; <-release; return false }
 	go func() { start([]string{"update"}); close(done) }()
 	if !<-entered {
 		t.Error("the check-in ran before the updater had finished")
@@ -385,7 +385,7 @@ func TestUpdateRunsBeforeCheckIn(t *testing.T) {
 
 	// One that panics: the same.
 	updated = false
-	checkIn = func(string, string, string, string, int) {
+	checkIn = func(string, string, string, string, int) bool {
 		if !updated {
 			t.Error("the check-in ran before the updater had finished")
 		}
@@ -428,7 +428,8 @@ func TestUploadURL(t *testing.T) {
 }
 
 // An update wake hands the upload the outbox and the upload address, after
-// the check-in, and an upload that fails doesn't fail the wake.
+// a check-in the page approved, and an upload that fails doesn't fail the
+// wake.
 func TestUpdateUploadsLast(t *testing.T) {
 	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
 	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
@@ -438,7 +439,10 @@ func TestUpdateUploadsLast(t *testing.T) {
 		steps = append(steps, "update "+health)
 		return nil
 	}
-	checkIn = func(dir, url, health, _ string, _ int) { steps = append(steps, "check-in "+url+" "+health) }
+	checkIn = func(dir, url, health, _ string, _ int) bool {
+		steps = append(steps, "check-in "+url+" "+health)
+		return true
+	}
 	uploadOutbox = func(dir, outbox, url string) error {
 		steps = append(steps, "upload "+outbox+" "+url)
 		return errors.New("unreachable")
@@ -453,5 +457,22 @@ func TestUpdateUploadsLast(t *testing.T) {
 	}
 	if !reflect.DeepEqual(steps, want) {
 		t.Errorf("steps %q\nwant %q", steps, want)
+	}
+}
+
+// A box the page has not approved, or that couldn't check in, sends none of
+// its outbox: the wake ends after the check-in.
+func TestUpdateUploadsOnlyWhenApproved(t *testing.T) {
+	oldRun, oldCheckIn, oldUpload, oldURL := runUpdate, checkIn, uploadOutbox, checkinURL
+	t.Cleanup(func() { runUpdate, checkIn, uploadOutbox, checkinURL = oldRun, oldCheckIn, oldUpload, oldURL })
+	checkinURL = "https://fleet.example/api/checkin"
+	runUpdate = func(string, string, update.Repo, string) error { return nil }
+	checkIn = func(string, string, string, string, int) bool { return false }
+	uploadOutbox = func(string, string, string) error {
+		t.Error("the outbox was sent by a box that is not approved")
+		return nil
+	}
+	if err := start([]string{"update"}); err != nil {
+		t.Errorf("error %v, want none", err)
 	}
 }

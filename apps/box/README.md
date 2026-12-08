@@ -82,6 +82,9 @@ good:
 - **The box's key:** `/var/lib/big-apple-connect-box-update/key` holds the
   Ed25519 seed that signs every check-in and upload; the box id is the
   SHA-256 of its public key. Delete it and the box is a new box.
+- **The outbox waits for approval:** a wake sends `outbox/` only after a
+  check-in the fleet answered `200` or `204`. A box still pending (`202`, or
+  `403` to an upload) sends none of it and keeps every file.
 
 ## What a scan records
 

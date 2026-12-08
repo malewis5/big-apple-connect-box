@@ -9,12 +9,15 @@
 # REPO's releases are cut by hand while this runs: the script says when it
 # waits for N1, BAD (a release whose self-test fails) and N3. FLEET is the
 # fleet's address (https://fleet.bigappleconnect.com), signed in to as the
-# operator FLEET_EMAIL with FLEET_PASSWORD; the script says when to approve the
-# box there. It prints ok or FAIL for each check and exits 1 if any failed.
+# operator FLEET_EMAIL with FLEET_PASSWORD, taken from the environment and
+# never put in a command's arguments; the script says when to approve the box
+# there, and waits for that at most APPROVE_WAIT seconds (30 minutes). It
+# prints ok or FAIL for each check and exits 1 if any failed.
 set -u
 [ $# -eq 7 ] || { echo "usage: $0 NAME REPO N N1 BAD N3 FLEET" >&2; exit 2; }
 name=$1 repo=$2 n=$3 n1=$4 bad=$5 n3=$6 fleet=${7%/}
 : "${FLEET_EMAIL:?set FLEET_EMAIL to the fleet operator}" "${FLEET_PASSWORD:?set FLEET_PASSWORD}"
+approve_wait=${APPROVE_WAIT:-1800}
 pi=$(dirname "$0")/pi.sh
 measures=big-apple-connect-box updates=big-apple-connect-box-update # the box's two accounts
 dir=/var/lib/$updates
@@ -28,9 +31,20 @@ check() { what=$1 && shift; if "$@"; then echo "ok    $what"; else echo "FAIL  $
 box() { "$pi" run "$name" sh -c "$1" 2>/dev/null; }
 # Runs the program's update command as the update account, as its unit does.
 as_updater() { box "cd $dir && runuser -u $updates -- stable/$measures update $1"; }
-# Wakes the update unit, with the time of its once-a-day look set back first.
+# A box waits its turn, up to 47 hours from when it first sees a release
+# (the stagger). The rehearsal can't wait that long, so it says each release
+# was first seen long ago: long_seen TAG makes it the one seen, and a wake
+# moves the sighting of the one already seen back to 2000.
+long_ago=2000-01-01T00:00:00Z
+long_seen() {
+	box "perl -pi -e 's/\"first_seen_(tag|at)\":\"[^\"]*\",?//g;
+		s/^\{/{\"first_seen_tag\":\"$1\",\"first_seen_at\":\"$long_ago\",/; s/,\}/}/' $dir/state.json"
+}
+# Wakes the update unit, with the time of its once-a-day look, and of the
+# sighting its turn counts from, set back first.
 wake() {
-	box "sed -i 's/\"last_check\":\"[^\"]*\"/\"last_check\":\"2000-01-01T00:00:00Z\"/' $dir/state.json"
+	box "sed -i 's/\"last_check\":\"[^\"]*\"/\"last_check\":\"$long_ago\"/;
+		s/\"first_seen_at\":\"[^\"]*\"/\"first_seen_at\":\"$long_ago\"/' $dir/state.json"
 	"$pi" wake "$name" >/dev/null 2>&1
 }
 on() { [ "$(box "readlink $dir/stable")" = "$1" ]; }
@@ -54,40 +68,64 @@ writes_outbox() { box "runuser -u $updates -- test -w $data/outbox"; }
 # then how many lines of the kernel's lists it read: a number alone is none.
 sockets="awk -v a=\$(id -u $measures) -v b=\$(id -u $updates) '\$8 == a || \$8 == b; END { print NR }' \
 	/proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6"
-# The box's id: the SHA-256 of the Ed25519 public key whose seed is in key.
+# The box's id: the SHA-256 of its Ed25519 public key. It is worked out in the
+# box, from the seed in key, which goes through pipes there and never leaves
+# it: only the id does. (The bytes before the seed make it a PKCS#8 key.)
 box_id() {
-	node -e 'const c = require("node:crypto");
-		const seed = Buffer.from(process.argv[1], "hex");
-		const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
-		const key = c.createPublicKey(c.createPrivateKey({ key: der, format: "der", type: "pkcs8" }));
-		console.log(c.createHash("sha256").update(key.export({ format: "der", type: "spki" }).subarray(-32)).digest("hex"));' \
-		"$(box "cat $dir/key")"
+	box "{ printf 302e020100300506032b657004220420; cat $dir/key; } | perl -ne 'chomp; print pack(\"H*\", \$_)' |
+		openssl pkey -inform DER -pubout -outform DER | tail -c 32 | sha256sum | cut -c1-64"
 }
-# Prints a fleet page, signed in with Better Auth as the operator.
+# A JSON string's inside: backslashes and quotes escaped. printf is built in,
+# so what it prints is in no command's arguments.
+json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# Signs in to the fleet with Better Auth as the operator, sending the email and
+# password on stdin, and keeps the session cookie in a private file.
 jar=$(mktemp) && trap 'rm -f "$jar"' EXIT
-fleet_page() {
-	curl -fsS -c "$jar" -o /dev/null -H 'content-type: application/json' -H "origin: $fleet" \
-		-d "{\"email\":\"$FLEET_EMAIL\",\"password\":\"$FLEET_PASSWORD\"}" "$fleet/api/auth/sign-in/email" &&
-		curl -fsS -b "$jar" "$fleet$1" | sed 's/<[^>]*>/ /g'
+sign_in() {
+	printf '{"email":"%s","password":"%s"}' "$(json "$FLEET_EMAIL")" "$(json "$FLEET_PASSWORD")" |
+		curl -fsS -c "$jar" -o /dev/null -H 'content-type: application/json' -H "origin: $fleet" \
+			--data-binary @- "$fleet/api/auth/sign-in/email"
+}
+# Prints a fleet page, signed in, as text.
+fleet_page() { sign_in && curl -fsS -b "$jar" "$fleet$1" | sed 's/<[^>]*>/ /g'; }
+# Waits, at most approve_wait seconds, for the operator to approve the box.
+# Only an approved box has a page with its uptime; any other is not found.
+approved() {
+	id=$(box_id) waited=0
+	until fleet_page "/box/$id" | grep -q Uptime; do
+		[ "$waited" -lt "$approve_wait" ] || return 1
+		sleep 20 && waited=$((waited + 20))
+	done
 }
 # The fleet page lists this box, by the start of its id, at a version.
 seen_at() { fleet_page / | grep -q "$(box_id | cut -c1-8)  *$1 "; }
 # The box's own page shows the health it last sent.
 shows_health() { fleet_page "/box/$(box_id)" | grep -q 'Pings in 24 h'; }
-# Waits for a release to be the latest, then wakes the box.
+# Waits for a release to be the latest, then wakes the box, its turn come.
 released() {
 	until curl -sI "https://github.com/$repo/releases/latest" | tr -d '\r' |
 		grep -qix "location: https://github.com/$repo/releases/tag/$1"; do sleep 20; done
+	long_seen "$1"
 	wake
 }
 # Starts an update and, once part of the new program is on disk, ends it (KILL) or freezes it (STOP).
 midway() {
+	box "echo '{\"first_seen_tag\":\"$n3\",\"first_seen_at\":\"$long_ago\"}' > $dir/state.json"
 	box "systemctl start --no-block $unit
 		timeout 60 sh -c 'until [ -s $dir/versions/tmp-*/$measures ]; do :; done'
 		systemctl kill -s $1 $unit"
 }
-# Puts the box a release behind: on the version before, nothing held against $n3.
-behind() { as_updater --rollback >/dev/null; box "echo '{}' > $dir/state.json"; }
+# Puts the box a release behind: on the version before, nothing held against
+# $n3, and its turn for $n3 come.
+behind() {
+	as_updater --rollback >/dev/null
+	box "echo '{\"first_seen_tag\":\"$n3\",\"first_seen_at\":\"$long_ago\"}' > $dir/state.json"
+}
+# Nothing pending: the release switched to has been confirmed by a good ping.
+confirmed() { ! state_has '"pending_tag"'; }
+# Blocks names in the box's /etc/hosts until unblock: they resolve to nowhere.
+block() { box "cp /etc/hosts /root/hosts && for h in $*; do echo \"0.0.0.0 \$h\"; done >> /etc/hosts"; }
+unblock() { box "cp /root/hosts /etc/hosts"; }
 # What every drill ends with: one wake leaves the box on $n3, and working.
 recovers() {
 	wake
@@ -111,11 +149,12 @@ check "only the measuring account can read this month's scans-*.db" [ "$(reads_d
 check "the update account can read health.json" reads_health
 check "the update account can write to outbox/" writes_outbox
 check "the box has its key" box "test -s $dir/key"
+check "the operator can sign in to the fleet" sign_in
 echo "   Approve $(box_id | cut -c1-8) in the fleet's pending list"
-# Only an approved box has a page with its uptime; any other is not found.
-until fleet_page "/box/$(box_id)" | grep -q Uptime; do sleep 20; done
+check "the box was approved within $approve_wait seconds" approved
 wake # run by the new version, so its check-in carries the new version
 check "a second wake leaves the box on $n1" on "versions/$n1"
+check "and a good ping by $n1 confirmed it: nothing is pending" confirmed
 check "the fleet page shows this box at $n1" seen_at "$n1"
 check "and the box's page shows its health" shows_health
 echo "3. Waiting for $bad, a release that fails its self-test"
@@ -139,6 +178,8 @@ check "a wake does not install $n3 again" on "versions/$n1"
 check "the box works" works
 echo "5b. state.json filled with garbage"
 box "echo garbage > $dir/state.json"
+wake
+check "a wake makes state.json again, and starts waiting for $n3" state_has "\"first_seen_tag\":\"$n3\""
 recovers
 check "state.json is whole again" state_has '"last_result":"updated"'
 echo "5c. A fake program in the folder of the release to come"
@@ -151,30 +192,49 @@ behind
 box ": > $dir/tuf/tuf-repo-cdn.sigstore.dev/root.json"
 recovers
 check "the key file is whole again" box "test -s $dir/tuf/tuf-repo-cdn.sigstore.dev/root.json"
-echo "5e. GitHub and Sigstore can't be found while $n3 tests itself"
+no_strike() { [ "$(box "grep -c '\"$n3\":' $dir/state.json")" = 0 ]; }
+echo "5e. GitHub's release downloads can't be reached while $n3 is fetched"
 behind
-box "cp /etc/resolv.conf /root/ && systemctl start --no-block $unit
-	timeout 120 sh -c 'until [ -d $dir/versions/tmp-* ]; do :; done'; : > /etc/resolv.conf
-	systemctl start $unit; cp /root/resolv.conf /etc/"
+box "rm -rf $dir/versions/$n3"
+block release-assets.githubusercontent.com objects.githubusercontent.com
+wake
+unblock
 check "the box stayed on $n1" on "versions/$n1"
 check "the wake ended in: fetch failed" state_has '"last_result":"fetch failed"'
-check "with no strike against $n3" [ "$(box "grep -c '\"$n3\":' $dir/state.json")" = 0 ]
+check "with no strike against $n3" no_strike
 recovers
-echo "5f. The program in use replaced by an empty file"
+echo "5f. Sigstore's key server can't be found: the keys saved will do"
+behind
+box "rm -rf $dir/versions/$n3"
+block tuf-repo-cdn.sigstore.dev
+wake
+unblock
+check "the box moved to $n3 all the same" on "versions/$n3"
+check "with no strike against $n3" no_strike
+echo "5g. No DNS once $n3 is downloaded: its self-test, on 127.0.0.1, needs none"
+behind
+box "rm -rf $dir/versions/$n3"
+box "cp /etc/resolv.conf /root/ && systemctl start --no-block $unit
+	timeout 300 sh -c 'until [ -s $dir/versions/$n3/$measures ]; do :; done'; : > /etc/resolv.conf
+	systemctl start $unit; cp /root/resolv.conf /etc/"
+check "the box moved to $n3" on "versions/$n3"
+check "with no strike against $n3" no_strike
+check "and it saves pings" works
+echo "5h. The program in use replaced by an empty file"
 box ": > $dir/versions/$n3/$measures"
 recovers
 check "by way of the program the box came with" [ "$(box "readlink $dir/previous")" = "$factory" ]
-echo "5g. The update folder deleted, then a restart"
+echo "5i. The update folder deleted, then a restart"
 box "rm -rf $dir"
 "$pi" restart "$name" >/dev/null 2>&1
 check "the factory link is back" on "$factory"
 check "the box works" works
-echo "5h. Restarted in the middle of a download"
+echo "5j. Restarted in the middle of a download"
 midway STOP
 "$pi" restart "$name" >/dev/null 2>&1
 check "the box works" works
 recovers
-echo "5i. The update killed in the middle of a download"
+echo "5k. The update killed in the middle of a download"
 behind
 box "rm -rf $dir/versions/$n3"
 midway KILL
