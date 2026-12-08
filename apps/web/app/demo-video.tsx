@@ -10,7 +10,7 @@ const DEMO_VIDEO = VIDEO.files;
 
 // The words on and around the player, from messages/en.json (Home.video).
 // The server resolves them and passes them in, so no catalog reaches the browser.
-export type DemoVideoLabels = {
+type DemoVideoLabels = {
   label: string;
   play: string;
   watch: string;

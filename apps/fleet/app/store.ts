@@ -1,11 +1,17 @@
 import { connection } from "next/server";
-import type { FleetStore } from "./fleet-store.ts";
-import { getStore } from "./get-store.ts";
+import { DSQL_HOST_MISSING, DsqlStore, dsqlHost, getDsqlPool } from "./dsql.ts";
+import { MemoryStore } from "./memory-store.ts";
+import type { FleetStore } from "./model.ts";
 
-export type { BoxEvent, BoxRow, Health } from "./fleet-store.ts";
+// Keep one store across hot reloads. A missing production cluster must never fall back to memory.
+const kept = globalThis as { fleetStore?: FleetStore };
 
-// What the pages read from the fleet's store (get-store.ts has the store
-// itself, and the endpoints are what write to it).
+export function getStore(): FleetStore {
+  if (kept.fleetStore) return kept.fleetStore;
+  if (dsqlHost()) return (kept.fleetStore = new DsqlStore(getDsqlPool()));
+  if (process.env.NODE_ENV === "production") throw new Error(DSQL_HOST_MISSING);
+  return (kept.fleetStore = new MemoryStore());
+}
 
 // Asks the store, once a request has come: nothing is read while the site is
 // built.
@@ -32,9 +38,6 @@ export const readPending = () => read((store) => store.pending());
 
 // What a box's hash looks like. Nothing else is ever put into a query.
 export const isHash = (text: string) => /^[0-9a-f]{64}$/.test(text);
-
-// Whether a box is approved under this hash.
-export const hasBox = (key: string) => (isHash(key) ? read((store) => store.isApproved(key)) : Promise.resolve(false));
 
 // A box's events, newest first, and how many check-ins arrived on each of the
 // last 30 UTC days, today last; or null for anything that isn't an approved

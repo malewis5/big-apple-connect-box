@@ -81,12 +81,10 @@ the repository root:
 npx @gltf-transform/cli meshopt apps/web/public/box/box.glb apps/web/public/box/box.glb
 ```
 
-The website doesn't run the 3D scene for visitors. It plays image frames
-rendered from it, so the story scrolls smoothly on any phone and connection.
-The scrolling story (`app/box-story.tsx`) is off the home page until the box
-can be had; it's kept so it can come back.
-After changing the model or the scene in `app/capture/`, render the frames
-again (needs Google Chrome):
+The home page uses the demo video. The former scrolling player is in git history
+(`772a2aa:apps/web/app/box-story.tsx`). Its public frame URLs remain available.
+To regenerate the frames after changing the model or `app/capture/` (requires
+Google Chrome):
 
 ```sh
 pnpm --filter web build:frames

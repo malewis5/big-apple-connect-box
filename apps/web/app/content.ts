@@ -26,7 +26,7 @@ type Translator = {
   has(key: string): boolean;
 };
 
-export type InfoPage = {
+type InfoPage = {
   slug: InfoSlug;
   title: string;
   description: string;

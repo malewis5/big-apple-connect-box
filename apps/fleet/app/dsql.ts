@@ -1,29 +1,63 @@
-import type { Signed } from "./api/auth.ts";
+import { DsqlSigner } from "@aws-sdk/dsql-signer";
+import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
+import pg from "pg";
+import type { Signed } from "./api/signed.ts";
 import {
-  type BoxEvent,
-  type BoxRow,
-  type Checkin,
-  type Clock,
-  type FleetStore,
-  type Health,
-  BOX_KEPT_DAYS,
-  changes,
-  cutoff,
-  EVENTS_KEPT_DAYS,
-  hourOf,
-  lastDays,
-  MOST_EVENTS,
-  MOST_PENDING,
-  PENDING_KEPT_DAYS,
-  SWEEP_EVERY,
-} from "./fleet-store.ts";
+  BOX_KEPT_DAYS, EVENTS_KEPT_DAYS, MOST_EVENTS, MOST_PENDING, PENDING_KEPT_DAYS, SWEEP_EVERY,
+  changes, cutoff, hourOf, lastDays, type BoxEvent, type BoxRow, type Checkin, type Clock, type FleetStore, type Health,
+} from "./model.ts";
 
-// The fleet in Aurora DSQL, over the Postgres protocol. How the connection
-// gets its credentials is dsql-pool.ts's business; this file only needs
-// something that runs queries, so the tests give it a fake.
+const need = (name: string) => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+};
+
+// The host name of the cluster, if there is one: the setting of this app, or
+// the one Vercel's integration makes. Without it the app is in local work.
+type Env = Record<string, string | undefined>;
+export const dsqlHost = (env: Env = process.env) => env.DSQL_CLUSTER_ENDPOINT || env.PGHOST || undefined;
+export const DSQL_HOST_MISSING = "DSQL_CLUSTER_ENDPOINT (or PGHOST) is not set";
+
+export function dsqlConnection(env: Env = process.env) {
+  const host = dsqlHost(env);
+  if (!host) throw new Error(DSQL_HOST_MISSING);
+  return {
+    host,
+    port: Number(env.PGPORT) || 5432,
+    user: env.PGUSER || "admin",
+    database: env.PGDATABASE || "postgres",
+  };
+}
+
+function dsqlPool() {
+  const connection = dsqlConnection();
+  const region = need("AWS_REGION");
+  const signer = new DsqlSigner({
+    hostname: connection.host,
+    region,
+    credentials: awsCredentialsProvider({ roleArn: need("AWS_ROLE_ARN"), clientConfig: { region } }),
+  });
+  return new pg.Pool({
+    ...connection,
+    ssl: true,
+    // A function the pool calls for each new connection, so no password lives
+    // longer than the login token it is.
+    password: () => (connection.user === "admin" ? signer.getDbConnectAdminAuthToken() : signer.getDbConnectAuthToken()),
+    max: 5,
+    // A connection is let go before a function instance is frozen with it.
+    idleTimeoutMillis: 10_000,
+  });
+}
+
+// The one pool of the process, for the fleet's store and for sign-in. A
+// global lets it outlive a hot reload.
+const kept = globalThis as { dsqlPool?: pg.Pool };
+export const getDsqlPool = () => (kept.dsqlPool ??= dsqlPool());
+
 type Row = Record<string, string | number | null>;
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: Row[] }> };
-export type Pool = Db & { connect(): Promise<Db & { release(): void }> };
+type Pool = Db & { connect(): Promise<Db & { release(): void }> };
 
 // DSQL never locks. Two transactions that write the same row both run, and
 // the one that commits second is told to try again: SQLSTATE 40001, with the
@@ -50,13 +84,12 @@ export async function retryConflicts<T>(work: () => Promise<T>, sleep = wait, tr
 }
 
 // One statement each, because DSQL takes one change to the schema to a
-// transaction. There are no indexes: the tables are small, and the key of
+// transaction. There are no secondary fleet indexes: the tables are small, and the key of
 // each is the way it is looked up. There are no foreign keys, which DSQL does
 // not have. Times are text, "2026-12-07T05:00:00Z", which sorts as they do.
 //   boxes         approved boxes, one row each
 //   pending_boxes boxes that have signed a check-in and wait for approval
-//   pending_slots one row, id 1: how many places of the 50 are taken. See
-//                 `admit` for why it is a row of its own.
+//   pending_slots one row, id 1: how many places of the 50 are taken. All admissions write this row.
 //   events        what changed in a box's check-ins
 //   checkin_days  how many check-ins arrived on each UTC day
 const COLUMNS = `box_key text PRIMARY KEY, pubkey text NOT NULL, first_seen text NOT NULL, last_seen text NOT NULL,

@@ -8,9 +8,7 @@ process.env.BETTER_AUTH_URL = "http://localhost:3001";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { getAuthTables } from "better-auth/db";
 import { AUTH_SCHEMA } from "./auth-schema.ts";
-import { authReady, COOKIE_CACHE, createAuth, emptyTables } from "./auth.ts";
-import { background } from "./background.ts";
-import { createOperator } from "./operator.ts";
+import { authReady, background, createOperator, createAuth, emptyTables } from "./auth.ts";
 
 const PASSWORD = "correct horse battery";
 const fresh = () => createAuth(memoryAdapter(emptyTables()));
@@ -115,7 +113,6 @@ test("the indexes are the ones Better Auth recommends, in the syntax DSQL takes"
 test("the cookie cache keeps a session for five minutes, and the background work goes through `background`", () => {
   const { options } = fresh();
   assert.deepEqual(options.session?.cookieCache, { enabled: true, maxAge: 300 });
-  assert.equal(COOKIE_CACHE, 5 * 60);
   assert.equal(options.advanced?.backgroundTasks?.handler, background);
   // And it is the full Better Auth, which a direct pg pool needs, not the one without Kysely.
   assert.equal(options.emailAndPassword?.disableSignUp, true);
@@ -151,4 +148,33 @@ test("with no cluster, the dev operator can sign in as soon as the auth is ready
     delete (globalThis as { fleetAuth?: unknown }).fleetAuth;
     delete (globalThis as { fleetDevOperator?: unknown }).fleetDevOperator;
   }
+});
+
+test("hands the work to the scheduler", async () => {
+  const handed: Promise<unknown>[] = [];
+  const task = Promise.resolve("done");
+  background(task, (work) => void handed.push(work));
+  assert.deepEqual(handed, [task]);
+});
+
+test("outside a request, where Next.js's `after` throws, the work runs on its own", async () => {
+  let ran = false;
+  const task = new Promise<void>((resolve) => setImmediate(() => ((ran = true), resolve())));
+  // The real `after`, with no request: it must not throw, and the work must still happen.
+  assert.doesNotThrow(() => background(task));
+  await task;
+  assert.equal(ran, true);
+});
+
+test("a scheduler that throws does not stop the work, and failed work is no one's failure", async () => {
+  const throwing = () => {
+    throw new Error("no request scope");
+  };
+  let ran = false;
+  background(Promise.resolve().then(() => void (ran = true)), throwing);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ran, true);
+  // A rejection is caught, so the process is not ended by an unhandled one.
+  background(Promise.reject(new Error("cleanup failed")), throwing);
+  await new Promise((resolve) => setImmediate(resolve));
 });

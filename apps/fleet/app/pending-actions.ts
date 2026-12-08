@@ -1,21 +1,31 @@
-"use server";
-
 import { revalidatePath } from "next/cache";
-import { getStore } from "./get-store.ts";
-import { approveAs, dismissAs } from "./operator-actions.ts";
-import { freshSession } from "../lib/session.ts";
+import { freshSession, type ReadSession } from "../lib/session.ts";
+import { getStore, isHash } from "./store.ts";
+import type { FleetStore } from "./model.ts";
 
-// The two buttons on a pending box. Each is a form with the box's hash in a
-// hidden field. A server action is a public address that anyone can post to,
-// so each one asks for the operator again (operator-actions.ts), from the
-// database and not from the cookie that pages go by (lib/session.ts), and the
-// sign-in on the pages is no protection for them.
+// Only the two form handlers are server actions. Their dependencies cannot be supplied by a client.
+export async function decide(
+  action: "approve" | "dismiss",
+  form: FormData,
+  read: ReadSession = freshSession,
+  store: () => Pick<FleetStore, "approve" | "dismiss"> = getStore,
+  now = () => new Date(),
+) {
+  if (!(await read())?.user) throw new Error("Sign in to do this");
+  const key = form.get("key");
+  if (typeof key !== "string" || !isHash(key)) return;
+  if (action === "approve") await store().approve(key, now());
+  else await store().dismiss(key);
+}
+
 export async function approveBox(form: FormData) {
-  await approveAs(form, { read: freshSession, store: getStore() });
+  "use server";
+  await decide("approve", form);
   revalidatePath("/");
 }
 
 export async function dismissBox(form: FormData) {
-  await dismissAs(form, { read: freshSession, store: getStore() });
+  "use server";
+  await decide("dismiss", form);
   revalidatePath("/");
 }

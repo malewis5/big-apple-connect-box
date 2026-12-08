@@ -57,3 +57,11 @@ export async function readBody(request: Request, most: number): Promise<Uint8Arr
   }
   return Buffer.concat(chunks);
 }
+
+// Check the byte limit before verifying the signature or parsing a payload.
+export async function signedBody(request: Request, limit: number, now: number) {
+  const bytes = await readBody(request, limit);
+  if (!bytes) return new Response(null, { status: 413 });
+  const who = verifyBox(request, bytes, now);
+  return who ? { who, bytes } : new Response(null, { status: 401 });
+}

@@ -10,7 +10,7 @@ import {
 import Link from "next/link";
 import { resultMark } from "./fleet";
 import { type Drawn, Mark } from "./mark";
-import type { BoxEvent } from "./store";
+import type { BoxEvent } from "./model";
 
 // "2026-12-07T05:00:00Z" as "7 Dec 2026, 05:00 UTC". Only the hour is kept.
 export const hour = (at: string) =>

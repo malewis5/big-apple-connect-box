@@ -5,7 +5,7 @@ doing. It has two kinds of address, kept apart:
 
 - **For the boxes**, open to the internet: `POST /api/checkin` and
   `POST /api/upload`. Each is signed with the box's own Ed25519 key
-  (`app/api/auth.ts`), so no session is asked for, and no secret is kept for
+  (`app/api/signed.ts`), so no session is asked for, and no secret is kept for
   either store. A box that is not approved can only join the pending list.
 - **For the operator**, behind a sign-in: every page, and the Approve and
   Dismiss buttons. Sign-in is [Better Auth](https://better-auth.com) with an
@@ -13,7 +13,7 @@ doing. It has two kinds of address, kept apart:
 
 ## Storage
 
-- **Check-ins** are kept in Aurora DSQL (`app/dsql-store.ts`): `boxes`,
+- **Check-ins** are kept in Aurora DSQL (`app/dsql.ts`): `boxes`,
   `pending_boxes`, `pending_slots`, `events` and `checkin_days`. The tables are
   made on first use. At most 50 boxes can be pending, counted by one row
   (`pending_slots`) that every admission writes, so DSQL cannot let two boxes
@@ -37,8 +37,7 @@ doing. It has two kinds of address, kept apart:
 | --- | --- |
 | `AWS_ROLE_ARN` | The IAM role that the project's Vercel OIDC token may assume. Not a secret |
 | `AWS_REGION` | The region of the cluster. Vercel's Aurora DSQL integration sets it; if it is ever set by hand, use the cluster's region, because Vercel's own value follows the function. Not a secret |
-| `PGHOST` | The cluster's host name, as Vercel's Aurora DSQL integration sets it. Not a secret |
-| `DSQL_CLUSTER_ENDPOINT` | The same, if you would rather name it yourself; it wins over `PGHOST`. Not a secret |
+| `PGHOST` | The cluster hostname from the integration. An explicit `DSQL_CLUSTER_ENDPOINT` overrides it |
 | `PGUSER`, `PGDATABASE`, `PGPORT` | Also from the integration. Without them: `admin`, `postgres` and `5432` |
 | `BETTER_AUTH_SECRET` | A long random string that signs the session cookie. It is the one secret here, and no store's credential. Make it with `openssl rand -base64 32` and keep it sensitive |
 | `BETTER_AUTH_URL` | The address of this app, for example `https://fleet.bigappleconnect.com` |
@@ -62,7 +61,7 @@ operator already. Then sign in at `/sign-in`.
 
 `proxy.ts` sends a request with no session cookie to `/sign-in`. That is only a
 look for the cookie, so every page and both server actions ask Better Auth to
-verify the session themselves (`lib/session.ts`, `app/operator-actions.ts`).
+verify the session themselves (`lib/session.ts`, `app/pending-actions.ts`).
 Better Auth's own rate limit applies to sign-in attempts.
 
 A session is kept in a signed cookie for five minutes (`session.cookieCache`),
@@ -82,7 +81,7 @@ an error.
 
 ## Tests
 
-`pnpm test` runs them with Node's own runner, with no network: the DSQL store
-is tested against a pool that fakes the database (and fakes DSQL's conflicts, to
-test the 50-box limit), Better Auth against its memory adapter, and the rest
-against the store in memory.
+Run `pnpm test` with Node 24 or newer. The same contract exercises the memory
+store and the DSQL queries on an in-process SQLite database. Separate tests
+model DSQL's optimistic conflicts and count writes per sweep transaction.
+Better Auth uses its memory adapter. No cloud credentials are needed.

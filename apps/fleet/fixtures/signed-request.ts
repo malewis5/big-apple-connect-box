@@ -1,11 +1,11 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
+
+import { sha256 } from "../app/api/signed.ts";
 
 // A box for the tests: a key, and requests signed the way a box signs them.
-
-const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
 const PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
 
-export type TestBox = { privateKey: ReturnType<typeof createPrivateKey>; pubkey: string; key: string };
+type TestBox = { privateKey: ReturnType<typeof createPrivateKey>; pubkey: string; key: string };
 
 // A box with a key made from `seed` (32 bytes), or a new one.
 export function newBox(seed?: Uint8Array): TestBox {
