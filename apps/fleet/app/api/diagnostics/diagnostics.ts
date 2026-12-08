@@ -22,18 +22,55 @@ const BREAK = /[\p{Cc}\u2028\u2029]/u;
 // The box scrubs each message; the same pass again here, so an address that
 // slipped past an old box is still never kept.
 const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi;
-const IPV6 = /[0-9a-f]*:[0-9a-f.]*:[0-9a-f:.]*(?:%[0-9a-z]+)?/gi;
+const IPV6 = /[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(?:%[0-9a-z-]+)?/gi;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const REDACTED = "[redacted]";
+// The longest IPv6 address with a zone, as text.
+const MOST_ADDRESS = 64;
+
+// The IPv6 addresses in each run of hex digits, colons and dots IPV6 finds,
+// redacted leftmost longest first, so a port, label or dots around one stay:
+// "addr:[redacted]:443".
+function scrubIPv6(s: string) {
+  let out = "";
+  let last = 0;
+  for (const { 0: run, index: start } of s.matchAll(IPV6)) {
+    for (let i = start; i < start + run.length; i++) {
+      const j = addressEnd(s, i, start + run.length);
+      if (!j) continue;
+      out += s.slice(last, i) + REDACTED;
+      last = j;
+      i = j - 1;
+    }
+  }
+  return out + s.slice(last);
+}
+
+const word = (c = "") => /^\w$/.test(c);
+// Three groups or more, not counting the zone: plainly an address, not a word's "d::".
+const plain = (address: string) => address.split("%")[0].split(/[:.]/).filter(Boolean).length >= 3;
+
+// Where an IPv6 address that starts at i, in a run that ends at end, stops
+// being redacted, or 0 when none starts there. Only an address with three
+// groups or more may touch a word ("addr2001:db8::1ms"), so "std::vector" and
+// "failed::" stay. One with "::" takes the rest of the run but one ending mark
+// ("fe80::1: refused"), as only IPv6 writes "::", even an overlong
+// "2001:db8::aa:bb:cc:dd:ee:ff".
+function addressEnd(s: string, i: number, end: number) {
+  const glued = word(s[i - 1]);
+  for (let j = Math.min(end, i + MOST_ADDRESS); j > i + 1; j--) {
+    const address = s.slice(i, j);
+    if (!isIPv6(address) || ((glued || word(s[j])) && !plain(address))) continue;
+    if (!address.includes("::")) return j;
+    return end > j && /[:.]/.test(s[end - 1]) ? end - 1 : end;
+  }
+  return 0;
+}
 
 export function scrub(message: string) {
-  const text = message
+  const text = scrubIPv6(message)
+    // IPv6 goes first, so a MAC-shaped tail can't leave its prefix behind.
     .replace(MAC, REDACTED)
-    // Keep punctuation that ends the address, as in "fe80::1: refused".
-    .replace(IPV6, (m) => {
-      const address = m.replace(/[:.]+$/, "");
-      return isIPv6(address) ? REDACTED + m.slice(address.length) : m;
-    })
     .replace(IPV4, REDACTED);
   return text.length <= MOST_MESSAGE ? text : text.slice(0, MOST_MESSAGE).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 }

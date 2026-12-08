@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"slices"
 
 	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
 )
@@ -29,12 +30,14 @@ func note(dir, subsystem string, err error) {
 
 // UploadDiagnostics sends the faults counted in dir's diag.json and in the
 // measuring account's file at outboxDiag to the fleet page at diagURL,
-// signed with the box's key, newest first and cut to the page's 8 KB. Both
-// files are cleared only once the page has kept them (200 or 204). With
+// signed with the box's key, newest first and cut to the page's 8 KB. Once
+// the page has kept them (200 or 204), each file loses just the counts it
+// gave: faults counted meanwhile, or cut, wait for the next upload. With
 // nothing to send, or no address, nothing is sent.
 func UploadDiagnostics(dir, outboxDiag, diagURL, version string) error {
 	own := filepath.Join(dir, "diag.json")
-	entries := diag.Merge(readDiag(own), readDiag(outboxDiag))
+	mine, theirs := readDiag(own), readDiag(outboxDiag)
+	entries := diag.Merge(mine, theirs)
 	if diagURL == "" || len(entries) == 0 {
 		return nil
 	}
@@ -48,7 +51,14 @@ func UploadDiagnostics(dir, outboxDiag, diagURL, version string) error {
 	if err != nil || (status != http.StatusOK && status != http.StatusNoContent) {
 		return err // 202: not approved yet, so keep them
 	}
-	return errors.Join(diag.Clear(own), diag.Clear(outboxDiag))
+	return errors.Join(diag.Ack(own, sentOf(mine, entries), readDiag), diag.Ack(outboxDiag, sentOf(theirs, entries), readDiag))
+}
+
+// sentOf keeps the entries of list whose (Code, Site) went out in sent.
+func sentOf(list, sent []diag.Entry) []diag.Entry {
+	return slices.DeleteFunc(list, func(e diag.Entry) bool {
+		return !slices.ContainsFunc(sent, func(s diag.Entry) bool { return s.Code == e.Code && s.Site == e.Site })
+	})
 }
 
 // readDiag reads a diag.json like the outbox files: only a plain file, so

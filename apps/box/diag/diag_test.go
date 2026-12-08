@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -29,6 +30,42 @@ func TestScrub(t *testing.T) {
 		{"dial 2001:db8::7: refused", "dial [redacted]: refused"},
 		{"mapped ::ffff:10.0.0.1 down", "mapped [redacted] down"},
 		{"wlan0 aa:bb:cc:dd:ee:ff and AA-BB-CC-DD-EE-0F", "wlan0 [redacted] and [redacted]"},
+		{"aa:bb:cc:dd:ee:ff: down", "[redacted]: down"},
+		// IPv6 ending in "::", whole or with a mark after it.
+		{"prefix 2001:db8:: lost", "prefix [redacted] lost"},
+		{"link fe80:: up", "link [redacted] up"},
+		{"bound :: ok", "bound [redacted] ok"},
+		{"route 2001:db8::/64 via eth0", "route [redacted]/64 via eth0"},
+		{"dial [2001:db8::]:443: refused", "dial [[redacted]]:443: refused"},
+		{"dial [fe80::1%eth0]:80", "dial [[redacted]]:80"},
+		{"dial fe80::1: refused", "dial [redacted]: refused"},
+		{"via 2001:db8::. done", "via [redacted]. done"},
+		{"via 2001:db8:::", "via [redacted]:"},
+		// A MAC-shaped tail takes its prefix with it, valid address or not.
+		{"from 2001:db8::aa:bb:cc:dd:ee:ff now", "from [redacted] now"},
+		{"from fe80::12:34:56:78:9a:bc now", "from [redacted] now"},
+		{"zone fe80::1%br-lan up", "zone [redacted] up"},
+		{"zone fe80::1%eth0_1 up", "zone [redacted]_1 up"},
+		{"mapped ::ffff:192.0.2.1.", "mapped [redacted]."},
+		// Full form, with no "::", glued to a label, a port or dots.
+		{"addr:2001:db8:1234:5678:9abc:def0:1234:5678", "addr:[redacted]"},
+		{"dial 2001:db8:1234:5678:9abc:def0:1234:5678:443", "dial [redacted]:443"},
+		{"dial 2001:db8:1234:5678:9abc:def0:1234:5678.443", "dial [redacted].443"},
+		{"at 2001:db8:1234:5678:9abc:def0:1234:5678..", "at [redacted].."},
+		{"at 2001:db8:1234:5678:9abc:def0:1234:5678...", "at [redacted]..."},
+		{"tcp6:fe80::1 down", "tcp[redacted] down"}, // "6:fe80::1" is an address too: fail closed
+		{"1:2:3:4:5:6:7:8:9", "[redacted]:9"},
+		// An address of three groups or more is redacted even glued to a word,
+		// but "::" inside a word is no address.
+		{"reply from 2001:db8:1234:5678:9abc:def0:1234:5678ms", "reply from [redacted]ms"},
+		{"reply from 2001:db8:1234:5678:9abc:def0:1234:5678_eth0", "reply from [redacted]_eth0"},
+		{"reply from 2001:db8::1ms", "reply from [redacted]ms"},
+		{"addr2001:db8:1234:5678:9abc:def0:1234:5678 down", "addr[redacted] down"},
+		{"ip_2001:db8:1234:5678:9abc:def0:1234:5678 down", "ip_[redacted] down"},
+		{"addr2001:db8::1 down", "addr[redacted] down"},
+		{"std::vector, failed:: retry", "std::vector, failed:: retry"},
+		{"std::vector", "std::vector"},
+		{"failed::", "failed::"},
 		{"open /var/lib/big-apple-connect-box/outbox/diag.json: denied", "open [redacted]: denied"},
 		{"open /home/pi/src/apps/box/store.go: bad", "open store.go: bad"},
 		{"GET https://example.com/a/b: 503", "GET https://example.com/a/b: 503"},
@@ -46,7 +83,7 @@ func TestScrub(t *testing.T) {
 	if got := Scrub(c(150, "é")); len(got) > MaxMessage || !utf8.ValidString(got) {
 		t.Errorf("multibyte cut badly: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
-	in := "sqlite busy at /tmp/x.db 10.1.2.3 fe80::2"
+	in := "sqlite busy at /tmp/x.db 10.1.2.3 fe80::2 2001:db8:: [fe80::]:1 aa:bb:cc:dd:ee:ff 1:2:3:4:5:6:7:8:9 fe80::1::"
 	if once := Scrub(in); Scrub(once) != once {
 		t.Errorf("Scrub is not idempotent: %q then %q", once, Scrub(once))
 	}
@@ -163,17 +200,97 @@ func TestRecord(t *testing.T) {
 	if got[1].Count != 1 || got[1].LastHour != "2026-12-08T20:00:00Z" {
 		t.Errorf("second entry %+v", got[1])
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0660 {
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0644 {
 		t.Errorf("mode %v, %v", info.Mode().Perm(), err)
 	}
 	left, _ := os.ReadDir(filepath.Dir(path))
 	if len(left) != 1 {
 		t.Errorf("left behind %v", left)
 	}
-	must(t, Clear(path))
-	must(t, Clear(path))
-	if Read(path) != nil {
-		t.Error("entries after Clear")
+	must(t, Ack(path, got, Read))
+	must(t, Ack(path, got, Read))
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("file kept after acking every entry: %v", err)
+	}
+}
+
+// Ack takes off only what was sent: counts added since, entries never sent
+// and entries new since stay, in a file still 0644 with no leftovers.
+func TestAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diag.json")
+	at := time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)
+	busy, tls, dns := Entry{Code: "db.busy", Subsystem: "store", Site: "s.go:1"}, Entry{Code: "net.tls", Subsystem: "upload"}, Entry{Code: "dns.timeout", Subsystem: "ping"}
+	for _, e := range []Entry{busy, busy, tls} {
+		must(t, Record(path, at, e))
+	}
+	sent := Read(path)
+	for _, e := range []Entry{busy, busy, busy, dns} {
+		must(t, Record(path, at.Add(time.Hour), e))
+	}
+	must(t, Ack(path, nil, Read))
+	must(t, Ack(path, sent[:1], Read)) // db.busy ×2; net.tls stays unsent
+	counts := map[string]int{}
+	for _, e := range Read(path) {
+		counts[e.Code] = e.Count
+	}
+	if want := map[string]int{"db.busy": 3, "net.tls": 1, "dns.timeout": 1}; !maps.Equal(counts, want) {
+		t.Errorf("left %v, want %v", counts, want)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0644 {
+		t.Errorf("mode %v, %v", info.Mode().Perm(), err)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(path)); len(left) != 1 {
+		t.Errorf("left behind %v", left)
+	}
+	// Acking a file that's gone, or one read refuses, leaves nothing.
+	must(t, Ack(filepath.Join(t.TempDir(), "diag.json"), sent, Read))
+	must(t, Ack(path, sent, func(string) []Entry { return nil }))
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unreadable file kept: %v", err)
+	}
+}
+
+// Faults recorded while uploads are acked are never lost: every record is
+// either acked or still in the file.
+func TestConcurrentAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diag.json")
+	var wg sync.WaitGroup
+	for i := range 10 {
+		wg.Go(func() {
+			for range 10 {
+				if err := Record(path, time.Now(), Entry{Code: "db.busy", Subsystem: "store", Site: fmt.Sprint(i % 3)}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	acked, stop := 0, make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			sent := Read(path)
+			if err := Ack(path, sent, Read); err != nil {
+				t.Error(err)
+			}
+			for _, e := range sent {
+				acked += e.Count
+			}
+		}
+	}()
+	wg.Wait()
+	close(stop)
+	<-done
+	for _, e := range Read(path) {
+		acked += e.Count
+	}
+	if acked != 100 {
+		t.Errorf("%d records acked or kept, want 100", acked)
 	}
 }
 
@@ -226,6 +343,50 @@ func TestDamagedFile(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".lock"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("lock left: %v", err)
+	}
+}
+
+// A file the other account wrote but this one can't read is an error, not a
+// fresh start: Record leaves its entries for the account that can.
+func TestRecordUnreadable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diag.json")
+	busy := Entry{Code: "db.busy", Subsystem: "store"}
+	must(t, Record(path, time.Now(), busy))
+	must(t, Record(path, time.Now(), Entry{Code: "net.tls", Subsystem: "upload"}))
+	must(t, os.Chmod(path, 0))
+	t.Cleanup(func() { os.Chmod(path, 0644) })
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("running as root: every file is readable")
+	}
+	if err := Record(path, time.Now(), busy); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("Record on an unreadable file: %v, want permission denied", err)
+	}
+	must(t, os.Chmod(path, 0644))
+	if got := Read(path); len(got) != 2 || got[0].Count+got[1].Count != 2 {
+		t.Errorf("entries %+v, want both kept as they were", got)
+	}
+}
+
+// A stale lock that can't be removed (here a folder with a file in it) fails
+// Record at once rather than spinning.
+func TestLockUnremovable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diag.json")
+	must(t, os.MkdirAll(filepath.Join(path+".lock", "x"), 0770))
+	old := time.Now().Add(-time.Minute)
+	must(t, os.Chtimes(path+".lock", old, old))
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- Record(path, time.Now(), Entry{Code: "db.busy", Subsystem: "store"}) }()
+	select {
+	case err := <-done:
+		if err == nil || time.Since(start) > time.Second {
+			t.Errorf("Record = %v after %v, want an error at once", err, time.Since(start))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Record still spinning on a lock it can't remove")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote without the lock: %v", err)
 	}
 }
 

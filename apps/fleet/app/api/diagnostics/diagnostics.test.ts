@@ -134,9 +134,54 @@ test("scrubs addresses the box missed, and clips the message", async () => {
   assert.equal(row.message, "dial tcp [redacted]:443 via [redacted]: refused by [redacted] at 12:30:45 [[redacted]]:53");
   assert.equal(scrub("v0.1.7 10.0.0.1"), "v0.1.7 [redacted]");
   assert.equal(scrub("::ffff:10.0.0.1 down"), "[redacted] down");
+  assert.equal(scrub("aa:bb:cc:dd:ee:ff: down"), "[redacted]: down");
   const long = scrub("1.2.3.4 ".repeat(25));
   assert.ok(long.length <= 200 && long.startsWith("[redacted] [redacted]") && !long.endsWith(" "));
   assert.equal(scrub(`${"x".repeat(199)}😀`).length, 199);
+});
+
+test("scrubs IPv6 ending in ::, with a mark after it, or with a MAC-shaped tail, before MACs", () => {
+  const cases: [string, string][] = [
+    ["prefix 2001:db8:: lost", "prefix [redacted] lost"],
+    ["link fe80:: up", "link [redacted] up"],
+    ["bound :: ok", "bound [redacted] ok"],
+    ["route 2001:db8::/64 via eth0", "route [redacted]/64 via eth0"],
+    ["dial [2001:db8::]:443: refused", "dial [[redacted]]:443: refused"],
+    ["dial [fe80::1%eth0]:80", "dial [[redacted]]:80"],
+    ["dial fe80::1: refused", "dial [redacted]: refused"],
+    ["via 2001:db8::. done", "via [redacted]. done"],
+    ["via 2001:db8:::", "via [redacted]:"],
+    ["from 2001:db8::aa:bb:cc:dd:ee:ff now", "from [redacted] now"],
+    ["from fe80::12:34:56:78:9a:bc now", "from [redacted] now"],
+    ["wlan0 aa:bb:cc:dd:ee:ff up", "wlan0 [redacted] up"],
+    ["at 15:04:05 v0.1.7 code db.busy", "at 15:04:05 v0.1.7 code db.busy"],
+    ["lookup x on [fe80::1%eth0]:53", "lookup x on [[redacted]]:53"],
+    ["zone fe80::1%br-lan up", "zone [redacted] up"],
+    ["zone fe80::1%eth0_1 up", "zone [redacted]_1 up"],
+    ["mapped ::ffff:192.0.2.1.", "mapped [redacted]."],
+    // Full form, with no "::", glued to a label, a port or dots.
+    ["addr:2001:db8:1234:5678:9abc:def0:1234:5678", "addr:[redacted]"],
+    ["dial 2001:db8:1234:5678:9abc:def0:1234:5678:443", "dial [redacted]:443"],
+    ["dial 2001:db8:1234:5678:9abc:def0:1234:5678.443", "dial [redacted].443"],
+    ["at 2001:db8:1234:5678:9abc:def0:1234:5678..", "at [redacted].."],
+    ["at 2001:db8:1234:5678:9abc:def0:1234:5678...", "at [redacted]..."],
+    ["tcp6:fe80::1 down", "tcp[redacted] down"], // "6:fe80::1" is an address too: fail closed
+    ["1:2:3:4:5:6:7:8:9", "[redacted]:9"],
+    // An address of three groups or more is redacted even glued to a word,
+    // but "::" inside a word is no address.
+    ["reply from 2001:db8:1234:5678:9abc:def0:1234:5678ms", "reply from [redacted]ms"],
+    ["reply from 2001:db8:1234:5678:9abc:def0:1234:5678_eth0", "reply from [redacted]_eth0"],
+    ["reply from 2001:db8::1ms", "reply from [redacted]ms"],
+    ["addr2001:db8:1234:5678:9abc:def0:1234:5678 down", "addr[redacted] down"],
+    ["ip_2001:db8:1234:5678:9abc:def0:1234:5678 down", "ip_[redacted] down"],
+    ["addr2001:db8::1 down", "addr[redacted] down"],
+    ["std::vector, failed:: retry", "std::vector, failed:: retry"],
+    ["std::vector", "std::vector"],
+    ["failed::", "failed::"],
+  ];
+  for (const [input, want] of cases) assert.equal(scrub(input), want, input);
+  const once = scrub("10.1.2.3 fe80::2 2001:db8:: [fe80::]:1 aa:bb:cc:dd:ee:ff 1:2:3:4:5:6:7:8:9 fe80::1::");
+  assert.equal(scrub(once), once);
 });
 
 test("answers 503 when the store fails, and reads no sender address", async () => {

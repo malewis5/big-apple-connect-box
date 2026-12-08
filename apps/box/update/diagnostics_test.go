@@ -2,6 +2,7 @@ package update
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -71,6 +72,55 @@ func TestUploadDiagnosticsKept(t *testing.T) {
 	}
 }
 
+// Faults the measuring account counts while the upload is in flight survive
+// the 204: a new fault, and the 3 added to a fault sent with a count of 2.
+func TestUploadDiagnosticsKeepsNewFaults(t *testing.T) {
+	dir, outboxDiag := faulty(t)
+	at := time.Date(2026, 12, 8, 17, 0, 0, 0, time.UTC)
+	busy := diag.Entry{Code: "db.busy", Subsystem: "store", Message: "locked at 10.0.0.2"}
+	must(t, diag.Record(outboxDiag, at, busy)) // db.busy ×2 when read
+	var sent diag.Payload
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		must(t, json.Unmarshal(body, &sent))
+		for range 3 {
+			must(t, diag.Record(outboxDiag, at, busy))
+		}
+		must(t, diag.Record(outboxDiag, at, diag.Entry{Code: "dns.timeout", Subsystem: "ping"}))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	must(t, UploadDiagnostics(dir, outboxDiag, diagURL(url), "v0.1.7"))
+	if len(sent.Entries) != 2 || sent.Entries[0].Code != "db.busy" || sent.Entries[0].Count != 2 {
+		t.Fatalf("sent %+v", sent.Entries)
+	}
+	counts := map[string]int{}
+	for _, e := range diag.Read(outboxDiag) {
+		counts[e.Code] = e.Count
+	}
+	if len(counts) != 2 || counts["db.busy"] != 3 || counts["dns.timeout"] != 1 {
+		t.Errorf("outbox left %v, want db.busy 3 and dns.timeout 1", counts)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "diag.json")); !os.IsNotExist(err) {
+		t.Errorf("own file kept (%v)", err)
+	}
+}
+
+// Acking the outbox goes through readDiag: a link put in its place is
+// removed, never followed, so the file it points to is untouched.
+func TestUploadDiagnosticsAckLink(t *testing.T) {
+	dir, outboxDiag := faulty(t)
+	own, sent := filepath.Join(dir, "diag.json"), diag.Read(outboxDiag)
+	must(t, os.Remove(outboxDiag))
+	must(t, os.Symlink(own, outboxDiag))
+	must(t, diag.Ack(outboxDiag, sent, readDiag))
+	if _, err := os.Lstat(outboxDiag); !os.IsNotExist(err) {
+		t.Errorf("link kept (%v)", err)
+	}
+	if got := diag.Read(own); len(got) != 1 || got[0].Code != "update.check_failed" {
+		t.Errorf("followed the link: %+v", got)
+	}
+}
+
 // With nothing counted, or no address, the page isn't asked.
 func TestUploadDiagnosticsNothing(t *testing.T) {
 	url := fleet(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("asked %s", r.URL.Path) })
@@ -89,7 +139,8 @@ func TestUploadDiagnosticsNothing(t *testing.T) {
 	}
 }
 
-// A payload over the page's 8 KB drops its oldest entries.
+// A payload over the page's 8 KB drops its oldest entries, and they stay
+// for the next upload, as do entries past the 16 the two files merge to.
 func TestUploadDiagnosticsLimit(t *testing.T) {
 	var sent diag.Payload
 	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
@@ -105,9 +156,31 @@ func TestUploadDiagnosticsLimit(t *testing.T) {
 		e := diag.Entry{Code: "net.error", Subsystem: "ping", Message: strings.Repeat(`"<`, 100), Site: strings.Repeat("x", 100) + string(rune('a'+i))}
 		must(t, diag.Record(filepath.Join(dir, "diag.json"), t0.Add(time.Duration(i)*time.Hour), e))
 	}
+	own := filepath.Join(dir, "diag.json")
 	must(t, UploadDiagnostics(dir, filepath.Join(t.TempDir(), "diag.json"), diagURL(url), "v0.1.7"))
-	if n := len(sent.Entries); n == 0 || n == diag.MaxEntries || sent.Entries[0].Site[100] != 'a'+diag.MaxEntries-1 {
+	n := len(sent.Entries)
+	if n == 0 || n == diag.MaxEntries || sent.Entries[0].Site[100] != 'a'+diag.MaxEntries-1 {
 		t.Errorf("sent %d entries, want the newest that fit", n)
+	}
+	left := diag.Read(own)
+	if len(left) != diag.MaxEntries-n || left[0].Site[100] != byte('a'+diag.MaxEntries-1-n) || left[len(left)-1].Site[100] != 'a' {
+		t.Errorf("kept %d entries, want the %d oldest that didn't fit", len(left), diag.MaxEntries-n)
+	}
+
+	// 16 in each file merge to the 16 newest: the outbox's, all newer, go and
+	// all 16 of the updater's wait.
+	dir, outboxDiag := t.TempDir(), filepath.Join(t.TempDir(), "diag.json")
+	own = filepath.Join(dir, "diag.json")
+	for i := range diag.MaxEntries {
+		must(t, diag.Record(own, t0.Add(time.Duration(i)*time.Hour), diag.Entry{Code: "net.error", Subsystem: "ping", Site: fmt.Sprintf("a.go:%d", i)}))
+		must(t, diag.Record(outboxDiag, t0.Add(time.Duration(i+diag.MaxEntries)*time.Hour), diag.Entry{Code: "db.busy", Subsystem: "store", Site: fmt.Sprintf("b.go:%d", i)}))
+	}
+	must(t, UploadDiagnostics(dir, outboxDiag, diagURL(url), "v0.1.7"))
+	if len(sent.Entries) != diag.MaxEntries {
+		t.Fatalf("sent %d entries", len(sent.Entries))
+	}
+	if mine, theirs := diag.Read(own), diag.Read(outboxDiag); len(mine) != diag.MaxEntries || len(theirs) != 0 {
+		t.Errorf("kept %d of the updater's and %d of the outbox's, want 16 and 0", len(mine), len(theirs))
 	}
 }
 
