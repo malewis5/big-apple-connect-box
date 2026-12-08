@@ -19,9 +19,7 @@ import (
 func box(t *testing.T, old string, fetched ...string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "key"), []byte(noWait), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "key"), []byte(noWait), 0o600))
 	target := filepath.Join(dir, old)
 	if releaseTag.MatchString(old) {
 		target = filepath.Join("versions", old)
@@ -32,9 +30,7 @@ func box(t *testing.T, old string, fetched ...string) string {
 	for _, tag := range fetched {
 		release(t, filepath.Join(dir, "versions", tag), tag)
 	}
-	if err := os.Symlink(target, filepath.Join(dir, "stable")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(target, filepath.Join(dir, "stable")))
 	return dir
 }
 
@@ -53,9 +49,7 @@ func release(t *testing.T, folder, how string) {
 	if err == nil {
 		err = os.WriteFile(filepath.Join(folder, attestedBy), []byte(how), 0o644)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 }
 
 // trusting has fetch take the tests' own releases for real ones, which
@@ -81,9 +75,7 @@ func TestInstall(t *testing.T) {
 	trusting(t)
 	github(t, "SITE/owner/box/releases/tag/v0.1.2")
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.0", "tmp-123")
-	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
 	runs(t, dir, "v0.1.2")
 	if left, _ := os.ReadDir(filepath.Join(dir, "versions")); len(left) != 2 || left[0].Name() != "v0.1.1" || left[1].Name() != "v0.1.2" {
 		t.Errorf("versions holds %v, want the one in use and the one before", left)
@@ -177,3 +169,10 @@ func TestInstallUnverified(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

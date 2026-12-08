@@ -22,9 +22,7 @@ const (
 // keyed gives the box in dir the fixed key, and returns its public half.
 func keyed(t *testing.T, dir string) ed25519.PublicKey {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "key"), []byte(seed), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "key"), []byte(seed), 0o600))
 	raw, _ := hex.DecodeString(seed)
 	return ed25519.NewKeyFromSeed(raw).Public().(ed25519.PublicKey)
 }
@@ -34,9 +32,7 @@ func keyed(t *testing.T, dir string) ed25519.PublicKey {
 func TestBoxKey(t *testing.T) {
 	dir := t.TempDir()
 	key, err := boxKey(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	path := filepath.Join(dir, "key")
 	saved, _ := os.ReadFile(path)
 	if !validSeed.Match(saved) || hex.EncodeToString(key.Seed()) != string(saved) {

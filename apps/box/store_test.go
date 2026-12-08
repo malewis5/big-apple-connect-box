@@ -42,9 +42,8 @@ func TestSave(t *testing.T) {
 		Error:       "download: no route to host\nupload: no route to host",
 	}
 	for _, scan := range []Scan{passed, failed} {
-		if _, err := save(db, scan); err != nil {
-			t.Fatal(err)
-		}
+		_, err := save(db, scan)
+		must(t, err)
 	}
 
 	want := [][]any{
@@ -75,12 +74,9 @@ func TestOpenExisting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "scans.db")
 	for i := range 2 {
 		db, err := openDB(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
+		must(t, err)
 		if n := len(readScans(t, db)); n != i+1 {
 			t.Errorf("open %d: %d scans, want %d", i+1, n, i+1)
 		}
@@ -92,9 +88,7 @@ func TestOpenExisting(t *testing.T) {
 func testDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { db.Close() })
 	return db
 }
@@ -109,14 +103,10 @@ func readScans(t *testing.T, db *sql.DB) [][]any {
 func readRows(t *testing.T, db *sql.DB, query string) [][]any {
 	t.Helper()
 	rows, err := db.Query(query)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer rows.Close()
 	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	var scans [][]any
 	for rows.Next() {
@@ -125,14 +115,10 @@ func readRows(t *testing.T, db *sql.DB, query string) [][]any {
 		for i := range values {
 			pointers[i] = &values[i]
 		}
-		if err := rows.Scan(pointers...); err != nil {
-			t.Fatal(err)
-		}
+		must(t, rows.Scan(pointers...))
 		scans = append(scans, values)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rows.Err())
 	return scans
 }
 
@@ -155,12 +141,8 @@ func TestSavePings(t *testing.T) {
 	// A later round, before the clock was set.
 	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
 
-	if err := saveRound(db, []Ping{router, internet}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveRound(db, []Ping{unset}, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, saveRound(db, []Ping{router, internet}, nil))
+	must(t, saveRound(db, []Ping{unset}, nil))
 
 	want := [][]any{
 		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil},
@@ -188,12 +170,9 @@ func TestSaveWhileBusy(t *testing.T) {
 	} {
 		// The other program is partway through saving.
 		busy, err := other.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := busy.Exec(`INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received) VALUES ('', 0, '', 0.0, '', 'other', 0)`); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		_, err = busy.Exec(`INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received) VALUES ('', 0, '', 0.0, '', 'other', 0)`)
+		must(t, err)
 		released := make(chan error, 1)
 		go func() {
 			time.Sleep(300 * time.Millisecond)
@@ -203,9 +182,7 @@ func TestSaveWhileBusy(t *testing.T) {
 		if err := c.save(); err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
-		if err := <-released; err != nil {
-			t.Fatal(err)
-		}
+		must(t, <-released)
 	}
 	if scans, pings := len(readScans(t, db)), len(readRows(t, db, `SELECT id FROM pings WHERE target <> 'other'`)); scans != 1 || pings != 1 {
 		t.Errorf("%d scans and %d pings saved, want 1 of each", scans, pings)

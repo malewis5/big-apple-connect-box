@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS pings (
 	target             TEXT    NOT NULL, -- the address pinged
 	received           INTEGER NOT NULL, -- 1 when a reply came, else 0
 	rtt_ms             REAL,             -- the reply's round-trip time
-	output             TEXT              -- why there was no reply: no reply, network unreachable, or ping not run: <reason>. Rows from builds that ran the system's ping hold what it printed
+	output             TEXT              -- why there was no reply: no reply, network unreachable, or ping not run: <reason>.
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS pings_target_at ON pings(target, at);

@@ -33,11 +33,8 @@ func withState(dir string, fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	for {
+	for err = unix.EINTR; err == unix.EINTR; {
 		err = unix.Flock(int(f.Fd()), unix.LOCK_EX)
-		if err != unix.EINTR {
-			break
-		}
 	}
 	if err != nil {
 		return err
@@ -46,19 +43,15 @@ func withState(dir string, fn func() error) error {
 }
 
 // Fail before starting a measurement if this month cannot accept writes.
-func checkDatabase(dir string, at time.Time, synchronized bool) (string, error) {
-	var path string
-	err := withState(dir, func() error {
-		var err error
-		path, err = measurementPath(dir, at, synchronized)
-		if err != nil {
-			return errors.Join(err, updateHealth(dir, at, nil, "db"))
+func checkDatabase(dir string, at time.Time, synchronized bool) (path string, err error) {
+	err = withState(dir, func() error {
+		var db *sql.DB
+		if path, err = measurementPath(dir, at, synchronized); err == nil {
+			if db, err = openDB(path); err == nil {
+				return db.Close()
+			}
 		}
-		db, err := openDB(path)
-		if err != nil {
-			return errors.Join(err, updateHealth(dir, at, nil, "db"))
-		}
-		return db.Close()
+		return errors.Join(err, updateHealth(dir, at, nil, "db"))
 	})
 	return path, err
 }
@@ -92,18 +85,15 @@ func updateHealth(dir string, at time.Time, b batch, kind string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err == nil {
-		// A damaged summary is replaceable. Never copy arbitrary text out of it.
-		if json.Unmarshal(data, &h) != nil {
-			h = health{}
-		}
-		for _, ts := range []*string{&h.LastPingOKAt, &h.LastScanOKAt} {
-			t, err := time.Parse(time.RFC3339Nano, *ts)
-			if err != nil {
-				*ts = ""
-			} else {
-				*ts = t.UTC().Format(timeFormat)
-			}
+	// A missing or damaged summary is replaceable. Never copy arbitrary text
+	// out of it.
+	if json.Unmarshal(data, &h) != nil {
+		h = health{}
+	}
+	for _, ts := range []*string{&h.LastPingOKAt, &h.LastScanOKAt} {
+		t, err := time.Parse(time.RFC3339Nano, *ts)
+		if *ts = t.UTC().Format(timeFormat); err != nil {
+			*ts = ""
 		}
 	}
 	h.UpdatedAt = at.UTC().Format(timeFormat)
@@ -121,14 +111,10 @@ func updateHealth(dir string, at time.Time, b batch, kind string) error {
 	}
 	var statsErr error
 	if kind != "db" {
-		var n int
-		var bytes int64
-		n, bytes, statsErr = storageStats(dir, at)
-		if statsErr == nil {
-			h.Pings24h = n
-			h.DBMB = bytes / (1024 * 1024)
+		if n, bytes, err := storageStats(dir, at); err != nil {
+			statsErr, h.LastError = err, "db"
 		} else {
-			h.LastError = "db"
+			h.Pings24h, h.DBMB = n, bytes/(1<<20)
 		}
 	}
 	return errors.Join(statsErr, atomicFile(dir, path, 0644, func(w io.Writer) error { return json.NewEncoder(w).Encode(h) }))

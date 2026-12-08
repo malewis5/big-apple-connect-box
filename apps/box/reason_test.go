@@ -71,9 +71,7 @@ func TestReasoning(t *testing.T) {
 
 	clock := func(hms string) time.Time {
 		at, err := time.Parse(time.RFC3339, "2026-12-01T"+hms+"Z")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		return at
 	}
 	const (
@@ -113,9 +111,7 @@ func TestReasoning(t *testing.T) {
 			}
 			pings = append(pings, ping)
 		}
-		if err := saveRound(db, pings, nil); err != nil {
-			t.Fatal(err)
-		}
+		must(t, saveRound(db, pings, nil))
 	}
 
 	// The first start-up, at 09:59:30, with the clock right throughout.
@@ -272,9 +268,7 @@ func TestReasoningDNS(t *testing.T) {
 			}
 			lookups = append(lookups, l)
 		}
-		if err := saveRound(db, pings, lookups); err != nil {
-			t.Fatal(err)
-		}
+		must(t, saveRound(db, pings, lookups))
 	}
 
 	saveAt(1, true, true)

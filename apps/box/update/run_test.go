@@ -13,9 +13,7 @@ import (
 func TestRun(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.1")
 	dir := t.TempDir()
-	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
 	s := readState(dir)
 	if s.LastResult != "up to date" || time.Since(s.LastCheck) > time.Minute {
 		t.Errorf("state %+v", s)
@@ -43,9 +41,7 @@ func TestRunAfterAWrongClock(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.1")
 	dir := t.TempDir()
 	state{LastCheck: time.Now().Add(30 * 24 * time.Hour)}.write(dir)
-	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
 	if s := readState(dir); s.LastResult != "up to date" || time.Until(s.LastCheck) > 0 {
 		t.Errorf("state %+v, want a check made now", s)
 	}
@@ -64,7 +60,6 @@ func TestStateSurvivesDamage(t *testing.T) {
 // count again. A first sighting dated in the future starts it again too.
 func TestStagger(t *testing.T) {
 	trusting(t)
-	t0 := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
 	dir := box(t, "v0.1.1", "v0.1.2", "v0.1.3")
 	keyed(t, dir) // its turn comes 31 hours after a release is first seen
 	wakeAt := func(d time.Duration, latest, result string) {
@@ -72,9 +67,7 @@ func TestStagger(t *testing.T) {
 		github(t, "SITE/owner/box/releases/tag/"+latest)
 		at(t, t0.Add(d))
 		forget(dir)
-		if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
-			t.Fatal(err)
-		}
+		must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
 		if got := readState(dir).LastResult; got != result {
 			t.Fatalf("at %v: last result %q, want %q", d, got, result)
 		}
@@ -125,7 +118,6 @@ func latestCounting(t *testing.T, latest string) *int {
 // the latest.
 func TestStaggerHourly(t *testing.T) {
 	trusting(t)
-	t0 := time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
 	dir := box(t, "v0.1.1", "v0.1.2")
 	keyed(t, dir) // its turn comes 31 hours after a release is first seen
 	asked := latestCounting(t, "v0.1.2")

@@ -18,9 +18,7 @@ func outbox(t *testing.T, names ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644))
 	}
 	return dir
 }
@@ -34,6 +32,18 @@ func left(t *testing.T, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+// recording stands in for the fleet page, answering every request with
+// status, and returns the upload address and the bodies it was sent.
+func recording(t *testing.T, status int) (string, *[]string) {
+	sent := new([]string)
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		*sent = append(*sent, string(body))
+		w.WriteHeader(status)
+	})
+	return strings.TrimSuffix(url, "/api/checkin") + "/api/upload", sent
 }
 
 // Files go oldest first, signed, as gzip, to /api/upload; each is deleted
@@ -55,9 +65,7 @@ func TestUploadOutbox(t *testing.T) {
 	}), "/api/checkin") + "/api/upload"
 	dir := outbox(t, "1796666400002-scan.json.gz", "1796666400000-pings.json.gz", "1796666400001-pings.json.gz",
 		"1796666400003-scan.json.gz.tmp", "notes.txt")
-	if err := UploadOutbox(t.TempDir(), dir, url); err != nil {
-		t.Fatal(err)
-	}
+	must(t, UploadOutbox(t.TempDir(), dir, url))
 	want := []string{"1796666400000-pings.json.gz", "1796666400001-pings.json.gz", "1796666400002-scan.json.gz"}
 	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("sent %q, want %q", sent, want)
@@ -67,26 +75,33 @@ func TestUploadOutbox(t *testing.T) {
 	}
 }
 
-// A box the page doesn't trust yet gets 202: nothing is kept, so nothing
-// is deleted, and the rest aren't sent.
+// A box the page doesn't trust yet gets 202, or 403 to an upload: nothing
+// is kept, so nothing is deleted, it is no error, and the rest of even a
+// full outbox aren't sent.
 func TestUploadOutboxUnapproved(t *testing.T) {
-	calls := 0
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusAccepted)
-	})
-	dir := outbox(t, "1-scan.json.gz", "2-scan.json.gz")
-	if err := UploadOutbox(t.TempDir(), dir, url); err != nil {
-		t.Errorf("error %v, want none for 202", err)
-	}
-	if calls != 1 || len(left(t, dir)) != 2 {
-		t.Errorf("%d calls, left %q: want one call and both files kept", calls, left(t, dir))
+	for _, status := range []int{http.StatusAccepted, http.StatusForbidden} {
+		url, sent := recording(t, status)
+		var names []string
+		for i := range 100 {
+			names = append(names, fmt.Sprintf("%013d-pings.json.gz", 1796666400000+i))
+		}
+		dir := outbox(t, names...)
+		if err := UploadOutbox(t.TempDir(), dir, url); err != nil {
+			t.Errorf("%d: error %v, want none", status, err)
+		}
+		if len(*sent) != 1 || len(left(t, dir)) != 100 {
+			t.Errorf("%d: %d calls, %d files left: want one call and all 100 kept", status, len(*sent), len(left(t, dir)))
+		}
 	}
 }
 
 // A file the page refuses stays, and is an error, but the files after it
-// are still sent. A file too large to be one of the box's is never sent.
+// are still sent. A file too large to be one of the box's (over the page's
+// 512 KiB) is never sent.
 func TestUploadOutboxRefused(t *testing.T) {
+	if uploadLimit != 512<<10 {
+		t.Errorf("limit %d, want 512 KiB", uploadLimit)
+	}
 	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if string(body) == "2-scan.json.gz" {
@@ -130,23 +145,11 @@ func TestUploadOutboxUnreachable(t *testing.T) {
 	}
 }
 
-// The fleet page takes at most 512 KiB a file.
-func TestUploadLimit(t *testing.T) {
-	if uploadLimit != 512<<10 {
-		t.Errorf("limit %d, want 512 KiB", uploadLimit)
-	}
-}
-
 // Only plain files in the outbox are sent: not a link to a file elsewhere,
 // which could be anything the update account can read, and not a pipe,
 // which would hold up the wake. They stay where they are.
 func TestUploadOutboxBoundary(t *testing.T) {
-	var sent []string
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		sent = append(sent, string(body))
-		w.WriteHeader(http.StatusNoContent)
-	})
+	url, sent := recording(t, http.StatusNoContent)
 	secret := filepath.Join(t.TempDir(), "key")
 	os.WriteFile(secret, []byte("secret"), 0o600)
 	dir := outbox(t, "3-scan.json.gz")
@@ -158,8 +161,8 @@ func TestUploadOutboxBoundary(t *testing.T) {
 	if err == nil || !errors.Is(err, errNotRegular) {
 		t.Errorf("error %v, want refusals of the link and the pipe", err)
 	}
-	if !reflect.DeepEqual(sent, []string{"3-scan.json.gz"}) {
-		t.Errorf("sent %q, want only the plain file", sent)
+	if !reflect.DeepEqual(*sent, []string{"3-scan.json.gz"}) {
+		t.Errorf("sent %q, want only the plain file", *sent)
 	}
 	if got := left(t, dir); !reflect.DeepEqual(got, []string{"1-scan.json.gz", "2-scan.json.gz"}) {
 		t.Errorf("left %q", got)
@@ -182,28 +185,6 @@ func TestUploadOutboxReplacedMeanwhile(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "1-scan.json.gz")); string(got) != "newer" {
 		t.Errorf("outbox file %q, want the newer one kept", got)
-	}
-}
-
-// The page answers an unapproved box's upload 403 as well: like 202, it
-// stops at the first file, deletes nothing and is no error, so a box not
-// yet approved never sends the rest of a full outbox.
-func TestUploadOutboxForbidden(t *testing.T) {
-	calls := 0
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusForbidden)
-	})
-	var names []string
-	for i := range 100 {
-		names = append(names, fmt.Sprintf("%013d-pings.json.gz", 1796666400000+i))
-	}
-	dir := outbox(t, names...)
-	if err := UploadOutbox(t.TempDir(), dir, url); err != nil {
-		t.Errorf("error %v, want none for 403", err)
-	}
-	if calls != 1 || len(left(t, dir)) != 100 {
-		t.Errorf("%d calls, %d files left: want one call and all 100 kept", calls, len(left(t, dir)))
 	}
 }
 

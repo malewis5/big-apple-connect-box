@@ -169,6 +169,9 @@ func shareData(dir string) (bool, error) {
 
 const maxBatches = 100
 
+// Only files named like this are batches the cap may delete.
+var batchName = regexp.MustCompile(`^(-?[0-9]+)-(pings|scan)\.json\.gz$`)
+
 func enqueue(dir string, at time.Time, b batch) error {
 	share, err := shareData(dir)
 	if err != nil {
@@ -214,19 +217,11 @@ func enqueue(dir string, at time.Time, b batch) error {
 	occupied := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		occupied[e.Name()] = true
-		if !e.Type().IsRegular() {
+		m := batchName.FindStringSubmatch(e.Name())
+		if m == nil || !e.Type().IsRegular() {
 			continue
 		}
-		stem, ok := strings.CutSuffix(e.Name(), ".json.gz")
-		if !ok {
-			continue
-		}
-		pos := strings.LastIndexByte(stem, '-')
-		if pos < 0 || (stem[pos+1:] != "pings" && stem[pos+1:] != "scan") {
-			continue
-		}
-		ms, err := strconv.ParseInt(stem[:pos], 10, 64)
-		if err == nil {
+		if ms, err := strconv.ParseInt(m[1], 10, 64); err == nil {
 			files = append(files, file{ms, e.Name()})
 		}
 	}

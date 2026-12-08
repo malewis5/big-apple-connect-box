@@ -112,9 +112,7 @@ func TestThreeStrikes(t *testing.T) {
 	github(t, "SITE/owner/box/releases/tag/v0.1.3")
 	release(t, filepath.Join(dir, "versions", "v0.1.3"), "pass")
 	forget(dir)
-	if err := Run(dir, "", Repo{Name: repo}, "v0.1.1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
 	runs(t, dir, "v0.1.3")
 }
 
@@ -140,9 +138,7 @@ func standIn(t *testing.T, tag, how string) string {
 func TestSelfTestScratchBox(t *testing.T) {
 	exe, _ := os.Executable()
 	self, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	digest := sha256.Sum256(self)
 	attests := func(root.TrustedMaterial, Repo, []byte, []byte, string) error { return nil }
 	checked := func(_ root.TrustedMaterial, _ Repo, attestation, got []byte, name string) error {
@@ -196,9 +192,7 @@ func TestSelfTestServer(t *testing.T) {
 	folder := standIn(t, "v0.1.2", "the attestation")
 	oldClient := client
 	stop, err := serveRelease(filepath.Join(folder, program), Repo{Name: repo}, "v0.1.2")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer stop()
 	if !strings.HasPrefix(site, "http://127.0.0.1:") {
 		t.Errorf("site %q, want this machine", site)

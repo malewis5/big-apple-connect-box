@@ -150,9 +150,8 @@ var errDamaged = errors.New("damaged")
 
 // readHealthFile reads health.json at path. A file that is missing, not a
 // plain file, too large, damaged, or holds a word for an error that isn't
-// one of the five is no file at all, and the error says which. One the
-// update account may not read, as on a box whose image keeps the measuring
-// account's folder to itself, is os.ErrPermission.
+// one of the five is no file at all, and the error says which. One the update
+// account may not read is no file either: the release is not confirmed.
 func readHealthFile(path string) (healthFile, error) {
 	var h healthFile
 	if path == "" {

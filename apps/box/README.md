@@ -44,8 +44,6 @@ sudo sh install.sh
 - `big-apple-connect-box-update.timer` wakes the update program every hour.
 - Data is stored in `/var/lib/big-apple-connect-box/scans-YYYY-MM.db` and kept when
   `install.sh` runs again.
-- Earlier versions kept the program in `/usr/local/bin/big-apple-connect-box`.
-  `install.sh` removes that file: nothing runs it any more.
 
 With `DESTDIR` set, `install.sh` writes the same files under that folder and
 starts nothing. The golden image is built that way.
@@ -116,8 +114,7 @@ Each `ping` round reads the box state once — `clock_synchronized`
    needs no privilege where the kernel's `net.ipv4.ping_group_range` covers
    its group, as it does on Raspberry Pi OS. A ping with no reply saves
    `no reply`, `network unreachable` or `ping not run: <reason>` as its
-   `output`. Rows from builds up to 0.1.2
-   hold what the system's `ping` printed.
+   `output`.
 2. Looks up `cloudflare.com` and `google.com` (2-second timeout each) through
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
    configured `nameservers`, whether the lookup resolved, latency in ms, or the
@@ -132,8 +129,7 @@ measuring account can read these files. Once the clock is synchronized,
 measurements remove files for months older than 12 months, but always keep the
 13 newest monthly databases in case the clock jumped forward. Before clock sync,
 new measurements go in the newest existing monthly database, keeping their
-original (unsynchronized) timestamps. A legacy `scans.db`
-from an older installation stays private and unchanged.
+original (unsynchronized) timestamps.
 
 The updater reads `health.json` instead of the database. It contains timestamps,
 counts, database size and an error category, never addresses or error text.

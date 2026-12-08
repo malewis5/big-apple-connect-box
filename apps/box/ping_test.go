@@ -136,9 +136,7 @@ func TestPingRound(t *testing.T) {
 	began := host.now
 
 	pings, err := pingRound(host, roundStamp(host))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version}
 	router, one, eight := round, round, round
@@ -170,9 +168,7 @@ func TestPingRoundNoRoute(t *testing.T) {
 	began := host.now
 
 	pings, err := pingRound(host, roundStamp(host))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version, Output: "network unreachable"}
 	one, eight := round, round
@@ -189,9 +185,7 @@ func TestPingRoundClockNotSynchronized(t *testing.T) {
 	delete(host.files, "/run/systemd/timesync/synchronized")
 
 	pings, err := pingRound(host, roundStamp(host))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(pings) != 3 {
 		t.Fatalf("%d pings, want 3", len(pings))
 	}

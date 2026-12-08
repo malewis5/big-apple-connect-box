@@ -75,9 +75,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	usedExternal := map[string]bool{}
 	usedOSPaths := map[string]bool{}
@@ -255,9 +253,7 @@ func TestFlockBoundary(t *testing.T) {
 	} {
 		src := fmt.Sprintf("package main\nimport %s %q\nvar _ = %s", tc.alias, unixPackage, tc.reference)
 		f, err := parser.ParseFile(token.NewFileSet(), tc.name, src, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		used, err := checkFlockBoundary(tc.name, f)
 		if (err == nil) != tc.allowed || used != tc.allowed {
 			t.Errorf("%s %s %s: used=%v, err=%v", tc.name, tc.alias, tc.reference, used, err)

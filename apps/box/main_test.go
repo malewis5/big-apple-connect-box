@@ -340,9 +340,7 @@ func TestRunTestCannotConnect(t *testing.T) {
 func TestVersion(t *testing.T) {
 	t.Chdir(t.TempDir())
 	out, err := os.Create("out")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	stdout := os.Stdout
 	os.Stdout = out
 	err = start([]string{"version"})

@@ -3,7 +3,6 @@ package update
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -71,12 +70,11 @@ func rollback(dir string, s *state, tag string) error {
 // confirm settles a pending release, and reports whether the wake should
 // stop there. A good ping made by the release confirms it: one in the
 // health file at healthPath that is later than the switch, not later than
-// now, and not the one the file showed at the switch. With none two hours
-// and two wakes after the switch, the box rolls back. A health file the
-// update account may not read can't show anything, so the release is
-// kept, unwatched. A box that is no longer on the pending release was
-// moved off it by the update unit, because the release couldn't even
-// start, or by a rollback that was cut off: either way the release failed.
+// now, and not the one the file showed at the switch. With none (or no
+// readable file) two hours and two wakes after the switch, the box rolls
+// back. A box no longer on the pending release was moved off it by the
+// update unit, because the release couldn't even start, or by a rollback
+// that was cut off: either way the release failed.
 func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 	if s.PendingTag == "" {
 		return false, nil
@@ -100,14 +98,7 @@ func confirm(dir, healthPath string, s *state) (stop bool, err error) {
 	// A release already struck out is one whose rollback was cut off after
 	// saving its strikes. Nothing changes that: the rollback is finished.
 	struck := s.Strikes[s.PendingTag] >= maxStrikes
-	h, err := readHealthFile(healthPath)
-	switch {
-	case struck:
-	case errors.Is(err, os.ErrPermission):
-		log.Printf("can't read the health file (%v), so %s stays without being checked", err, s.PendingTag)
-		s.clearPending()
-		return false, nil
-	case err == nil && pinged(h, s):
+	if h, err := readHealthFile(healthPath); !struck && err == nil && pinged(h, s) {
 		fmt.Printf("%s has pinged since the switch; it stays\n", s.PendingTag)
 		s.clearPending()
 		return false, nil

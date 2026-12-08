@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,9 +72,7 @@ func verified(t *testing.T, r *http.Request, body []byte) string {
 func healthJSON(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "health.json")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o644))
 	return path
 }
 
@@ -91,9 +89,8 @@ func TestCheckIn(t *testing.T) {
 	dir := t.TempDir()
 	state{LastResult: "up to date"}.write(dir)
 	for range 2 {
-		if _, err := checkIn(dir, url, filepath.Join(dir, "no-health.json"), "v0.1.3", 1234); err != nil {
-			t.Fatal(err)
-		}
+		_, err := checkIn(dir, url, filepath.Join(dir, "no-health.json"), "v0.1.3", 1234)
+		must(t, err)
 	}
 	want := `POST /api/checkin application/json {"version":"v0.1.3","uptime_s":1234,"last_result":"up to date","health":null}`
 	if len(got) != 2 || got[0] != want || got[1] != want {
@@ -137,45 +134,54 @@ func TestCheckInHealth(t *testing.T) {
 
 // The uptime sent is whole seconds, from 0 to ten years.
 func TestCheckInUptime(t *testing.T) {
-	var got []int
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		var sent struct {
-			Uptime int `json:"uptime_s"`
-		}
-		json.NewDecoder(r.Body).Decode(&sent)
-		got = append(got, sent.Uptime)
-		w.WriteHeader(http.StatusNoContent)
-	})
+	url, sent := recording(t, http.StatusNoContent)
 	dir := t.TempDir()
 	for _, up := range []int{-5, 7200, maxUptime + 1} {
 		checkIn(dir, url, "", "v0.1.3", up)
 	}
-	if want := []int{0, 7200, maxUptime}; !reflect.DeepEqual(got, want) {
-		t.Errorf("uptimes %v, want %v", got, want)
-	}
-}
-
-// A box the fleet page hasn't been told to trust yet gets 202, which is
-// no failure; a refusal is.
-func TestCheckInAnswers(t *testing.T) {
-	for _, c := range []struct {
-		status int
-		ok     bool
-	}{{204, true}, {202, true}, {200, true}, {400, false}, {401, false}, {413, false}, {500, false}} {
-		url := fleet(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(c.status) })
-		if _, err := checkIn(t.TempDir(), url, "", "v0.1.3", 1); (err == nil) != c.ok {
-			t.Errorf("%d: error %v", c.status, err)
+	for i, want := range []int{0, 7200, maxUptime} {
+		if len(*sent) != 3 || !strings.Contains((*sent)[i], fmt.Sprintf(`"uptime_s":%d,`, want)) {
+			t.Fatalf("sent %q, want uptimes 0, 7200 and %d", *sent, maxUptime)
 		}
 	}
 }
 
-// With no address, or a build that isn't a release, nobody is told and no
-// key is made.
+// A box the fleet page hasn't been told to trust yet gets 202, which is no
+// failure but no approval either: only 200 and 204 approve a box (and let
+// it send its outbox), and a refusal is an error.
+func TestCheckInAnswers(t *testing.T) {
+	status := 0
+	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.WriteHeader(status)
+	})
+	dir := t.TempDir()
+	for _, c := range []struct {
+		status       int
+		ok, approved bool
+	}{{204, true, true}, {200, true, true}, {202, true, false}, {403, false, false},
+		{400, false, false}, {401, false, false}, {413, false, false}, {500, false, false}} {
+		status = c.status
+		if _, err := checkIn(dir, url, "", "v0.1.3", 1); (err == nil) != c.ok {
+			t.Errorf("%d: error %v", c.status, err)
+		}
+		if got := CheckIn(dir, url, "", "v0.1.3", 60); got != c.approved {
+			t.Errorf("%d: approved %v, want %v", c.status, got, c.approved)
+		}
+	}
+	if CheckIn(dir, "http"+strings.TrimPrefix(url, "https"), "", "v0.1.3", 60) {
+		t.Error("approved when the page wasn't reached")
+	}
+}
+
+// With no address, or a build that isn't a release, nobody is told, no key
+// is made, and the box isn't approved.
 func TestCheckInTellsNobody(t *testing.T) {
 	url := fleet(t, func(http.ResponseWriter, *http.Request) { t.Error("the fleet page was told") })
 	dir := t.TempDir()
-	CheckIn(dir, "", "", "v0.1.3", 1234)
-	CheckIn(dir, url, "", "dev", 1234)
+	if CheckIn(dir, "", "", "v0.1.3", 1234) || CheckIn(dir, url, "", "dev", 1234) {
+		t.Error("approved with nobody told")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "key")); err == nil {
 		t.Error("a key was made with nobody to tell")
 	}
@@ -203,22 +209,15 @@ func TestCheckInFollowsNoRedirect(t *testing.T) {
 // v0.1.4 that is v0.1.4, though v0.1.3 is the program checking in; a box
 // still on the program it came with sends that program's version.
 func TestCheckInSendsTheVersionInUse(t *testing.T) {
-	var got []string
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		var sent struct{ Version string }
-		json.Unmarshal(body, &sent)
-		got = append(got, sent.Version)
-		w.WriteHeader(http.StatusNoContent)
-	})
+	url, sent := recording(t, http.StatusNoContent)
 	dir := t.TempDir()
 	os.Symlink("/usr/lib/big-apple-connect-box/factory", filepath.Join(dir, "stable"))
 	CheckIn(dir, url, "", "v0.1.3", 1234)
 	os.Remove(filepath.Join(dir, "stable"))
 	os.Symlink("versions/v0.1.4", filepath.Join(dir, "stable"))
 	CheckIn(dir, url, "", "v0.1.3", 1234)
-	if want := []string{"v0.1.3", "v0.1.4"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("sent versions %q, want %q", got, want)
+	if len(*sent) != 2 || !strings.Contains((*sent)[0], `"version":"v0.1.3"`) || !strings.Contains((*sent)[1], `"version":"v0.1.4"`) {
+		t.Errorf("sent %q, want versions v0.1.3 then v0.1.4", *sent)
 	}
 }
 
@@ -245,26 +244,20 @@ func TestHealthFileBoundary(t *testing.T) {
 // A state file damaged into saying something else as its last result
 // sends "", and a check-in over the fleet page's 2 KiB isn't sent.
 func TestCheckInHygiene(t *testing.T) {
-	var got []string
-	url := fleet(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		got = append(got, string(body))
-		w.WriteHeader(http.StatusNoContent)
-	})
+	url, sent := recording(t, http.StatusNoContent)
 	dir := t.TempDir()
 	state{LastResult: "dial tcp 192.168.0.1:443: refused"}.write(dir)
-	if _, err := checkIn(dir, url, "", "v0.1.3", 1); err != nil {
-		t.Fatal(err)
-	}
+	_, err := checkIn(dir, url, "", "v0.1.3", 1)
+	must(t, err)
 	for phrase := range results {
 		state{LastResult: phrase}.write(dir)
 		checkIn(dir, url, "", "v0.1.3", 1)
 	}
-	if len(got) != 1+len(results) || !strings.Contains(got[0], `"last_result":""`) || strings.Contains(got[0], "192.168") {
-		t.Errorf("sent %q, want the damaged result as \"\" and every phrase as it is", got)
+	if len(*sent) != 1+len(results) || !strings.Contains((*sent)[0], `"last_result":""`) || strings.Contains((*sent)[0], "192.168") {
+		t.Errorf("sent %q, want the damaged result as \"\" and every phrase as it is", *sent)
 	}
-	if _, err := checkIn(dir, url, "", strings.Repeat("v", checkinBodyLimit), 1); err == nil || len(got) != 1+len(results) {
-		t.Errorf("error %v, %d sent: want an oversized check-in refused unsent", err, len(got))
+	if _, err := checkIn(dir, url, "", strings.Repeat("v", checkinBodyLimit), 1); err == nil || len(*sent) != 1+len(results) {
+		t.Errorf("error %v, %d sent: want an oversized check-in refused unsent", err, len(*sent))
 	}
 }
 
