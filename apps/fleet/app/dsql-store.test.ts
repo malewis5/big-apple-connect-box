@@ -176,7 +176,7 @@ test("a full pending list takes no new box, and still answers pending", async ()
 
 test("a box already pending is updated even when the list is full", async () => {
   const { pool, log } = fake((sql) => {
-    if (sql.startsWith("SELECT box_key FROM pending_boxes")) return [{ box_key: who.key }];
+    if (sql.startsWith("SELECT first_seen, last_seen FROM pending_boxes")) return [{ first_seen: "2026-12-01T00:00:00Z", last_seen: "2026-12-07T17:00:00Z" }];
   });
   assert.equal(await new DsqlStore(pool, quick, IDLE).checkin(who, box, T0), "pending");
   assert.ok(log.some(({ sql }) => sql.startsWith("UPDATE pending_boxes")));
@@ -275,7 +275,7 @@ function dsql() {
         return [];
       }
       if (sql.startsWith("SELECT * FROM boxes")) return [];
-      if (sql.startsWith("SELECT box_key FROM pending_boxes")) return seen!.pending.has(String(params[0])) ? [{ box_key: String(params[0]) }] : [];
+      if (sql.startsWith("SELECT first_seen, last_seen FROM pending_boxes")) return seen!.pending.has(String(params[0])) ? [state.pending.get(String(params[0]))!] : [];
       if (sql.startsWith("UPDATE pending_slots SET count = count + 1")) {
         if (seen!.slots >= Number(params[0])) return [];
         seen!.slots++;
@@ -301,7 +301,7 @@ function dsql() {
         apply(() => state.pending.delete(String(params[0])));
         return sql.includes("RETURNING") && here ? [{ box_key: String(params[0]) }] : [];
       }
-      if (sql.startsWith("INSERT INTO boxes") || sql.startsWith("INSERT INTO events") || sql.startsWith("UPDATE pending_boxes")) return [];
+      if (/^(INSERT INTO (boxes|events)|UPDATE pending_boxes|DELETE FROM (events|checkin_days) WHERE box_key)/.test(sql)) return [];
       throw new Error(`the fake does not know: ${sql}`);
     };
     const db: Db = { query: async (sql, params = []) => ({ rows: run(sql, params) }) };
@@ -377,12 +377,12 @@ function later() {
   let now = T0;
   return { clock: () => now, hours: (n: number) => void (now = new Date(T0.getTime() + n * 3_600_000)) };
 }
-const sweeping = (log: { sql: string }[]) => log.filter(({ sql }) => sql.startsWith("DELETE FROM boxes WHERE last_seen"));
+const sweeping = (log: { sql: string }[]) => log.filter(({ sql }) => sql.startsWith("DELETE FROM boxes WHERE box_key IN"));
 
 test("forgets what has expired when the store is used, once an hour at most", async () => {
   const time = later();
   const { pool, log } = fake((sql) => {
-    if (sql.startsWith("DELETE FROM pending_boxes WHERE last_seen")) return [{ box_key: "x" }, { box_key: "y" }];
+    if (sql.startsWith("DELETE FROM pending_boxes WHERE box_key IN")) return [{ box_key: "x" }, { box_key: "y" }];
   });
   const store = new DsqlStore(pool, quick, time.clock);
   await store.isApproved("a");
@@ -418,7 +418,7 @@ test("a check-in is a use too, so boxes expire even when only boxes call", async
 test("a sweep that fails is not the caller's failure, and is tried again at the next use", async () => {
   let fail = true;
   const { pool, log } = fake((sql) => {
-    if (sql.startsWith("DELETE FROM boxes WHERE last_seen") && fail) throw new Error("disk");
+    if (sql.startsWith("DELETE FROM boxes WHERE box_key IN") && fail) throw new Error("disk");
   });
   const store = new DsqlStore(pool, quick, later().clock);
   assert.equal(await store.isApproved("a"), false);
@@ -465,4 +465,126 @@ test("approving leaves out a pending box that has expired", async () => {
   const select = log.find(({ sql }) => sql.startsWith("SELECT * FROM pending_boxes"))!;
   assert.match(select.sql, /last_seen >= \$2/);
   assert.equal(select.params[1], cutoff(new Date(0), PENDING_KEPT_DAYS));
+});
+
+// ---- Dropping a backlog ----
+
+// DSQL ends a transaction that changes more than 3,000 rows, and undoes all of
+// it. This fake does the same, over backlogs it is given, and writes down how
+// many rows each transaction changed. A statement that drops rows answers with
+// that many rows, as RETURNING does.
+function backlog(rows: { boxes?: number; events?: number; days?: number; pending?: number }) {
+  const left = { boxes: rows.boxes ?? 0, events: rows.events ?? 0, days: rows.days ?? 0, pending: rows.pending ?? 0 };
+  const dropped = { ...left, given: 0 };
+  const perTransaction: number[] = [];
+  let changed = 0;
+  const take = (table: keyof typeof left, limit: number): Rows => {
+    const n = Math.min(left[table], limit);
+    left[table] -= n;
+    dropped[table] += n;
+    changed += n;
+    return Array.from({ length: n }, () => ({ box_key: "k" }));
+  };
+  const step: Step = (sql, params) => {
+    if (sql === "BEGIN") changed = 0;
+    if (sql === "COMMIT") {
+      if (changed > 3000) throw Object.assign(new Error("transaction row limit exceeded"), { code: "54000" });
+      perTransaction.push(changed);
+    }
+    // Each statement names how many rows it takes, as LIMIT 500.
+    const limit = Number(sql.match(/LIMIT (\d+)/)?.[1] ?? Infinity);
+    if (sql.startsWith("DELETE FROM boxes WHERE box_key IN")) return take("boxes", limit);
+    if (sql.startsWith("DELETE FROM events WHERE id IN")) return take("events", limit);
+    if (sql.startsWith("DELETE FROM checkin_days WHERE (box_key, day) IN")) return take("days", limit);
+    if (sql.startsWith("DELETE FROM pending_boxes WHERE box_key IN")) return take("pending", limit);
+    if (sql.startsWith("UPDATE pending_slots SET count = CASE")) {
+      dropped.given += Number(params[0]);
+      changed += 1;
+    }
+  };
+  return { step, left, dropped, perTransaction };
+}
+
+test("drops a backlog far over DSQL's limit in transactions of at most 500 rows, and all of it", async () => {
+  const work = backlog({ boxes: 700, events: 1300, days: 1800, pending: 1300 });
+  const { pool, log } = fake(work.step);
+  await new DsqlStore(pool, quick, later().clock).isApproved("a");
+  assert.deepEqual(work.left, { boxes: 0, events: 0, days: 0, pending: 0 });
+  assert.ok(Math.max(...work.perTransaction) <= 501, String(Math.max(...work.perTransaction)));
+  // The places of every pending box dropped were given back, and no more.
+  assert.equal(work.dropped.given, 1300);
+  // Every statement that drops rows says how many it may.
+  for (const { sql } of log.filter(({ sql }) => sql.startsWith("DELETE FROM") && sql.includes("RETURNING"))) assert.match(sql, /LIMIT 500\)/);
+  assert.equal(log.filter(({ sql }) => sql === "COMMIT").length, work.perTransaction.length);
+});
+
+test("gives back the places of the pending boxes it drops in the same transaction as it drops them", async () => {
+  const work = backlog({ pending: 1100 });
+  const { pool, log } = fake(work.step);
+  await new DsqlStore(pool, quick, later().clock).pending();
+  const tx = log.map(({ sql }) => (sql.startsWith("DELETE FROM pending_boxes") ? "drop" : sql.startsWith("UPDATE pending_slots") ? "give" : sql === "COMMIT" ? "commit" : sql === "BEGIN" ? "begin" : ""));
+  const joined = tx.filter(Boolean).join(" ");
+  // Three batches, 500 and 500 and 100: each is begin, drop, give, commit.
+  assert.equal([...joined.matchAll(/begin drop give commit/g)].length, 3);
+  assert.deepEqual(log.filter(({ sql }) => sql.startsWith("UPDATE pending_slots")).map(({ params }) => params[0]), [500, 500, 100]);
+});
+
+test("a sweep stops a table at 20 batches, and the next one goes on", async () => {
+  const work = backlog({ events: 30_000 });
+  const { pool } = fake(work.step);
+  const time = later();
+  const store = new DsqlStore(pool, quick, time.clock);
+  await store.isApproved("a");
+  assert.equal(work.left.events, 20_000);
+  time.hours(1.01);
+  await store.isApproved("a");
+  assert.equal(work.left.events, 10_000);
+});
+
+test("a batch that fails is not the caller's failure, and what was dropped stays dropped", async () => {
+  const work = backlog({ events: 1200 });
+  let batches = 0;
+  const { pool } = fake((sql, params) => {
+    if (sql.startsWith("DELETE FROM events") && ++batches === 2) throw new Error("disk");
+    return work.step(sql, params);
+  });
+  const store = new DsqlStore(pool, quick, later().clock);
+  assert.equal(await store.isApproved("a"), false);
+  // One batch went through before the failure, in its own transaction.
+  assert.equal(work.left.events, 700);
+});
+
+test("approving starts a box with no events or counts left from an earlier life of the same key", async () => {
+  const { pool, log } = fake((sql) => {
+    if (sql.startsWith("SELECT * FROM pending_boxes")) return [pendingRow];
+  });
+  await new DsqlStore(pool, quick, IDLE).approve(who.key, T0);
+  const sql = log.map((entry) => entry.sql);
+  const [events, days, first] = [sql.indexOf("DELETE FROM events WHERE box_key = $1"), sql.indexOf("DELETE FROM checkin_days WHERE box_key = $1"), sql.findIndex((text) => text.startsWith("INSERT INTO events"))];
+  assert.ok(events > 0 && days > 0 && first > events && first > days, sql.join(" | "));
+});
+
+// ---- A pending box that comes back after 30 days ----
+
+const waitingRow = (last_seen: string) => ({ first_seen: "2026-01-01T00:00:00Z", last_seen });
+
+test("a pending box that returns after 30 days starts over as new, in the place it holds", async () => {
+  const time = later();
+  const { pool, log } = fake((sql) => {
+    if (sql.startsWith("SELECT first_seen, last_seen FROM pending_boxes")) return [waitingRow(cutoff(new Date(T0.getTime() - 86_400_000), PENDING_KEPT_DAYS))];
+  });
+  assert.equal(await new DsqlStore(pool, quick, time.clock).checkin(who, box, T0), "pending");
+  const update = log.find(({ sql }) => sql.startsWith("UPDATE pending_boxes"))!;
+  // first_seen is now, not the old one, and the count of places was not touched.
+  assert.equal(update.params[6], "2026-12-07T18:00:00Z");
+  assert.ok(!log.some(({ sql }) => sql.includes("pending_slots") && !isSchema(sql)));
+  assert.ok(!log.some(({ sql }) => sql.startsWith("INSERT INTO pending_boxes")));
+});
+
+test("a pending box that returns within 30 days keeps its first_seen", async () => {
+  const { pool, log } = fake((sql) => {
+    if (sql.startsWith("SELECT first_seen, last_seen FROM pending_boxes")) return [waitingRow("2026-12-06T00:00:00Z")];
+  });
+  await new DsqlStore(pool, quick, later().clock).checkin(who, box, T0);
+  assert.equal(log.find(({ sql }) => sql.startsWith("UPDATE pending_boxes"))!.params[6], "2026-01-01T00:00:00Z");
 });

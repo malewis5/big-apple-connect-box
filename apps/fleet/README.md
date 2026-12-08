@@ -20,12 +20,16 @@ doing. It has two kinds of address, kept apart:
   take the last place. A box not heard from for 90 days is forgotten, with its
   events; a pending box after 30 days; a day's count after 30. Reads leave out
   what has expired, and the store drops it when it is used, at most once an
-  hour.
+  hour, in transactions of at most 500 rows (DSQL ends one that changes more
+  than 3,000), at most 20 of them for each table in a sweep. A pending box that
+  returns after 30 days starts over as new.
 - **Batches** are kept in a private Vercel Blob store, as
   `batches/<box>/<sha256 of the file>.json.gz`, by `/api/upload` and only for
   an approved box. The same file sent twice is one file.
 - **Operators** are kept in Better Auth's four tables (`lib/auth-schema.ts`) in
-  the same DSQL cluster, with no foreign keys.
+  the same DSQL cluster, with no foreign keys, and with the indexes that Better
+  Auth's performance guide recommends (`CREATE INDEX ASYNC`, which is what DSQL
+  takes).
 
 ## Settings
 
@@ -58,6 +62,13 @@ operator already. Then sign in at `/sign-in`.
 look for the cookie, so every page and both server actions ask Better Auth to
 verify the session themselves (`lib/session.ts`, `app/operator-actions.ts`).
 Better Auth's own rate limit applies to sign-in attempts.
+
+A session is kept in a signed cookie for five minutes (`session.cookieCache`),
+so a page costs no database call on most requests, and the lookup is made once
+for a render with React's `cache`. Approve and Dismiss do not go by the cookie:
+they ask the database, so a session that has been ended stops working for them
+at once, and for the pages within five minutes. Work that can wait until the
+response has gone (Better Auth's `backgroundTasks`) runs in Next.js's `after`.
 
 ## Local work
 

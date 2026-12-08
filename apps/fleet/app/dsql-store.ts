@@ -92,6 +92,11 @@ const toEvent = (row: Row, withBox: boolean): BoxEvent => ({
   ...(row.to_value !== null && { to: String(row.to_value) }),
 });
 
+// A transaction changes at most this many rows when it is dropping what has
+// expired, a sixth of what DSQL allows.
+const BATCH = 500;
+const MOST_BATCHES = 20;
+
 const INSERT_EVENT = "INSERT INTO events (box_key, at, type, from_value, to_value) VALUES ($1, $2, $3, $4, $5)";
 
 // Takes a place of the 50, or says there is none. This is the only thing that
@@ -174,18 +179,29 @@ export class DsqlStore implements FleetStore {
     }
   }
 
-  // Each statement drops a bounded number of rows, because DSQL ends a
-  // transaction that changes more than 3,000. A fleet this size is far
-  // below that; if it ever is not, the rest goes the next hour.
-  private sweep(now: Date) {
+  // Drops what has expired, in batches. DSQL ends a transaction that changes
+  // more than 3,000 rows, and then every row it had done is undone, so a
+  // backlog dropped in one go would never get dropped at all. Each batch is a
+  // transaction of its own, of at most 500 rows, and a table is done when a
+  // batch comes back short. A sweep stops a table after 20 batches (10,000
+  // rows); the rest goes the next hour.
+  private async sweep(now: Date) {
     const [box, pending, oldest, day] = [cutoff(now, BOX_KEPT_DAYS), cutoff(now, PENDING_KEPT_DAYS), cutoff(now, EVENTS_KEPT_DAYS), lastDays(now)[0]];
-    return this.transaction(async (db) => {
-      await db.query("DELETE FROM boxes WHERE last_seen < $1", [box]);
-      // What is left of a box that is gone goes with it.
-      await db.query("DELETE FROM events WHERE at < $1 OR box_key NOT IN (SELECT box_key FROM boxes)", [oldest]);
-      await db.query("DELETE FROM checkin_days WHERE day < $1 OR box_key NOT IN (SELECT box_key FROM boxes)", [day]);
-      const gone = (await db.query("DELETE FROM pending_boxes WHERE last_seen < $1 RETURNING box_key", [pending])).rows;
-      if (gone.length) await db.query(GIVE_MANY, [gone.length]);
+    const gone = "box_key NOT IN (SELECT box_key FROM boxes)";
+    const drain = async (work: (db: Db) => Promise<number>) => {
+      for (let batch = 0; batch < MOST_BATCHES; batch++) if ((await this.transaction(work)) < BATCH) return;
+    };
+    // The boxes first, so that what they leave behind goes in the same sweep.
+    await drain(async (db) => (await db.query(`DELETE FROM boxes WHERE box_key IN (SELECT box_key FROM boxes WHERE last_seen < $1 LIMIT ${BATCH}) RETURNING box_key`, [box])).rows.length);
+    await drain(async (db) => (await db.query(`DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at < $1 OR ${gone} LIMIT ${BATCH}) RETURNING id`, [oldest])).rows.length);
+    await drain(async (db) =>
+      (await db.query(`DELETE FROM checkin_days WHERE (box_key, day) IN (SELECT box_key, day FROM checkin_days WHERE day < $1 OR ${gone} LIMIT ${BATCH}) RETURNING day`, [day])).rows.length,
+    );
+    // The places of the pending boxes dropped go back in the same transaction.
+    await drain(async (db) => {
+      const dropped = (await db.query(`DELETE FROM pending_boxes WHERE box_key IN (SELECT box_key FROM pending_boxes WHERE last_seen < $1 LIMIT ${BATCH}) RETURNING box_key`, [pending])).rows.length;
+      if (dropped) await db.query(GIVE_MANY, [dropped]);
+      return dropped;
     });
   }
 
@@ -227,14 +243,18 @@ export class DsqlStore implements FleetStore {
         return "approved" as const;
       }
 
-      // Not approved. A box already waiting is updated. A new one takes one
-      // of the 50 places, and if there is none it is dropped without a word,
-      // so the answer does not tell a stranger whether the list has room.
-      const [waiting] = (await db.query("SELECT box_key FROM pending_boxes WHERE box_key = $1", [who.key])).rows;
+      // Not approved. A box already waiting is updated, and keeps the place it
+      // holds. If it has been silent for 30 days the update starts it over, as
+      // new, before any sweep has dropped it: the row and its place stay as they
+      // are, so the count does not move. A new box takes one of the 50 places,
+      // and if there is none it is dropped without a word, so the answer does
+      // not tell a stranger whether the list has room.
+      const [waiting] = (await db.query("SELECT first_seen, last_seen FROM pending_boxes WHERE box_key = $1", [who.key])).rows;
       if (waiting) {
+        const expired = String(waiting.last_seen) < cutoff(this.clock(), PENDING_KEPT_DAYS);
         await db.query(
-          "UPDATE pending_boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6 WHERE box_key = $1",
-          [who.key, at, box.version, box.uptime_s, box.last_result, health],
+          "UPDATE pending_boxes SET last_seen = $2, version = $3, uptime_s = $4, last_result = $5, health_json = $6, first_seen = $7 WHERE box_key = $1",
+          [who.key, at, box.version, box.uptime_s, box.last_result, health, expired ? at : waiting.first_seen],
         );
       } else if ((await db.query(TAKE, [MOST_PENDING])).rows.length) {
         await db.query(
@@ -295,6 +315,10 @@ export class DsqlStore implements FleetStore {
       );
       await db.query("DELETE FROM pending_boxes WHERE box_key = $1", [key]);
       await db.query(GIVE);
+      // A box starts with no history: what an earlier life of this key left
+      // behind, if a sweep has not dropped it yet, is not its.
+      await db.query("DELETE FROM events WHERE box_key = $1", [key]);
+      await db.query("DELETE FROM checkin_days WHERE box_key = $1", [key]);
       await db.query(INSERT_EVENT, [key, hourOf(now), "first seen", null, null]);
       return true;
     });

@@ -186,3 +186,31 @@ test("a box that keeps checking in keeps its place, and loses events older than 
   assert.equal(days.reduce((sum, d) => sum + d.count, 0), 30);
   assert.equal(cutoff(time.clock(), 90) > "2026-12-07T18:00:00Z", true);
 });
+
+test("a pending box that returns after 30 days starts over as new, in the place it holds", async () => {
+  const time = moving();
+  const store = new MemoryStore(time.clock);
+  const who = newBox();
+  await store.checkin(who, box(), T0);
+  time.after(5);
+  await store.checkin(who, box(), time.clock());
+  assert.equal((await store.pending())[0].first_seen, "2026-12-07T18:00:00Z");
+  // Back after 31 days, with no sweep between: first_seen is the new one.
+  time.after(40);
+  assert.equal(await store.checkin(who, box(), time.clock()), "pending");
+  const [row] = await store.pending();
+  assert.equal(row.first_seen, hourOf(time.clock()));
+  assert.equal((await store.pending()).length, 1);
+});
+
+test("approving starts a box with no history of an earlier life of the same key", async () => {
+  const time = moving();
+  const store = new MemoryStore(time.clock);
+  const { who } = await approved(store);
+  await store.checkin(who, box({ version: "v0.1.7" }), T0);
+  time.after(91);
+  // Forgotten and back: pending again, then approved with a clean history.
+  await store.checkin(who, box(), time.clock());
+  await store.approve(who.key, time.clock());
+  assert.deepEqual((await store.history(who.key, time.clock()))?.events.map((e) => e.type), ["first seen"]);
+});

@@ -56,15 +56,23 @@ export class MemoryStore implements FleetStore {
   }
 
   async checkin(who: Signed, box: Checkin, now: Date) {
+    const kept = this.keep(who, box, now);
     this.sweep();
+    return kept;
+  }
+
+  private keep(who: Signed, box: Checkin, now: Date) {
     const at = hourOf(now);
     // A box that has gone quiet for 90 days is forgotten, and starts again.
     const known = this.live(who.key);
     if (!known) {
       this.forget(who.key);
       const waiting = this.waiting.get(who.key);
-      if (waiting) this.waiting.set(who.key, { ...waiting, ...box, last_seen: at });
-      else if (this.waiting.size < MOST_PENDING)
+      // A pending box silent for 30 days starts over, as new, in the place it holds.
+      if (waiting) {
+        const expired = waiting.last_seen < cutoff(this.clock(), PENDING_KEPT_DAYS);
+        this.waiting.set(who.key, { ...waiting, ...box, last_seen: at, first_seen: expired ? at : waiting.first_seen });
+      } else if (this.waiting.size < MOST_PENDING)
         this.waiting.set(who.key, { ...box, key: who.key, pubkey: who.pubkey, first_seen: at, last_seen: at });
       return "pending" as const;
     }
@@ -141,6 +149,7 @@ export class MemoryStore implements FleetStore {
     const box = this.waiting.get(key);
     if (!box || box.last_seen < cutoff(this.clock(), PENDING_KEPT_DAYS)) return false;
     this.waiting.delete(key);
+    this.forget(key);
     this.approved.set(key, box);
     this.events.push({ at: hourOf(now), box: key, type: "first seen" });
     return true;

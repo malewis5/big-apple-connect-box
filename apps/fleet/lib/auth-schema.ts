@@ -3,12 +3,17 @@
 // have. The column names are Better Auth's own (camelCase, so they are quoted).
 // Better Auth gives each row a text id of its own.
 //
-// Nothing here is unique but the id. With sign-up off, the one way to make a
-// user is scripts/create-operator.ts, which refuses an email that is taken,
-// and a session's token is 32 random characters. The tables hold one operator,
-// so a lookup is a scan of a few rows.
+// The indexes are the ones Better Auth's guide for performance recommends
+// (https://www.better-auth.com/docs/guides/optimizing-for-performance): the
+// email of a user, the user of an account and of a session, the token of a
+// session, and the identifier of a verification. The email and the token are
+// unique, as Better Auth's own schema has them, so two operators cannot have
+// one email, nor two sessions one token. DSQL makes an index in the background
+// and only with the word ASYNC; its name is needed for IF NOT EXISTS; it takes
+// one to a statement, and not inside a transaction.
+// (https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-index-syntax-support.html)
 //
-// The tests check these against what Better Auth asks for (auth.test.ts).
+// The tests check all of this against what Better Auth asks for (auth.test.ts).
 export const AUTH_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS "user" (
     id text PRIMARY KEY, name text NOT NULL, email text NOT NULL, "emailVerified" boolean NOT NULL,
@@ -24,4 +29,9 @@ export const AUTH_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS verification (
     id text PRIMARY KEY, identifier text NOT NULL, value text NOT NULL, "expiresAt" timestamptz NOT NULL,
     "createdAt" timestamptz NOT NULL, "updatedAt" timestamptz NOT NULL)`,
+  `CREATE UNIQUE INDEX ASYNC IF NOT EXISTS user_email_idx ON "user" (email)`,
+  `CREATE INDEX ASYNC IF NOT EXISTS account_user_id_idx ON account ("userId")`,
+  `CREATE INDEX ASYNC IF NOT EXISTS session_user_id_idx ON session ("userId")`,
+  `CREATE UNIQUE INDEX ASYNC IF NOT EXISTS session_token_idx ON session (token)`,
+  `CREATE INDEX ASYNC IF NOT EXISTS verification_identifier_idx ON verification (identifier)`,
 ];
