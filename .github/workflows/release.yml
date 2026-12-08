@@ -74,7 +74,7 @@ jobs:
           # Where boxes check in. For the real repository the address is
           # written here, so it can only change through main. Any other
           # repository (staging, a fork) uses its own variable.
-          CHECKIN_URL: ${{ github.repository == 'malewis5/big-apple-connect-box' && 'https://www.bigappleconnect.com/api/checkin' || vars.CHECKIN_URL }}
+          CHECKIN_URL: ${{ github.repository == 'malewis5/big-apple-connect-box' && 'https://fleet.bigappleconnect.com/api/checkin' || vars.CHECKIN_URL }}
         run: |
           # A space or a quote in the address would reach the linker as
           # flags of its own, so only the characters of a plain address pass.
@@ -189,23 +189,33 @@ jobs:
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
   # What every box does before it trusts a new version, done here first:
-  # the new program fetches this release as a box would, verifies it and
-  # installs it in a scratch folder. If it can't, no box will take this
+  # the new program verifies this release, from the published attestation
+  # beside it, and installs it in a scratch folder as a box would, with no
+  # download from GitHub of its own. If it can't, no box will take this
   # release. A published release can't be withdrawn, so the fix is a
   # newer one, and this job is how someone finds out.
   #
   # It is a job of its own, with no permissions, so that the program just
   # built never runs where a release can be signed or written.
   selftest:
-    needs: publish
+    needs: [release-please, publish]
     timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions: {}
+    env:
+      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-files
           path: dist
+      # The self-test installs from the attestation beside the program, as a
+      # box does, so it takes the one just published with the release.
+      - name: Fetch the published attestation
+        run: |
+          set -euo pipefail
+          curl -fsSL -o dist/attestation.json \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/attestation.json"
       - name: Check that a box can take this release
         run: |
           set -euo pipefail

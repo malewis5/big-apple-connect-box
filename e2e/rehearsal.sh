@@ -8,14 +8,18 @@
 #
 # REPO's releases are cut by hand while this runs: the script says when it
 # waits for N1, BAD (a release whose self-test fails) and N3. FLEET is the
-# fleet page. It prints ok or FAIL for each check and exits 1 if any failed.
+# fleet's address (https://fleet.bigappleconnect.com), signed in to as the
+# operator FLEET_EMAIL with FLEET_PASSWORD; the script says when to approve the
+# box there. It prints ok or FAIL for each check and exits 1 if any failed.
 set -u
 [ $# -eq 7 ] || { echo "usage: $0 NAME REPO N N1 BAD N3 FLEET" >&2; exit 2; }
-name=$1 repo=$2 n=$3 n1=$4 bad=$5 n3=$6 fleet=$7
+name=$1 repo=$2 n=$3 n1=$4 bad=$5 n3=$6 fleet=${7%/}
+: "${FLEET_EMAIL:?set FLEET_EMAIL to the fleet operator}" "${FLEET_PASSWORD:?set FLEET_PASSWORD}"
 pi=$(dirname "$0")/pi.sh
 measures=big-apple-connect-box updates=big-apple-connect-box-update # the box's two accounts
 dir=/var/lib/$updates
 factory=/usr/lib/$measures/factory
+data=/var/lib/$measures # the monthly scans-YYYY-MM.db, health.json and outbox/
 unit=$updates.service
 failed=0
 
@@ -32,22 +36,44 @@ wake() {
 on() { [ "$(box "readlink $dir/stable")" = "$1" ]; }
 state_has() { box "cat $dir/state.json" | grep -q "$1"; }
 versions_are() { [ "$(box "ls $dir/versions" | sort)" = "$(printf '%s\n' "$@" | sort)" ]; }
-pings() { box "sqlite3 -readonly /var/lib/$measures/scans.db \"select count(*) from pings $1\""; }
+# Counts the pings saved, in every month's database.
+pings() {
+	box "for f in $data/scans-*.db; do sqlite3 -readonly \$f \"select count(*) from pings $1\"; done" |
+		awk '{ n += $1 } END { print n + 0 }'
+}
 # The box works when a round of pings, run through the stable link, adds to those saved.
 works() {
 	before=$(pings "")
 	"$pi" wake "$name" $measures-ping.service >/dev/null 2>&1 && [ "$(pings "")" -gt "$before" ]
 }
-reads_db() { box "runuser -u $1 -- test -r /var/lib/$measures/scans.db && echo yes || echo no"; }
+# Whether an account can read this month's database (the newest), health.json, or write to outbox/.
+reads_db() { box "f=\$(ls $data/scans-*.db | tail -n 1); runuser -u $1 -- test -r \"\$f\" && echo yes || echo no"; }
+reads_health() { box "runuser -u $updates -- cat $data/health.json" | grep -q '"last_ping_ok_at"'; }
+writes_outbox() { box "runuser -u $updates -- test -w $data/outbox"; }
 # Prints every TCP and UDP socket that one of the box's two accounts holds,
 # then how many lines of the kernel's lists it read: a number alone is none.
 sockets="awk -v a=\$(id -u $measures) -v b=\$(id -u $updates) '\$8 == a || \$8 == b; END { print NR }' \
 	/proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6"
-# The fleet page lists this box, by the start of its id's hash, at a version.
-seen_at() {
-	vercel curl "$fleet" --scope mattech 2>/dev/null | sed 's/<[^>]*>/ /g' |
-		grep -q "$(box "sha256sum < $dir/id" | cut -c1-8)  *$1 "
+# The box's id: the SHA-256 of the Ed25519 public key whose seed is in key.
+box_id() {
+	node -e 'const c = require("node:crypto");
+		const seed = Buffer.from(process.argv[1], "hex");
+		const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+		const key = c.createPublicKey(c.createPrivateKey({ key: der, format: "der", type: "pkcs8" }));
+		console.log(c.createHash("sha256").update(key.export({ format: "der", type: "spki" }).subarray(-32)).digest("hex"));' \
+		"$(box "cat $dir/key")"
 }
+# Prints a fleet page, signed in with Better Auth as the operator.
+jar=$(mktemp) && trap 'rm -f "$jar"' EXIT
+fleet_page() {
+	curl -fsS -c "$jar" -o /dev/null -H 'content-type: application/json' -H "origin: $fleet" \
+		-d "{\"email\":\"$FLEET_EMAIL\",\"password\":\"$FLEET_PASSWORD\"}" "$fleet/api/auth/sign-in/email" &&
+		curl -fsS -b "$jar" "$fleet$1" | sed 's/<[^>]*>/ /g'
+}
+# The fleet page lists this box, by the start of its id, at a version.
+seen_at() { fleet_page / | grep -q "$(box_id | cut -c1-8)  *$1 "; }
+# The box's own page shows the health it last sent.
+shows_health() { fleet_page "/box/$(box_id)" | grep -q 'Pings in 24 h'; }
 # Waits for a release to be the latest, then wakes the box.
 released() {
 	until curl -sI "https://github.com/$repo/releases/latest" | tr -d '\r' |
@@ -81,10 +107,17 @@ check "the box moved to $n1" on "versions/$n1"
 check "the measuring account still saves pings" works
 check "those pings were saved by $n1" [ "$(pings "where version = '$n1'")" -gt 0 ]
 check "neither of the box's accounts holds a network socket" [ "$(box "$sockets")" -ge 4 ]
-check "only the measuring account can read scans.db" [ "$(reads_db $measures) $(reads_db $updates)" = "yes no" ]
+check "only the measuring account can read this month's scans-*.db" [ "$(reads_db $measures) $(reads_db $updates)" = "yes no" ]
+check "the update account can read health.json" reads_health
+check "the update account can write to outbox/" writes_outbox
+check "the box has its key" box "test -s $dir/key"
+echo "   Approve $(box_id | cut -c1-8) in the fleet's pending list"
+# Only an approved box has a page with its uptime; any other is not found.
+until fleet_page "/box/$(box_id)" | grep -q Uptime; do sleep 20; done
 wake # run by the new version, so its check-in carries the new version
 check "a second wake leaves the box on $n1" on "versions/$n1"
 check "the fleet page shows this box at $n1" seen_at "$n1"
+check "and the box's page shows its health" shows_health
 echo "3. Waiting for $bad, a release that fails its self-test"
 released "$bad"
 check "the first wake ended in: selftest failed" state_has '"last_result":"selftest failed"'

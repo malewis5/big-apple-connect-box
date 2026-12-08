@@ -50,8 +50,8 @@ To run a single check by hand instead:
 ```sh
 curl -L -o big-apple-connect-box https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64
 chmod +x big-apple-connect-box
-./big-apple-connect-box        # one M-Lab speed test, saved to scans.db
-./big-apple-connect-box ping   # one round of pings and DNS lookups, saved to scans.db
+./big-apple-connect-box        # one M-Lab speed test, saved to this month's scans-YYYY-MM.db
+./big-apple-connect-box ping   # one round of pings and DNS lookups, saved to this month's scans-YYYY-MM.db
 ```
 
 | System | Archive (program + systemd) | Standalone binary |
@@ -77,14 +77,23 @@ that your copy is genuine.
 
 ## Your data
 
-Results stay on your computer in `scans.db` (`/var/lib/big-apple-connect-box/scans.db`
-when installed with systemd) and are never sent to this project. About once an
-hour a box tells the project's website that it is working: a random number for
-the box, its program's version, how long it has been running and a few fixed
-words for how its last update went. The website keeps the last three, a short
-history of when a box's version or result changed, and how many check-ins
-arrived each day for 30 days. It saves no internet address with them; its
-host's own list of requests does hold each sender's address.
+Full results stay on your computer, one SQLite file a month
+(`/var/lib/big-apple-connect-box/scans-YYYY-MM.db` when installed with
+systemd), readable only by the measuring account, and are never sent to this
+project.
+
+About once an hour a box checks in with the project's fleet server
+(`https://fleet.bigappleconnect.com/api/checkin`), signed with the box's own
+Ed25519 key: its program's version, how long it has been running, a few fixed
+words for how its last update went, and a few numbers from `health.json` (pings
+in the last day, how long since the last ping and scan, whether that scan
+passed, the database size, and one word for the last error). The box is known
+only by the SHA-256 of its public key. By default each measurement also leaves
+a stripped summary in `outbox/`, uploaded the same way once the operator has
+approved the box: no IP addresses, interface names, test UUIDs or error text.
+Put `{"share_data":false}` in `/var/lib/big-apple-connect-box/config.json` to
+stop that. The server saves no internet address; its host's own list of
+requests does hold each sender's address.
 
 A few outside services are used to take the measurements. The speed test runs
 against [M-Lab](https://www.measurementlab.net), which publishes its test
@@ -92,7 +101,8 @@ records, including your public IP address.
 [Outside services](apps/box/README.md#outside-services) lists every one and
 what it receives.
 
-`scans.db` holds your public IP address, so be careful who you share it with.
+The monthly databases hold your public IP address, so be careful who you share
+them with.
 
 ## The repository
 

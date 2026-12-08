@@ -118,8 +118,9 @@ install)
 status)
 	inside readlink "$update/stable"
 	inside systemctl list-timers 'big-apple-connect-box*' --no-pager
-	inside sqlite3 -readonly -header -column /var/lib/big-apple-connect-box/scans.db \
-		'select version, count(*) as pings, max(at) as latest from pings group by version'
+	# The newest month's database: each UTC month has its own scans-YYYY-MM.db.
+	inside sh -c 'sqlite3 -readonly -header -column "$(ls /var/lib/big-apple-connect-box/scans-*.db | tail -n 1)" \
+		"select version, count(*) as pings, max(at) as latest from pings group by version"'
 	;;
 wake)
 	inside systemctl start "${1:-big-apple-connect-box-update.service}"
