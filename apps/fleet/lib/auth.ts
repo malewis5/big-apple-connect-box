@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { nextCookies } from "better-auth/next-js";
-import { DSQL_HOST_MISSING, dsqlHost, getDsqlPool } from "../app/dsql.ts";
+import { DSQL_HOST_MISSING, getDsqlPool, hasDatabase } from "../app/dsql.ts";
 import { after } from "next/server.js";
 
 // next/server.js also resolves in the plain-Node provisioning CLI. Outside a
@@ -33,14 +33,15 @@ type Auth = ReturnType<typeof createAuth>;
 export const emptyTables = () => ({ user: [], session: [], account: [], verification: [] });
 
 // The app's one instance. On Vercel it is kept in DSQL, and a missing setting is
-// an error. In local work with no cluster it is kept in memory, with an
-// operator from FLEET_DEV_EMAIL and FLEET_DEV_PASSWORD if they are set, and
-// forgotten at the end of the process.
+// an error. In local work it is kept in a local PostgreSQL when DATABASE_URL is
+// set (scripts/seed-local.ts makes its tables and an operator), or else in
+// memory, with an operator from FLEET_DEV_EMAIL and FLEET_DEV_PASSWORD if they
+// are set, and forgotten at the end of the process.
 const kept = globalThis as { fleetAuth?: Auth; fleetDevOperator?: Promise<unknown> };
 
 export function getAuth(): Auth {
   if (kept.fleetAuth) return kept.fleetAuth;
-  if (dsqlHost()) return (kept.fleetAuth = createAuth(getDsqlPool()));
+  if (hasDatabase()) return (kept.fleetAuth = createAuth(getDsqlPool()));
   if (process.env.NODE_ENV === "production") throw new Error(DSQL_HOST_MISSING);
   const auth = (kept.fleetAuth = createAuth(memoryAdapter(emptyTables())));
   const [email, password] = [process.env.FLEET_DEV_EMAIL, process.env.FLEET_DEV_PASSWORD];

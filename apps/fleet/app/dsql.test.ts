@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sqlFleet } from "../fixtures/sql-fleet.ts";
-import { DsqlStore, DSQL_HOST_MISSING, dsqlConnection, dsqlHost, retryConflicts, SCHEMA, SEED, type Db } from "./dsql.ts";
+import { AUTH_SCHEMA, authSchemaFor } from "../lib/auth-schema.ts";
+import {
+  DsqlStore, DSQL_HOST_MISSING, dsqlConnection, dsqlHost, hasDatabase, localDatabaseUrl, retryConflicts, SCHEMA, SEED, type Db,
+} from "./dsql.ts";
 
 const T0 = new Date("2026-12-07T18:13:44Z");
 const box = { version: "v1", uptime_s: 2, last_result: "ok", health: null };
@@ -15,6 +18,38 @@ test("DSQL endpoint override and Vercel's PG settings", () => {
   assert.throws(() => dsqlConnection({}), { message: DSQL_HOST_MISSING });
   assert.deepEqual(dsqlConnection({ PGHOST: "h" }), { host: "h", port: 5432, user: "admin", database: "postgres" });
   assert.deepEqual(dsqlConnection({ PGHOST: "h", PGUSER: "u", PGDATABASE: "d", PGPORT: "5433" }), { host: "h", port: 5433, user: "u", database: "d" });
+});
+
+const LOCAL = "postgres://localhost:5432/fleet_dev";
+
+test("DATABASE_URL gives local work a PostgreSQL outside production", () => {
+  for (const NODE_ENV of [undefined, "development", "test"]) {
+    assert.equal(localDatabaseUrl({ NODE_ENV, DATABASE_URL: LOCAL }), LOCAL);
+    assert.equal(hasDatabase({ NODE_ENV, DATABASE_URL: LOCAL }), true);
+  }
+  assert.equal(localDatabaseUrl({ NODE_ENV: "development", DATABASE_URL: "" }), undefined);
+  assert.equal(hasDatabase({ NODE_ENV: "development" }), false);
+  // A cluster that is set wins over it, so its pool is the cluster's.
+  assert.equal(localDatabaseUrl({ NODE_ENV: "development", DATABASE_URL: LOCAL, PGHOST: "h" }), undefined);
+  assert.equal(hasDatabase({ NODE_ENV: "development", DATABASE_URL: LOCAL, PGHOST: "h" }), true);
+});
+
+test("production never reads DATABASE_URL, and still needs the cluster", () => {
+  const env = { NODE_ENV: "production", DATABASE_URL: LOCAL };
+  assert.equal(localDatabaseUrl(env), undefined);
+  assert.equal(hasDatabase(env), false);
+  assert.throws(() => dsqlConnection(env), { message: DSQL_HOST_MISSING });
+  assert.equal(hasDatabase({ ...env, DSQL_CLUSTER_ENDPOINT: "c" }), true);
+  assert.equal(localDatabaseUrl({ ...env, DSQL_CLUSTER_ENDPOINT: "c" }), undefined);
+});
+
+test("the auth schema is DSQL's as written, and plain PostgreSQL's without ASYNC", () => {
+  assert.equal(authSchemaFor("dsql"), AUTH_SCHEMA);
+  const postgres = authSchemaFor("postgres");
+  assert.equal(postgres.length, AUTH_SCHEMA.length);
+  assert.ok(postgres.every((sql) => !/\bASYNC\b/.test(sql)));
+  assert.deepEqual(postgres.filter((sql) => sql.startsWith("CREATE TABLE")), AUTH_SCHEMA.filter((sql) => sql.startsWith("CREATE TABLE")));
+  assert.ok(postgres.some((sql) => sql === 'CREATE UNIQUE INDEX IF NOT EXISTS user_email_idx ON "user" (email)'));
 });
 
 test("only 40001/OC000/OC001 are retried, with bounded exponential jitter", async () => {

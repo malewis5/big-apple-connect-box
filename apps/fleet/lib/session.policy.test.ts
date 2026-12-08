@@ -13,7 +13,7 @@ const sources = (dir: string): string[] =>
     if (entry.isDirectory()) return sources(path);
     return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
   });
-const files = [...sources("app"), ...sources("lib"), "proxy.ts"];
+const files = [...sources("app"), ...sources("components"), ...sources("lib"), "proxy.ts"];
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 test("no page or component asks the browser for the session with useSession", () => {

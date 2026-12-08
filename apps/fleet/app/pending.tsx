@@ -1,70 +1,104 @@
-import { Button } from "@ui-sdk/react/button";
-import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
-import { hour } from "./events";
+import { PendingActionsCell, PendingDismissDialog } from "@/components/fleet/pending-actions-cell";
+import { EDGE_CELL } from "@/components/fleet/format";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaViewport } from "@/components/ui/scroll-area";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHeader,
+} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { formatHour } from "./fleet";
+import { MOST_PENDING } from "./model";
 import { approveBox, dismissBox } from "./pending-actions";
 import { requireOperator } from "../lib/session.ts";
 import { readPending } from "./store";
 
-// A button that does one thing to one box: a form with the box's hash in it,
-// which the server action reads.
-function Act({ action, box, children }: { action: (form: FormData) => Promise<void>; box: string; children: string }) {
-  return (
-    <form action={action}>
-      <input type="hidden" name="key" value={box} />
-      <Button type="submit">{children}</Button>
-    </form>
-  );
-}
-
 // The boxes that have checked in with a good signature and wait to be let
 // in. Until approved, a box is kept out of the fleet, and may not upload.
-// Nothing is drawn when none is waiting.
+// Nothing is drawn when none is waiting. On a phone each box is a stacked
+// row with its buttons in reach; from sm up it is a table.
 export async function Pending() {
   await requireOperator();
   const waiting = await readPending();
   if (waiting.length === 0) return null;
+  const cell = cn(EDGE_CELL, "whitespace-nowrap align-middle");
   return (
-    <section className="vbg-section">
-      <h2>Pending {waiting.length}</h2>
-      <ScrollArea>
-        <ScrollAreaViewport className="vbg-table-wrap" role="region" aria-label="Pending boxes">
-          <ScrollAreaContent render={<table />}>
-            <thead>
-              <tr>
-                <th scope="col">Box</th>
-                <th scope="col">Version</th>
-                <th scope="col" className="vbg-numeric">
-                  First seen
-                </th>
-                <th scope="col">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {waiting.map((box) => (
-                <tr key={box.key}>
-                  <th scope="row" className="vbg-mono" title={box.key}>
-                    {box.key.slice(0, 8)}
-                  </th>
-                  <td>{box.version}</td>
-                  <td className="vbg-numeric">
-                    <time dateTime={box.first_seen}>{hour(box.first_seen)}</time>
-                  </td>
-                  <td>
-                    <div className="vbg-cluster">
-                      <Act action={approveBox} box={box.key}>
-                        Approve
-                      </Act>
-                      <Act action={dismissBox} box={box.key}>
-                        Dismiss
-                      </Act>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </ScrollAreaContent>
-        </ScrollAreaViewport>
-      </ScrollArea>
-    </section>
+    <PendingDismissDialog dismiss={dismissBox}>
+      <Card className="overflow-hidden border-border-strong">
+        <CardHeader>
+          <CardTitle>Pending admissions</CardTitle>
+          <CardDescription>Signed by a valid Ed25519 key, these boxes wait for approval to join the fleet.</CardDescription>
+          <CardAction>
+            <Badge variant="warning" className="tabular-nums">
+              {waiting.length} of {MOST_PENDING}
+            </Badge>
+          </CardAction>
+        </CardHeader>
+
+        <ul aria-label="Pending boxes" className="mt-4 divide-y divide-border border-t border-border sm:hidden">
+          {waiting.map((box) => (
+            <li key={box.key} className="flex flex-col gap-3 px-4 py-3">
+              <div className="flex min-w-0 items-baseline justify-between gap-3">
+                <span className="font-mono text-[13px] font-medium" title={box.key}>
+                  {box.key.slice(0, 8)}
+                </span>
+                <span className="font-mono text-[13px] text-muted-foreground">{box.version}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                First seen{" "}
+                <time dateTime={box.first_seen} className="font-mono">
+                  {formatHour(box.first_seen)}
+                </time>
+              </p>
+              <PendingActionsCell boxKey={box.key} approve={approveBox} />
+            </li>
+          ))}
+        </ul>
+
+        <ScrollArea className="mt-4 hidden border-t border-border sm:block">
+          <ScrollAreaViewport role="region" aria-label="Pending boxes" tabIndex={0}>
+            <ScrollAreaContent render={<Table />}>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className={EDGE_CELL}>Box</TableHead>
+                  <TableHead className={EDGE_CELL}>Version</TableHead>
+                  <TableHead numeric className={EDGE_CELL}>
+                    First seen
+                  </TableHead>
+                  <TableHead numeric className={EDGE_CELL}>
+                    Action
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {waiting.map((box) => (
+                  <TableRow key={box.key} className="align-middle">
+                    <TableRowHeader className={cell} title={box.key}>
+                      <span className="font-mono text-[13px] font-medium">{box.key.slice(0, 8)}</span>
+                    </TableRowHeader>
+                    <TableCell className={cn(cell, "font-mono text-[13px]")}>{box.version}</TableCell>
+                    <TableCell numeric className={cell}>
+                      <time dateTime={box.first_seen} className="font-mono text-[13px] text-muted-foreground">
+                        {formatHour(box.first_seen)}
+                      </time>
+                    </TableCell>
+                    <TableCell numeric className={cn(cell, "py-2")}>
+                      <PendingActionsCell boxKey={box.key} approve={approveBox} className="justify-end" />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </ScrollAreaContent>
+          </ScrollAreaViewport>
+          <ScrollAreaScrollbar orientation="horizontal" />
+        </ScrollArea>
+      </Card>
+    </PendingDismissDialog>
   );
 }

@@ -35,3 +35,9 @@ export const AUTH_SCHEMA = [
   `CREATE UNIQUE INDEX ASYNC IF NOT EXISTS session_token_idx ON session (token)`,
   `CREATE INDEX ASYNC IF NOT EXISTS verification_identifier_idx ON verification (identifier)`,
 ];
+
+// The same statements for a database. DSQL takes them as they are. A plain
+// PostgreSQL (local work, through DATABASE_URL) knows no ASYNC, and makes an
+// index at once without it.
+export const authSchemaFor = (dialect: "dsql" | "postgres") =>
+  dialect === "dsql" ? AUTH_SCHEMA : AUTH_SCHEMA.map((sql) => sql.replace(" ASYNC ", " "));
