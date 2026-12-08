@@ -81,8 +81,7 @@ func main() {
 // start does what the arguments ask for: a scan when there are none, a
 // round of pings for "ping", one wake of the updater and then a check-in
 // for "update", in the folder it is run from, and a look at the latest
-// release for "update --check". "update --rollback" goes back to the
-// version before this one. "selftest" is run by the updater, on a release
+// release for "update --check". "selftest" is run by the updater, on a release
 // it has just fetched. "version" prints the version and nothing more: the
 // update unit runs it to see whether the program can start at all.
 // Anything else is an error, so that a mistyped argument never runs a
@@ -116,13 +115,11 @@ func start(args []string) error {
 			}
 		}
 		return err
-	case len(args) == 2 && args[0] == "update" && args[1] == "--rollback":
-		return update.Rollback(".")
 	case len(args) == 1 && args[0] == "selftest":
 		return selfTest()
 	}
-	return errors.New("usage: big-apple-connect-box [ping | version | update [--check | --rollback]]\n" +
-		"update and update --rollback work on the folder they are run from: run them in the update folder")
+	return errors.New("usage: big-apple-connect-box [ping | version | update [--check]]\n" +
+		"update works on the folder it is run from: run it in the update folder")
 }
 
 // uploadURL is where the outbox goes: /api/upload beside the check-in

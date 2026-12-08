@@ -21,18 +21,6 @@ const (
 // errNoPrevious marks a box with nothing to go back to.
 var errNoPrevious = errors.New("there is no earlier version to go back to")
 
-// Rollback puts the box back on the version it ran before the last update.
-// The version it leaves gets the full count of strikes first, so that the
-// next wake doesn't install it again.
-func Rollback(dir string) error {
-	current, err := os.Readlink(filepath.Join(dir, "stable"))
-	if err != nil {
-		return err
-	}
-	s := readState(dir)
-	return rollback(dir, &s, filepath.Base(current))
-}
-
 // rollback moves stable back to previous, away from release tag, and saves
 // that in s. Each step is saved before the next, so that a power cut at
 // any point leaves a box that finishes the job: tag's strikes first, so

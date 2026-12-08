@@ -56,18 +56,9 @@ func TestBoxKey(t *testing.T) {
 	}
 }
 
-// A box id is the SHA-256 of the public key; the key file's own key gives
-// its own id.
-func TestBoxID(t *testing.T) {
-	pub := keyed(t, t.TempDir())
-	sum := sha256.Sum256(pub)
-	if got := boxID(pub); got != hex.EncodeToString(sum[:]) || len(got) != 64 {
-		t.Errorf("id %q", got)
-	}
-}
-
 // What is signed is exactly method, path, time and the body's SHA-256, a
-// line each. A request changed in any of them doesn't verify.
+// line each. A request changed in any of them doesn't verify. The box id is
+// the SHA-256 of the public key.
 func TestSign(t *testing.T) {
 	at(t, time.Unix(1796666400, 0))
 	dir := t.TempDir()
@@ -79,6 +70,9 @@ func TestSign(t *testing.T) {
 
 	if got := req.Header.Get("X-Box-PubKey"); got != hex.EncodeToString(pub) {
 		t.Errorf("public key %q", got)
+	}
+	if id, sum := boxID(pub), sha256.Sum256(pub); id != hex.EncodeToString(sum[:]) || len(id) != 64 {
+		t.Errorf("id %q", id)
 	}
 	if got := req.Header.Get("X-Box-Timestamp"); got != "1796666400" {
 		t.Errorf("timestamp %q", got)

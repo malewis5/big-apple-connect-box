@@ -9,17 +9,10 @@
 #     dist/big-apple-connect-box_linux_arm64 \
 #     dist/big-apple-connect-box_linux_amd64 > dist/THIRD_PARTY_NOTICES.txt
 #
-# Name each program. dist/ also holds the archives and the image, which a
-# `big-apple-connect-box_*` pattern would match too.
-#
-# Run it from apps/box, so `go` finds this module. It fails if a module has
-# no license file, so a new dependency can't ship without its notice.
+# Run it from apps/box, naming each program (dist/ also holds archives). It
+# fails if a module has no license file, so no dependency ships without one.
 set -euo pipefail
-
-if [ "$#" -eq 0 ]; then
-  echo "usage: $0 PROGRAM..." >&2
-  exit 2
-fi
+[ "$#" -gt 0 ] || { echo "usage: $0 PROGRAM..." >&2; exit 2; }
 
 # Every module in any of the programs, once each.
 modules=$(for program in "$@"; do go version -m "$program"; done |
@@ -51,8 +44,5 @@ for module in $modules; do
     exit 1
   fi
   section "$module"
-  for file in $files; do
-    cat "$file"
-    echo
-  done
+  for file in $files; do cat "$file"; echo; done
 done

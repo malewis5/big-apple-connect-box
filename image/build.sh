@@ -5,13 +5,9 @@
 #
 #	sudo sh image/build.sh big-apple-connect-box_linux_arm64 box.img
 #
-# The image is left as it is, not compressed, so that test.sh can check it
-# without unpacking it first. A release compresses it after that.
-#
-# Files are copied in and nothing in the image is run, so this works the
-# same on an x86 machine. The official image holds no SSH host keys and no
-# machine id, and grows to fill its card on first boot. This leaves all of
-# that alone, so every box makes its own.
+# The image is left uncompressed for test.sh. Nothing in it is run, so this
+# works on x86 too, and it keeps the official image's lack of SSH host keys
+# and machine id, so every box makes its own.
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 PROGRAM OUT.img" >&2; exit 2; }
 
@@ -50,14 +46,9 @@ cp -r "$deploy" "$work/deploy"
 install -m 755 "$1" "$work/deploy/big-apple-connect-box"
 DESTDIR=$work/root sh "$work/deploy/install.sh"
 
-# Some things in the official image must never start on a box. At first boot
-# it asks for a user name and password on the screen and waits for a
-# keyboard. Avahi and Bluetooth are on in the image: one answers the local
-# network's questions about the box, the other listens by radio. SSH is off,
-# but a file named ssh on the card turns it on, and so does systemd itself
-# on a first boot that can write to the card from the start. Nobody logs in
-# to a box, no account in the image has a password, and a box should listen
-# on nothing. A masked unit can't be started or turned on.
+# Nobody logs in to a box and it listens on nothing, so mask the first-boot
+# user prompt, SSH (a file named ssh on the card would turn it on), Avahi
+# and Bluetooth: a masked unit can't be started or turned on.
 for unit in userconfig.service ssh.service ssh.socket \
 	avahi-daemon.service avahi-daemon.socket bluetooth.service; do
 	ln -sf /dev/null "$work/root/etc/systemd/system/$unit"

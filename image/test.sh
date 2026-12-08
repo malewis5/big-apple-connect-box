@@ -19,17 +19,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# A published image is compressed and is unpacked first. One that build.sh
-# has just made is checked where it is.
 case $1 in
 *.xz) image=$work/box.img; xz -dc "$1" > "$image" ;;
 *) image=$1 ;;
 esac
 loop=$(losetup --find --show --partscan --read-only "$image")
 mkdir "$work/root"
-# The partition's device can be missing for a moment after losetup returns,
-# while the kernel and udev read the partition table, so the mount is tried
-# again for up to ten seconds.
+# Retried while udev reads the partition table, as in build.sh.
 tries=0
 until mount -o ro "${loop}p2" "$work/root"; do
 	tries=$((tries + 1))
@@ -39,11 +35,7 @@ done
 cd "$work/root"
 
 failed=0
-check() {
-	what=$1
-	shift
-	if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; failed=1; fi
-}
+check() { what=$1 && shift; if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; failed=1; fi; }
 # True when none of the paths exist.
 no() { ! ls -d "$@" >/dev/null 2>&1; }
 # True when a link in the image points at a file in the image.
@@ -54,10 +46,8 @@ check "the program is in the factory folder" test -x "$program"
 # Byte 18 of a Linux program names its processor: b7 is 64-bit ARM. Any
 # other program would leave every box flashed from this image dead.
 check "the program is for 64-bit ARM" test "$(od -An -tx1 -j18 -N1 "$program" | tr -d ' ')" = b7
-check "the accounts file" test -f usr/lib/sysusers.d/$name.conf
 check "updater belongs to the handoff group" grep -Fxq "m $name-update $name" usr/lib/sysusers.d/$name.conf
 check "the outbox is writable by that group only" grep -Fxq "d /var/lib/$name/outbox 0770 $name $name -" usr/lib/tmpfiles.d/$name.conf
-check "the update folder and link file" test -f usr/lib/tmpfiles.d/$name.conf
 check "the file that lets the program ping" test -f usr/lib/sysctl.d/$name.conf
 # systemd makes the accounts only on a boot it takes for the first since
 # /usr changed. This file would tell it there is nothing to do.

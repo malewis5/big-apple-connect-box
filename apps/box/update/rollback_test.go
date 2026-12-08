@@ -8,31 +8,6 @@ import (
 	"time"
 )
 
-// Rollback goes back to what ran before, here the factory program, and the
-// version it left is not installed again.
-func TestRollback(t *testing.T) {
-	trusting(t)
-	github(t, "SITE/owner/box/releases/tag/v0.1.2")
-	dir := box(t, "factory", "v0.1.2")
-	if err := Rollback(dir); err == nil {
-		t.Error("rolled back before any update")
-	}
-	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
-	runs(t, dir, "v0.1.2")
-	must(t, Rollback(dir))
-	runs(t, dir, "factory")
-	if err := Rollback(dir); err == nil {
-		t.Error("rolled back twice")
-	}
-
-	forget(dir)
-	must(t, Run(dir, "", Repo{Name: repo}, "v0.1.1"))
-	runs(t, dir, "factory")
-	if got := readState(dir).LastResult; got != "skipped" {
-		t.Errorf("last result %q, want skipped", got)
-	}
-}
-
 // t0 is when the tests' boxes switch, or first see a release.
 var t0 = time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
 
@@ -226,15 +201,9 @@ func TestAutoRollbackRetries(t *testing.T) {
 }
 
 // A pending release with nothing to go back to is an error once and then
-// left alone. A rollback by hand settles the pending release too.
+// left alone.
 func TestAutoRollbackNothingToDo(t *testing.T) {
 	dir := switched(t, t0, "")
-	must(t, Rollback(dir))
-	if s := readState(dir); s.PendingTag != "" || s.Strikes["v0.1.2"] != maxStrikes {
-		t.Errorf("state %+v, want nothing pending after a rollback by hand", s)
-	}
-
-	dir = switched(t, t0, "")
 	os.Remove(filepath.Join(dir, "previous"))
 	wakeAt(t, dir, "", t0.Add(time.Hour))
 	if err := wakeAt(t, dir, "", t0.Add(2*time.Hour)); err == nil {
