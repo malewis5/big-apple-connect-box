@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.0...v0.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **box:** document Mender directory artifact release ([#141](https://github.com/malewis5/big-apple-connect-box/issues/141)) ([7cffdcd](https://github.com/malewis5/big-apple-connect-box/commit/7cffdcdf74386814c559fb2666a74fb7aa7c2f62))
+
 ## [0.2.0](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.9...v0.2.0) (2026-12-09)
 
 
