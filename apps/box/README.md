@@ -186,9 +186,10 @@ builds the tagged commit, packages the binaries and systemd files, and
 generates checksums and third-party notices.
 
 The publish job verifies the checksums, generates the GitHub build attestation,
-uploads the release assets to the draft, and publishes it. If a build or upload
-fails, use **Re-run failed jobs** on the original Actions run to finish the
-draft.
+uploads the release assets (including the `directory` Update Module `.mender`
+artifact for `raspberrypi5`) to the draft, publishes it, and uploads the
+`.mender` artifact to Hosted Mender. If a build or upload fails, use
+**Re-run failed jobs** on the original Actions run to finish the draft.
 
 Published releases are
 [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
