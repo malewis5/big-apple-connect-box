@@ -72,14 +72,14 @@ jobs:
       - name: Package Mender Artifact (directory module)
         env:
           VERSION: ${{ needs.release-please.outputs.tag_name }}
-          MENDER_ARTIFACT_VERSION: "4.1.0"
-          MENDER_ARTIFACT_SHA256: "7ccc0b703c1ed8ec35c685a59ba5f7422deaf37958aff33ebaf0ee33c969442f"
+          MENDER_ARTIFACT_DEB_URL: "https://downloads.mender.io/repos/workstation-tools/pool/main/m/mender-artifact/mender-artifact_4.1.0-1%2Bubuntu%2Bnoble_amd64.deb"
+          MENDER_ARTIFACT_SHA256: "f288454e1afbe63aae788a791c376a7aae52ea1fd6cebb55ceefd856f3dd7fe4"
         run: |
           set -euo pipefail
-          curl -fSL "https://downloads.mender.io/mender-artifact/${MENDER_ARTIFACT_VERSION}/linux/mender-artifact" \
-            -o /tmp/mender-artifact
-          echo "${MENDER_ARTIFACT_SHA256}  /tmp/mender-artifact" | sha256sum --check --strict
-          chmod +x /tmp/mender-artifact
+          curl -fSL "${MENDER_ARTIFACT_DEB_URL}" -o /tmp/mender-artifact.deb
+          echo "${MENDER_ARTIFACT_SHA256}  /tmp/mender-artifact.deb" | sha256sum --check --strict
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends /tmp/mender-artifact.deb
 
           mender_dir=$(mktemp -d)
           stage="$mender_dir/stage"
@@ -90,7 +90,7 @@ jobs:
           printf '/usr/lib/big-apple-connect-box\n' > "$mender_dir/dest_dir"
 
           artifact="dist/big-apple-connect-box_${VERSION}_raspberrypi5.mender"
-          /tmp/mender-artifact write module-image \
+          mender-artifact write module-image \
             -T directory \
             -t raspberrypi5 \
             -n "big-apple-connect-box-${VERSION}" \
@@ -102,9 +102,9 @@ jobs:
             --script scripts/mender/ArtifactRollback_Leave_00_restore \
             -o "$artifact"
 
-          /tmp/mender-artifact validate "$artifact"
-          /tmp/mender-artifact read "$artifact"
-          rm -rf "$mender_dir" /tmp/mender-artifact
+          mender-artifact validate "$artifact"
+          mender-artifact read "$artifact"
+          rm -rf "$mender_dir" /tmp/mender-artifact.deb
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the program.
