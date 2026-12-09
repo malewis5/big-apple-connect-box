@@ -1,4 +1,4 @@
-# The database holds a home's public address and equipment serial numbers.
+# The database holds a home's public IP address.
 *.db
 
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
@@ -12,7 +12,6 @@
 # Dependencies and build output
 node_modules/
 .turbo/
-.tools/
 bin/
 dist/
 
@@ -20,12 +19,3 @@ dist/
 .next/
 next-env.d.ts
 *.tsbuildinfo
-
-# Blender output; rebuilt by design/box/build_box.py
-design/box/out/
-
-# Demo video renders; rebuilt by design/demo/build_demo.py
-design/demo/out/
-
-# Python bytecode from the design scripts
-__pycache__/

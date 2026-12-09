@@ -44,27 +44,29 @@ sudo sh install.sh
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
 
-With `DESTDIR` set, `install.sh` writes the same files under that folder and
-starts nothing. Image builds install the program that way.
-
 ## Mender deployment
 
-On managed boxes, OS and binary updates are delivered via Mender A/B rootfs
-updates rather than an in-app updater:
+On managed boxes, updates are delivered via the Mender `directory` Update
+Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
 
-- **Binary and units:** `/usr/bin/big-apple-connect-box`, the four measurement
-  systemd units (`big-apple-connect-box.{service,timer}` and
+- **Staged payload and install:** each `.mender` artifact unpacks the
+  `big-apple-connect-box` binary and `deploy/` files into
+  `/usr/lib/big-apple-connect-box`. The `ArtifactInstall_Leave_00_install`
+  state script then runs `/usr/lib/big-apple-connect-box/install.sh` to install
+  `/usr/bin/big-apple-connect-box`, the four measurement systemd units
+  (`big-apple-connect-box.{service,timer}` and
   `big-apple-connect-box-ping.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
-  and `sysctl.d` live on the root filesystem and are updated atomically with
-  each Mender image.
+  and `sysctl.d`, and restart the timers.
+- **Rollback:** if a deployment rolls back, Mender restores the previous
+  `/usr/lib/big-apple-connect-box` directory and the
+  `ArtifactRollback_Leave_00_restore` state script re-runs
+  `/usr/lib/big-apple-connect-box/install.sh` to restore the previous binary and
+  systemd configuration.
 - **Persistent data:** both services run with
   `WorkingDirectory=/data/big-apple-connect-box` and
   `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` for
   `big-apple-connect-box` by `deploy/tmpfiles.conf`), so monthly SQLite
-  databases persist on Mender's `/data` partition across rootfs updates and
-  rollbacks.
-- **Local-only operation:** measurements stay local on `/data`; the box does
-  not run a self-updater or queue an outbox to a fleet server.
+  databases stay local on `/data` and persist across updates and rollbacks.
 
 ## What a scan records
 
@@ -172,8 +174,6 @@ The program uses these external Go modules:
 - [`modernc.org/sqlite`](https://modernc.org/sqlite): pure-Go SQLite.
 - [`golang.org/x/net`](https://pkg.go.dev/golang.org/x/net): sends the pings.
 - [`x509roots/fallback`](https://pkg.go.dev/golang.org/x/crypto/x509roots/fallback): trusted roots when there is no system certificate pool.
-
-Only the tests import [`tcp-info`](https://github.com/m-lab/tcp-info).
 
 ## Releases
 

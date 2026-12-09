@@ -7,14 +7,7 @@
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
       "tags": ["ci"]
     },
-    "box#build": {
-      "outputs": ["bin/**"],
-      "tags": ["ci"]
-    },
     "lint": {
-      "tags": ["ci"]
-    },
-    "test": {
       "tags": ["ci"]
     },
     "dev": {

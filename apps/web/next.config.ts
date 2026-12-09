@@ -11,18 +11,17 @@ const toolbar = (sources: string) => (isPreview ? ` ${sources}` : "");
 
 // Scripts have to allow 'unsafe-inline': the page is pre-rendered, which
 // rules out per-request nonces for Next.js's inline scripts.
-// In development, the capture tool (app/capture) loads its model through
-// blob: URLs, the dev server needs eval and its websocket, and Analytics and
-// Speed Insights load debug scripts from va.vercel-scripts.com (deployments
+// In development, the dev server needs eval and its websocket, and Analytics
+// and Speed Insights load debug scripts from va.vercel-scripts.com (deployments
 // serve them from /_vercel on this site).
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval' https://va.vercel-scripts.com" : ""}${toolbar("https://vercel.live")}`,
   `style-src 'self' 'unsafe-inline'${toolbar("https://vercel.live")}`,
-  `img-src 'self' blob: data:${toolbar("https://vercel.live https://vercel.com")}`,
+  `img-src 'self' data:${toolbar("https://vercel.live https://vercel.com")}`,
   `font-src 'self'${toolbar("https://vercel.live https://assets.vercel.com")}`,
-  `connect-src 'self' blob: data:${isDev ? " ws:" : ""}${toolbar("https://vercel.live wss://ws-us3.pusher.com")}`,
-  "worker-src 'self' blob:",
+  `connect-src 'self'${isDev ? " ws:" : ""}${toolbar("https://vercel.live wss://ws-us3.pusher.com")}`,
+  "worker-src 'self'",
   `frame-src ${isPreview ? "https://vercel.live" : "'none'"}`,
   "object-src 'none'",
   "base-uri 'self'",
@@ -48,15 +47,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Content negotiation for Markdown (Accept: text/markdown) is in proxy.ts.
   headers() {
-    return [
-      { source: "/:path*", headers: securityHeaders },
-      // Story frames live under a folder named for a hash of their contents
-      // (scripts/build-frames.mjs), so they never change and can be cached forever.
-      {
-        source: "/story/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-      },
-    ];
+    return [{ source: "/:path*", headers: securityHeaders }];
   },
   turbopack: {
     rules: {

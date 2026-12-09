@@ -21,7 +21,7 @@ export const DEFAULT_LOCALE = "en";
 export const HOME_UPDATED = "2026-12-03";
 export const PAGE_UPDATED = {
   about: "2026-12-03",
-  contact: "2026-11-16",
+  contact: "2026-12-09",
   privacy: "2026-12-09",
 } as const;
 
@@ -35,9 +35,9 @@ export type InfoSlug = (typeof INFO_PAGES)[number];
 export const SIGNUP_ROLES = ["resident", "advocate", "government", "press", "other"] as const;
 export type SignupRole = (typeof SIGNUP_ROLES)[number];
 
-// The demo video. Its captions are in public/demo/demo-wide.vtt, made by
-// design/demo/build_captions.py; the transcript in messages/en.json repeats
-// them for the Markdown page and structured data, so keep the two in step.
+// The demo video. Its captions are in public/demo/demo-wide.vtt; the
+// transcript in messages/en.json repeats them for the Markdown page and
+// structured data, so keep the two in step.
 export const DEMO_VIDEO = {
   // For search engines: ISO 8601 length and upload time (with time zone).
   duration: "PT45S",

@@ -5,42 +5,31 @@
 #
 #	sudo sh install.sh
 #
-# With DESTDIR set it writes the same files under that folder and starts
-# nothing. Image builds (such as Mender rootfs images) install it that way:
-#
-#	DESTDIR=/mnt/image sh install.sh
-#
 # Running it again replaces /usr/bin/big-apple-connect-box. Saved scans and
 # pings in /data/big-apple-connect-box are kept.
 set -eu
 
 name=big-apple-connect-box
-root=${DESTDIR:-}
-units=$root/etc/systemd/system
+units=/etc/systemd/system
 cd "$(dirname "$0")"
 
-install -D -m 755 "$name" "$root/usr/bin/$name"
+install -D -m 755 "$name" "/usr/bin/$name"
 
-install -D -m 644 sysusers.conf "$root/usr/lib/sysusers.d/$name.conf"
-install -D -m 644 tmpfiles.conf "$root/usr/lib/tmpfiles.d/$name.conf"
-install -D -m 644 sysctl.conf "$root/usr/lib/sysctl.d/$name.conf"
+install -D -m 644 sysusers.conf "/usr/lib/sysusers.d/$name.conf"
+install -D -m 644 tmpfiles.conf "/usr/lib/tmpfiles.d/$name.conf"
+install -D -m 644 sysctl.conf "/usr/lib/sysctl.d/$name.conf"
 
 install -d "$units/timers.target.wants" "$units/sysinit.target.wants"
 install -m 644 "$name.service" "$name.timer" "$name-ping.service" "$name-ping.timer" "$units/"
 
-# Turn the timers on from the next boot. These are the links `systemctl
-# enable` makes, made by hand so that this works on an image too.
+# Turn the timers on from the next boot.
 for timer in "$name" "$name-ping"; do
-	ln -sf "/etc/systemd/system/$timer.timer" "$units/timers.target.wants/"
+	ln -sf "$units/$timer.timer" "$units/timers.target.wants/"
 done
 
 # From the next boot, hold time-sync.target until the clock has synced. The
 # speed test waits for that. The pings don't.
 ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.target.wants/"
-
-# An image is done here: its first boot makes the account and data directory,
-# and lets the measuring account ping.
-[ -z "$root" ] || exit 0
 
 systemd-sysusers "/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "/usr/lib/tmpfiles.d/$name.conf"

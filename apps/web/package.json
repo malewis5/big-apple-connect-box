@@ -6,32 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "build:frames": "node scripts/build-frames.mjs",
-    "build:icons": "node scripts/build-icons.mjs"
+    "lint": "eslint"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.1",
     "next": "16.5.0",
     "next-intl": "^4.16.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "resend": "^6.41.0",
-    "three": "^0.187.0"
+    "resend": "^6.41.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.187.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.0",
-    "playwright-core": "^1.65.2",
-    "sharp": "^0.35.6",
     "tailwindcss": "4.3.5",
     "typescript": "^6.0.3"
   }

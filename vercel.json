@@ -1,9 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ci": {
-    "bootstrapping": {
-      "installCommand": "pnpm install --frozen-lockfile && sh scripts/install-ci-tools.sh",
-      "installEnv": {}
-    }
-  }
-}
