@@ -242,3 +242,28 @@ func pruneMonths(dir string, now time.Time, synchronized bool) error {
 	}
 	return nil
 }
+
+// Fail before starting a measurement if this month cannot accept writes.
+func checkDatabase(dir string, at time.Time, synchronized bool) (string, error) {
+	path, err := measurementPath(dir, at, synchronized)
+	if err != nil {
+		return "", err
+	}
+	db, err := openDB(path)
+	if err != nil {
+		return "", err
+	}
+	return path, db.Close()
+}
+
+// record saves rows to the monthly database at path and prunes expired shards.
+func record(dir, path string, at time.Time, synchronized bool, saveRows func(*sql.DB) error) error {
+	db, err := openDB(path)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(saveRows(db), db.Close()); err != nil {
+		return err
+	}
+	return pruneMonths(dir, at, synchronized)
+}

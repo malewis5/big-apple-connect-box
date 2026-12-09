@@ -11,9 +11,7 @@ After=network-online.target time-sync.target
 
 [Service]
 Type=oneshot
-# The stable link points at the version in use: the one the box came with
-# until the update program installs a newer one.
-ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box
+ExecStart=/usr/bin/big-apple-connect-box
 
 # Its own account, with nothing else on the system writable.
 User=big-apple-connect-box
@@ -37,17 +35,14 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 InaccessiblePaths=-/boot
 
-# The monthly database is written to the working directory: /var/lib/big-apple-connect-box,
-# created by systemd and owned by the account above.
-StateDirectory=big-apple-connect-box
-WorkingDirectory=%S/big-apple-connect-box
-
-# The updater can reach the handoff files, but not the 0600 databases.
-StateDirectoryMode=0750
+# The monthly database is written to the Mender persistent /data partition,
+# created by tmpfiles.conf and owned by the account above.
+WorkingDirectory=/data/big-apple-connect-box
+ReadWritePaths=/data/big-apple-connect-box
 UMask=0077
 
-# No file the program writes can pass 512 MB. A fault that kept writing
-# can't then fill the card and leave no room for an update to mend it.
+# No file the program writes can pass 512 MB, so a fault that kept writing
+# can't fill the data partition.
 LimitFSIZE=512M
 
 # A test takes about 20 seconds. Stop one that hangs.

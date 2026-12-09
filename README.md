@@ -82,18 +82,8 @@ Full results stay on your computer, one SQLite file a month
 systemd), readable only by the measuring account, and are never sent to this
 project.
 
-About once an hour a box checks in with the project's fleet server
-(`https://fleet.bigappleconnect.com/api/checkin`), signed with the box's own
-Ed25519 key: its program's version, how long it has been running, a few fixed
-words for how its last update went, and a few numbers from `health.json` (pings
-in the last day, how long since the last ping and scan, whether that scan
-passed, the database size, and one word for the last error). The box is known
-only by the SHA-256 of its public key. By default each measurement also leaves
-a stripped summary in `outbox/`, uploaded the same way once the operator has
-approved the box: no IP addresses, interface names, test UUIDs or error text.
-Put `{"share_data":false}` in `/var/lib/big-apple-connect-box/config.json` to
-stop that. The server saves no internet address; its host's own list of
-requests does hold each sender's address.
+Device software updates are handled by [Mender](https://mender.io) rather than
+a custom self-updater.
 
 A few outside services are used to take the measurements. The speed test runs
 against [M-Lab](https://www.measurementlab.net), which publishes its test
@@ -109,9 +99,7 @@ them with.
 ```
 apps/box/      the measuring program, in Go (Linux / Raspberry Pi)
 apps/web/      the website, in Next.js
-apps/fleet/    the maintainer's private page listing the boxes, in Next.js
 design/box/    Blender scripts for the box's 3D model and the site's icons
-image/         scripts that build and check the Raspberry Pi image
 ```
 
 For the full details (what each scan and round records, the SQLite schema,

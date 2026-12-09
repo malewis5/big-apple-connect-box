@@ -56,12 +56,6 @@ In Resend, once:
 
 Send updates as Resend Broadcasts; they add the unsubscribe link themselves.
 
-## Check-ins
-
-This site takes none. A box posts its check-ins and measurement batches to
-`apps/fleet` (`/api/checkin` and `/api/upload`), which keeps them in Aurora DSQL
-and Vercel Blob.
-
 ## Analytics events
 
 Besides page views, the site records these custom events in Vercel Web

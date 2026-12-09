@@ -2,12 +2,48 @@ package main
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	must(t, err)
+	if got := info.Mode().Perm(); got != want {
+		t.Errorf("%s: mode %04o, want %04o", path, got, want)
+	}
+}
+
+// gone fails the test unless nothing is at path.
+func gone(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s should not exist: %v", path, err)
+	}
+}
+
+// writeFiles writes data to each name in dir with mode.
+func writeFiles(t *testing.T, dir string, data []byte, mode os.FileMode, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		must(t, os.WriteFile(filepath.Join(dir, name), data, mode))
+	}
+}
 
 // Every column is read back, each with a different value, so a column saved
 // under the wrong name shows up.
@@ -210,5 +246,107 @@ func TestSavePingsAllOrNone(t *testing.T) {
 	}
 	if p, d := len(readRows(t, db, `SELECT id FROM pings`)), len(readRows(t, db, `SELECT id FROM dns_lookups`)); p != 0 || d != 0 {
 		t.Errorf("%d pings and %d dns_lookups saved, want none", p, d)
+	}
+}
+
+func TestMonthlyWAL(t *testing.T) {
+	at := time.Date(2027, 4, 30, 23, 30, 0, 0, time.FixedZone("EDT", -4*3600))
+	path := monthlyPath(t.TempDir(), at)
+	if filepath.Base(path) != "scans-2027-05.db" {
+		t.Fatal(path)
+	}
+	db := testDB(t, path)
+	// Check two different connections. synchronous is a connection setting.
+	for range 2 {
+		c, err := db.Conn(t.Context())
+		must(t, err)
+		defer c.Close()
+		var journal string
+		var sync int
+		if err = c.QueryRowContext(t.Context(), `PRAGMA journal_mode`).Scan(&journal); err != nil || journal != "wal" {
+			t.Fatalf("journal %q: %v", journal, err)
+		}
+		if err = c.QueryRowContext(t.Context(), `PRAGMA synchronous`).Scan(&sync); err != nil || sync != 1 {
+			t.Fatalf("synchronous %d: %v", sync, err)
+		}
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		checkMode(t, path+suffix, 0600)
+	}
+}
+
+func TestMonthlyRetention(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2027, 3, 31, 23, 0, 0, 0, time.UTC)
+	expired := []string{"scans-2026-02.db", "scans-2026-02.db-wal", "scans-2026-02.db-shm", "scans-2025-12.db-wal"}
+	kept := []string{"scans-2026-03.db", "scans-2027-03.db", "scans-2028-01.db", "scans-2020-13.db", "scans.db", "scans-2020-01.db.bak"}
+	// A full year of newer monthly databases makes February eligible for deletion.
+	for i := 1; i < 12; i++ {
+		kept = append(kept, fmt.Sprintf("scans-%s.db", time.Date(now.Year(), now.Month()-time.Month(i), 1, 0, 0, 0, 0, time.UTC).Format(monthFormat)))
+	}
+	writeFiles(t, dir, nil, 0600, slices.Concat(expired, kept)...)
+	// Nothing goes before the clock is synchronized.
+	must(t, pruneMonths(dir, now, false))
+	for _, name := range expired {
+		checkMode(t, filepath.Join(dir, name), 0600)
+	}
+	must(t, pruneMonths(dir, now, true))
+	for _, name := range expired {
+		gone(t, filepath.Join(dir, name))
+	}
+	for _, name := range kept {
+		checkMode(t, filepath.Join(dir, name), 0600)
+	}
+}
+
+// One synchronized wake two years ahead creates a future shard. Twelve
+// earlier months and their sidecars must still be available afterwards.
+func TestRunPingsClockAheadKeepsHistory(t *testing.T) {
+	dir := t.TempDir()
+	h := piHost()
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	sidecars := func(i int) []string {
+		p := filepath.Base(monthlyPath(dir, start.AddDate(0, i, 0)))
+		return []string{p, p + "-wal", p + "-shm"}
+	}
+	for i := range 13 {
+		writeFiles(t, dir, []byte("retained"), 0600, sidecars(i)...)
+	}
+	h.now = start.AddDate(3, 0, 0)
+	must(t, runPings(dir, h))
+	for _, name := range sidecars(0) {
+		gone(t, filepath.Join(dir, name))
+	}
+	for i := 1; i < 13; i++ {
+		for _, name := range sidecars(i) {
+			if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != "retained" {
+				t.Errorf("lost %s: %v", name, err)
+			}
+		}
+	}
+	checkMode(t, monthlyPath(dir, start.AddDate(3, 0, 0)), 0600)
+}
+
+func TestUnsynchronizedPingUsesNewestDatabase(t *testing.T) {
+	dir := t.TempDir()
+	h := piHost()
+	at := h.now
+	for _, offset := range []int{-1, 0} {
+		h.now = at.AddDate(0, offset, 0)
+		must(t, runPings(dir, h))
+	}
+	// Neither an orphan WAL nor a similarly named file is a database.
+	writeFiles(t, dir, nil, 0600, "scans-2099-01.db-wal", "scans-2099-99.db")
+	epoch := time.Unix(0, 0).UTC()
+	h.now = epoch
+	delete(h.files, synchronizedPath)
+	must(t, runPings(dir, h))
+	gone(t, monthlyPath(dir, epoch))
+	db := testDB(t, monthlyPath(dir, at))
+	for _, table := range []string{"pings", "dns_lookups"} {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE at=? AND clock_synchronized=0`, epoch.Format(timeFormat)).Scan(&n); err != nil || n == 0 {
+			t.Fatalf("%s lost boot observations: n=%d err=%v", table, n, err)
+		}
 	}
 }

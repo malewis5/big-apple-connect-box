@@ -37,8 +37,7 @@ jobs:
     defaults:
       run:
         working-directory: apps/box
-    # One set of build settings for vet, the tests and the build: the tests
-    # run what ships, and the amd64 build reuses what they compiled.
+    # One set of build settings for vet, the tests, and the build.
     env:
       CGO_ENABLED: "0"
       GOFLAGS: -trimpath
@@ -49,17 +48,6 @@ jobs:
           persist-credentials: false
       - name: Check that the tag matches the workflow source commit
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      # A box takes a release only from the repository and owner with these
-      # two numbers, and a program built with an empty one checks neither.
-      # GitHub sets both; stop before anything is built if it ever doesn't.
-      - name: Check that GitHub gave the repository's and owner's numbers
-        run: |
-          for id in "$GITHUB_REPOSITORY_ID" "$GITHUB_REPOSITORY_OWNER_ID"; do
-            case $id in '' | *[!0-9]*)
-              echo "GITHUB_REPOSITORY_ID or GITHUB_REPOSITORY_OWNER_ID is empty or not a number" >&2
-              exit 1 ;;
-            esac
-          done
       # No cache: every release is built from freshly downloaded modules,
       # which Go checks against go.sum.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -68,61 +56,25 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -count=1 ./...
-      - name: Build for Linux
+      - name: Build for Linux (arm64)
         env:
           VERSION: ${{ needs.release-please.outputs.tag_name }}
-          # Where boxes check in. For the real repository the address is
-          # written here, so it can only change through main. Any other
-          # repository (staging, a fork) uses its own variable.
-          CHECKIN_URL: ${{ github.repository == 'malewis5/big-apple-connect-box' && 'https://fleet.bigappleconnect.com/api/checkin' || vars.CHECKIN_URL }}
         run: |
-          # A space or a quote in the address would reach the linker as
-          # flags of its own, so only the characters of a plain address pass.
-          case $CHECKIN_URL in *[!A-Za-z0-9:/._-]*)
-            echo "CHECKIN_URL has a character a plain address can't have" >&2
-            exit 1 ;;
-          esac
-          for arch in arm64 amd64; do
-            name=big-apple-connect-box_linux_$arch
-            GOOS=linux GOARCH=$arch go build \
-              -ldflags "-s -w -X main.version=$VERSION \
-                -X main.repo=$GITHUB_REPOSITORY -X main.repoID=$GITHUB_REPOSITORY_ID \
-                -X main.ownerID=$GITHUB_REPOSITORY_OWNER_ID -X main.checkinURL=$CHECKIN_URL" \
-              -o "dist/$name" .
-            stage=$(mktemp -d)
-            cp "dist/$name" "$stage/big-apple-connect-box"
-            cp deploy/* "$stage/"
-            tar -czf "dist/$name.tar.gz" -C "$stage" .
-            rm -rf "$stage"
-          done
-          # Every release must print its own version. A box's update unit
-          # asks for it at each wake, and goes back to the program the box
-          # came with when nothing is printed: a release without it would
-          # be undone within the hour on every box. This also shows that
-          # the linker took the version it was given.
-          test "$(dist/big-apple-connect-box_linux_amd64 version)" = "$VERSION"
-      # The golden image holds this release's own arm64 program. It joins
-      # dist/ before the checksums are made, so it is checksummed, attested
-      # and uploaded like every other file.
-      - name: Build and check the golden image
-        run: |
-          image=dist/big-apple-connect-box_raspberry-pi.img
-          sudo sh ../../image/build.sh dist/big-apple-connect-box_linux_arm64 "$image"
-          sudo sh ../../image/test.sh "$image"
-          # The image is checked before it is compressed, so it is written
-          # to disk once. What ships is the compressed file, so that file,
-          # unpacked, must be the checked image to the last byte. Level 2
-          # takes well under half the time of xz's usual level 6 for a file
-          # 14% larger, and only someone flashing a card downloads it.
-          tested=$(sha256sum < "$image")
-          sudo xz -T0 -2 "$image"
-          test "$(xz -dc "$image.xz" | sha256sum)" = "$tested"
+          name=big-apple-connect-box_linux_arm64
+          GOOS=linux GOARCH=arm64 go build \
+            -ldflags "-s -w -X main.version=$VERSION" \
+            -o "dist/$name" .
+          stage=$(mktemp -d)
+          cp "dist/$name" "$stage/big-apple-connect-box"
+          cp deploy/* "$stage/"
+          tar -czf "dist/$name.tar.gz" -C "$stage" .
+          rm -rf "$stage"
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
-      # attested like the programs.
+      # attested like the program.
       - name: Add the license and notices
         run: |
-          scripts/third-party-notices.sh dist/big-apple-connect-box_linux_arm64 dist/big-apple-connect-box_linux_amd64 > dist/THIRD_PARTY_NOTICES.txt
+          scripts/third-party-notices.sh dist/big-apple-connect-box_linux_arm64 > dist/THIRD_PARTY_NOTICES.txt
           cp ../../LICENSE ../../NOTICE dist/
       - name: Checksum the files
         run: cd dist && sha256sum * > checksums.txt
@@ -133,8 +85,8 @@ jobs:
           path: apps/box/dist/
           if-no-files-found: error
           overwrite: true
-          # The big files are compressed already, and the publish job checks
-          # every checksum, so compressing them again only costs time.
+          # The archive is compressed already, and the publish job checks
+          # every checksum, so compressing it again only costs time.
           compression-level: 0
 
   publish:
@@ -166,12 +118,12 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-checksums: dist/checksums.txt
-      - name: Verify the installation archives and the image with the public bundle
+      - name: Verify the release archive with the public bundle
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          for file in dist/*.tar.gz dist/*.img.xz; do
+          for file in dist/*.tar.gz; do
             gh attestation verify "$file" \
               --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
@@ -187,38 +139,3 @@ jobs:
           cp "$BUNDLE" dist/attestation.json
           gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-
-  # What every box does before it trusts a new version, done here first:
-  # the new program verifies this release, from the published attestation
-  # beside it, and installs it in a scratch folder as a box would, with no
-  # download from GitHub of its own. If it can't, no box will take this
-  # release. A published release can't be withdrawn, so the fix is a
-  # newer one, and this job is how someone finds out.
-  #
-  # It is a job of its own, with no permissions, so that the program just
-  # built never runs where a release can be signed or written.
-  selftest:
-    needs: [release-please, publish]
-    timeout-minutes: 15
-    runs-on: ubuntu-latest
-    permissions: {}
-    env:
-      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: release-files
-          path: dist
-      # The self-test installs from the attestation beside the program, as a
-      # box does, so it takes the one just published with the release.
-      - name: Fetch the published attestation
-        run: |
-          set -euo pipefail
-          curl -fsSL -o dist/attestation.json \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/attestation.json"
-      - name: Check that a box can take this release
-        run: |
-          set -euo pipefail
-          chmod +x dist/big-apple-connect-box_linux_amd64
-          cd "$(mktemp -d)"
-          "$GITHUB_WORKSPACE/dist/big-apple-connect-box_linux_amd64" selftest
