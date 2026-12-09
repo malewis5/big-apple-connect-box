@@ -76,7 +76,7 @@ export default async function Home() {
         "@id": `${SITE_URL}/#software`,
         name: SITE_NAME,
         description:
-          "An open-source program that measures home internet speed, latency and reliability on a regular schedule and saves the results on your own computer.",
+          "An open-source program that measures home internet speed, latency and reliability on a regular schedule.",
         applicationCategory: "UtilitiesApplication",
         operatingSystem: "Linux, Raspberry Pi OS",
         isAccessibleForFree: true,

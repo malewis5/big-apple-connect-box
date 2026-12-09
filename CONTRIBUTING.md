@@ -33,11 +33,6 @@ install and the commands to build, test and run the apps.
 - Write for a reader who is new to the project: plain words, in the code
   comments too.
 
-## Privacy
-
-The database (`*.db`) holds your public IP address. Don't attach it to an issue
-or commit it. Remove your public IP address from any output you paste.
-
 ## License
 
 The project is [Apache-2.0](LICENSE). By contributing, you agree that your

@@ -1,7 +1,7 @@
 # The measuring program
 
 This is the Linux / Raspberry Pi program that measures a home internet
-connection and saves raw results to a private monthly database. For the project's goals and
+connection and saves raw results to a monthly SQLite database. For the project's goals and
 quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
@@ -9,7 +9,6 @@ quick-start download commands, see the [main README](../../README.md).
 - [Mender deployment](#mender-deployment)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
-- [Outside services](#outside-services)
 - [Verify a download](#verify-a-download)
 - [Build from source](#build-from-source)
 - [Releases](#releases)
@@ -66,7 +65,7 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   `WorkingDirectory=/data/big-apple-connect-box` and
   `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` for
   `big-apple-connect-box` by `deploy/tmpfiles.conf`), so monthly SQLite
-  databases stay local on `/data` and persist across updates and rollbacks.
+  databases are stored on `/data` and persist across updates and rollbacks.
 
 ## What a scan records
 
@@ -109,8 +108,7 @@ Each `ping` round reads the box state once — `clock_synchronized`
 
 Each UTC month has its own `scans-YYYY-MM.db` under
 `/data/big-apple-connect-box/`, with three `STRICT` tables: `scans`, `pings`,
-and `dns_lookups`. SQLite uses a write-ahead log. Only the
-`big-apple-connect-box` account can read these files. Once the clock is
+and `dns_lookups`. SQLite uses a write-ahead log. Once the clock is
 synchronized, measurements remove files for months older than 12 months, but
 always keep the 13 newest monthly databases in case the clock jumped forward.
 Before clock sync, new measurements go in the newest existing monthly database,
@@ -127,14 +125,6 @@ separate four states:
 4. Internet answered, DNS failed (resolver outage)
 
 See `reason_test.go` for the reference SQL queries verifying each case.
-
-## Outside services
-
-| Service | Used for | What it receives |
-|---|---|---|
-| M-Lab (NDT7) | Speed test | A speed test from this connection. M-Lab publishes its test records, including your public IP address. |
-| `1.1.1.1`, `8.8.8.8` | Reachability pings | One ICMP ping per minute each. |
-| Configured DNS resolver (`/etc/resolv.conf`) | Name lookup checks | One lookup per minute each for `cloudflare.com` and `google.com`. |
 
 ## Verify a download
 

@@ -18,7 +18,7 @@ export const DEFAULT_LOCALE = "en";
 // The day each page's words last changed, as YYYY-MM-DD. The sitemap tells
 // search engines this date, so change it whenever that page's words in
 // messages/en.json change.
-export const HOME_UPDATED = "2026-12-03";
+export const HOME_UPDATED = "2026-12-09";
 export const PAGE_UPDATED = {
   about: "2026-12-03",
   contact: "2026-12-09",
