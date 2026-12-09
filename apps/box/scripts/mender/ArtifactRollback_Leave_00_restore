@@ -2,24 +2,39 @@
 set -eu
 
 name=big-apple-connect-box
-root=${ROOT:-}
+root=${_BAC_TEST_ROOT:-}
 units="$root/etc/systemd/system"
 
 if [ -f "$root/usr/lib/$name/install.sh" ]; then
 	exec sh "$root/usr/lib/$name/install.sh"
 fi
 
-# First-deploy rollback: Mender removed /usr/lib/big-apple-connect-box, so
-# stop any timers/services started by the failed deploy and remove its links
-# (leaving /data/big-apple-connect-box untouched).
+# First-deploy rollback: Mender left /usr/lib/big-apple-connect-box empty (no
+# previous install.sh to restore). Only stop and remove symlinks that point
+# into /usr/lib/big-apple-connect-box so a pre-existing manual installation is
+# never touched, and leave /data/big-apple-connect-box intact.
+remove_managed_link() {
+	[ -L "$1" ] || return 0
+	case "$(readlink "$1" 2>/dev/null || true)" in
+		"/usr/lib/$name/"*) rm -f "$1" ;;
+	esac
+}
+
 for link in "$units/$name"*.timer "$units/$name"*.service; do
-	[ -e "$link" ] || [ -L "$link" ] || continue
-	systemctl stop "$(basename "$link")" 2>/dev/null || true
-	rm -f "$link"
+	[ -L "$link" ] || continue
+	case "$(readlink "$link" 2>/dev/null || true)" in
+		"/usr/lib/$name/"*)
+			systemctl stop "$(basename "$link")" 2>/dev/null || true
+			rm -f "$link"
+			;;
+	esac
 done
-rm -f "$units/timers.target.wants/$name"*.timer \
-	"$root/usr/bin/$name" \
-	"$root/usr/lib/sysusers.d/$name.conf" \
-	"$root/usr/lib/tmpfiles.d/$name.conf" \
-	"$root/usr/lib/sysctl.d/$name.conf"
+for link in "$units/timers.target.wants/$name"*.timer; do
+	remove_managed_link "$link"
+done
+remove_managed_link "$root/usr/bin/$name"
+remove_managed_link "$root/usr/lib/sysusers.d/$name.conf"
+remove_managed_link "$root/usr/lib/tmpfiles.d/$name.conf"
+remove_managed_link "$root/usr/lib/sysctl.d/$name.conf"
 systemctl daemon-reload 2>/dev/null || true
+sync

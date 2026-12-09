@@ -30,7 +30,7 @@ of truth, links `/usr/bin/big-apple-connect-box`, `sysusers.d`, `tmpfiles.d`,
 `sysctl.d`, and the four systemd unit files to it, creates one account
 (`big-apple-connect-box`) that can't log in, and restarts the timers. When run
 from another directory (such as an unpacked release archive), it stages the
-files into `/usr/lib/big-apple-connect-box` atomically first:
+files into `/usr/lib/big-apple-connect-box` first:
 
 ```sh
 sudo sh install.sh
@@ -69,8 +69,8 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   `WorkingDirectory=/data/big-apple-connect-box` and
   `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` and
   recursively chowned via `Z` in `deploy/tmpfiles.conf`), so monthly SQLite
-  databases are stored on `/data` and stay accessible across app updates,
-  rollbacks, and Mender A/B OS updates.
+  databases stay on `/data` and remain accessible across app updates,
+  rollbacks, and reinstallation after a Mender A/B OS update.
 
 ## What a scan records
 

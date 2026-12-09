@@ -65,9 +65,10 @@ jobs:
             -ldflags "-s -w -X main.version=$VERSION" \
             -o "dist/$name" .
           stage=$(mktemp -d)
+          chmod 755 "$stage"
           cp "dist/$name" "$stage/big-apple-connect-box"
           cp deploy/* "$stage/"
-          tar -czf "dist/$name.tar.gz" -C "$stage" .
+          tar --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" -C "$stage" .
           rm -rf "$stage"
       - name: Package Mender Artifact (directory module)
         env:
@@ -83,10 +84,10 @@ jobs:
 
           mender_dir=$(mktemp -d)
           stage="$mender_dir/stage"
-          mkdir -p "$stage"
+          install -d -m 755 "$stage"
           cp dist/big-apple-connect-box_linux_arm64 "$stage/big-apple-connect-box"
           cp deploy/* "$stage/"
-          tar -cf "$mender_dir/update.tar" -C "$stage" .
+          tar --owner=0 --group=0 --numeric-owner -cf "$mender_dir/update.tar" -C "$stage" .
           printf '/usr/lib/big-apple-connect-box\n' > "$mender_dir/dest_dir"
 
           artifact="dist/big-apple-connect-box_${VERSION}_raspberrypi5.mender"

@@ -7,17 +7,25 @@
 #
 # /usr/lib/big-apple-connect-box is the single source of truth. Mender unpacks
 # updates directly into that folder; when run from another folder (such as an
-# unpacked release archive), this script stages the files there atomically
-# first. Saved scans and pings in /data/big-apple-connect-box are kept.
+# unpacked release archive), this script stages the files there first. Saved
+# scans and pings in /data/big-apple-connect-box are kept.
 set -eu
 
 name=big-apple-connect-box
-root=${ROOT:-}
-src=$(cd "$(dirname "$0")" && pwd -P)
-mkdir -p "$root/usr/lib"
-lib_dir=$(cd "$root/usr/lib" && pwd -P)
+root=${_BAC_TEST_ROOT:-}
+src=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+install -d -m 755 "$root/usr/lib"
+lib_dir=$(CDPATH= cd -- "$root/usr/lib" && pwd -P)
 dest="$lib_dir/$name"
 units="$root/etc/systemd/system"
+
+stage=""
+old=""
+cleanup() {
+	if [ -n "$stage" ]; then rm -rf "$stage"; fi
+	if [ -n "$old" ]; then rm -rf "$old"; fi
+}
+trap cleanup EXIT
 
 ensure_link() {
 	if [ -L "$2" ] && [ "$(readlink "$2" 2>/dev/null || true)" = "$1" ]; then
@@ -29,10 +37,10 @@ ensure_link() {
 # Stage into /usr/lib/big-apple-connect-box when run from another directory
 # (for example, a manual tar.gz install). Mender already unpacks into dest.
 if [ "$src" != "$dest" ]; then
+	rm -rf "$lib_dir/.$name.new."* "$lib_dir/.$name.old."*
 	stage="$lib_dir/.$name.new.$$"
 	old="$lib_dir/.$name.old.$$"
-	rm -rf "$stage" "$old"
-	mkdir -p "$stage"
+	install -d -m 755 "$stage"
 	install -m 755 "$src/$name" "$stage/$name"
 	install -m 755 "$src/install.sh" "$stage/install.sh"
 	install -m 644 "$src/sysusers.conf" "$src/tmpfiles.conf" "$src/sysctl.conf" "$stage/"
@@ -41,21 +49,33 @@ if [ "$src" != "$dest" ]; then
 		install -m 644 "$unit" "$stage/"
 	done
 	sync
-	if [ -e "$dest" ]; then
+	if [ -e "$dest" ] || [ -L "$dest" ]; then
 		mv "$dest" "$old"
 	fi
 	if ! mv "$stage" "$dest"; then
-		[ -e "$old" ] && mv "$old" "$dest" || true
-		rm -rf "$stage"
+		[ -e "$old" ] || [ -L "$old" ] && mv "$old" "$dest" || true
 		exit 1
 	fi
+	stage=""
 	rm -rf "$old"
+	old=""
 fi
 
-chmod 755 "$dest/$name" "$dest/install.sh"
+# Ensure root ownership and traversable/executable permissions on the live
+# directory regardless of umask or tarball metadata (e.g. older artifacts).
+chmod 755 "$dest" "$dest/$name" "$dest/install.sh"
+chmod 644 "$dest/sysusers.conf" "$dest/tmpfiles.conf" "$dest/sysctl.conf"
+for unit in "$dest/$name"*.service "$dest/$name"*.timer; do
+	[ -f "$unit" ] || continue
+	chmod 644 "$unit"
+done
+if [ "$(id -u)" -eq 0 ]; then
+	chown -R 0:0 "$dest"
+fi
 
 # Link the binary and systemd drop-in configs to the single source of truth.
-mkdir -p "$root/usr/bin" \
+install -d -m 755 \
+	"$root/usr/bin" \
 	"$root/usr/lib/sysusers.d" \
 	"$root/usr/lib/tmpfiles.d" \
 	"$root/usr/lib/sysctl.d" \
@@ -82,18 +102,25 @@ for unit in "$dest/$name"*.service "$dest/$name"*.timer; do
 done
 
 # Prune symlinks for any units or timers removed by an upgrade or rollback.
-for link in "$units/$name"*.service "$units/$name"*.timer "$units/timers.target.wants/$name"*.timer; do
+# Stop timers before services so a timer cannot re-trigger a stopped service.
+for link in "$units/$name"*.timer "$units/$name"*.service; do
 	[ -L "$link" ] || continue
 	target=$(readlink "$link")
 	case "$target" in
 		"/usr/lib/$name/"*)
 			if [ ! -e "$root$target" ]; then
-				base=$(basename "$link")
-				case "$base" in
-					*.timer|*.service) systemctl stop "$base" 2>/dev/null || true ;;
-				esac
+				systemctl stop "$(basename "$link")" 2>/dev/null || true
 				rm -f "$link"
 			fi
+			;;
+	esac
+done
+for link in "$units/timers.target.wants/$name"*.timer; do
+	[ -L "$link" ] || continue
+	target=$(readlink "$link")
+	case "$target" in
+		"/usr/lib/$name/"*)
+			[ -e "$root$target" ] || rm -f "$link"
 			;;
 	esac
 done
@@ -103,7 +130,7 @@ ensure_link /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysin
 
 systemd-sysusers "$root/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "$root/usr/lib/tmpfiles.d/$name.conf"
-"${SYSTEMD_SYSCTL:-/usr/lib/systemd/systemd-sysctl}" "$root/usr/lib/sysctl.d/$name.conf"
+"${_BAC_TEST_SYSTEMD_SYSCTL:-/usr/lib/systemd/systemd-sysctl}" "$root/usr/lib/sysctl.d/$name.conf"
 systemctl daemon-reload
 
 # Restart active timers so changed unit or timer files take effect immediately.

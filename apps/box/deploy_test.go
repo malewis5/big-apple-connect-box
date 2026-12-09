@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -8,7 +10,7 @@ import (
 	"testing"
 )
 
-// installStubEnv creates a fake root filesystem and stub systemd/systemctl
+// installStubEnv creates a fake root filesystem and stub systemd/systemctl/sync
 // commands in PATH so deploy/install.sh and Mender rollback scripts can be
 // exercised end-to-end without root or a live systemd host.
 type installStubEnv struct {
@@ -31,6 +33,7 @@ func newInstallStubEnv(t *testing.T, failListTimers bool) installStubEnv {
 		must(t, os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755))
 	}
 
+	writeStub("sync", "exit 0\n")
 	writeStub("systemd-sysusers", `echo "systemd-sysusers $*" >> "$STUB_LOG"`+"\n")
 	writeStub("systemd-tmpfiles", `echo "systemd-tmpfiles $*" >> "$STUB_LOG"`+"\n")
 	writeStub("systemd-sysctl", `echo "systemd-sysctl $*" >> "$STUB_LOG"`+"\n")
@@ -48,20 +51,26 @@ fi
 	return installStubEnv{root: root, binDir: binDir, logFile: logFile}
 }
 
-func (e installStubEnv) runScript(t *testing.T, script string) string {
+func (e installStubEnv) runCommand(t *testing.T, shellSnippet string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("sh", script)
+	cmd := exec.Command("sh", "-c", shellSnippet)
 	cmd.Env = append(os.Environ(),
-		"ROOT="+e.root,
+		"_BAC_TEST_ROOT="+e.root,
 		"STUB_LOG="+e.logFile,
-		"SYSTEMD_SYSCTL="+filepath.Join(e.binDir, "systemd-sysctl"),
+		"_BAC_TEST_SYSTEMD_SYSCTL="+filepath.Join(e.binDir, "systemd-sysctl"),
 		"PATH="+e.binDir+":"+os.Getenv("PATH"),
 	)
 	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (e installStubEnv) runScript(t *testing.T, script string) string {
+	t.Helper()
+	out, err := e.runCommand(t, `sh "`+script+`"`)
 	if err != nil {
 		t.Fatalf("sh %s failed: %v\noutput:\n%s", script, err, out)
 	}
-	return string(out)
+	return out
 }
 
 func (e installStubEnv) calls(t *testing.T) string {
@@ -69,6 +78,11 @@ func (e installStubEnv) calls(t *testing.T) string {
 	b, err := os.ReadFile(e.logFile)
 	must(t, err)
 	return string(b)
+}
+
+func (e installStubEnv) resetCalls(t *testing.T) {
+	t.Helper()
+	must(t, os.RemoveAll(e.logFile))
 }
 
 func stageReleaseDir(t *testing.T, dir string, binaryContent string) {
@@ -103,12 +117,72 @@ func assertSymlink(t *testing.T, linkPath, wantTarget string) {
 	}
 }
 
-func TestInstallMenderDirectAndCosmeticListTimersFailure(t *testing.T) {
+func assertMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Errorf("mode(%s) = %04o, want %04o", path, got, want)
+	}
+}
+
+func assertNoStagingLeftovers(t *testing.T, libDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(libDir)
+	must(t, err)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".big-apple-connect-box.") {
+			t.Errorf("leftover staging entry in %s: %s", libDir, entry.Name())
+		}
+	}
+}
+
+func TestTmpfilesConfFormat(t *testing.T) {
+	data, err := os.ReadFile("deploy/tmpfiles.conf")
+	must(t, err)
+	var hasD, hasZ bool
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 6 {
+			t.Fatalf("tmpfiles.conf line %q has %d fields, want 6", line, len(fields))
+		}
+		if fields[1] != "/data/big-apple-connect-box" || fields[3] != "big-apple-connect-box" || fields[4] != "big-apple-connect-box" || fields[5] != "-" {
+			t.Errorf("unexpected tmpfiles.conf line: %q", line)
+		}
+		switch {
+		case fields[0] == "d" && fields[2] == "0700":
+			hasD = true
+		case fields[0] == "Z" && fields[2] == "-":
+			hasZ = true
+		default:
+			t.Errorf("unexpected tmpfiles.conf rule: %q", line)
+		}
+	}
+	if !hasD || !hasZ {
+		t.Fatalf("tmpfiles.conf must include both d (0700) and Z (-) rules; got hasD=%v hasZ=%v", hasD, hasZ)
+	}
+}
+
+func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 	env := newInstallStubEnv(t, true)
 	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
 	stageReleaseDir(t, dest, "fake-arm64-binary-v1")
+	// Simulate an older artifact tarball extracted with 0700 directory mode.
+	must(t, os.Chmod(dest, 0o700))
 
 	env.runScript(t, filepath.Join(dest, "install.sh"))
+
+	assertMode(t, dest, 0o755)
+	assertMode(t, filepath.Join(dest, "big-apple-connect-box"), 0o755)
+	assertMode(t, filepath.Join(dest, "install.sh"), 0o755)
+	assertMode(t, filepath.Join(dest, "tmpfiles.conf"), 0o644)
+	assertNoStagingLeftovers(t, filepath.Join(env.root, "usr/lib"))
 
 	assertSymlink(t, filepath.Join(env.root, "usr/bin/big-apple-connect-box"), "/usr/lib/big-apple-connect-box/big-apple-connect-box")
 	assertSymlink(t, filepath.Join(env.root, "usr/lib/sysusers.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/sysusers.conf")
@@ -142,6 +216,11 @@ func TestInstallMenderDirectAndCosmeticListTimersFailure(t *testing.T) {
 			t.Errorf("expected call %q in log:\n%s", want, calls)
 		}
 	}
+	reloadIdx := strings.Index(calls, "systemctl daemon-reload")
+	restartIdx := strings.Index(calls, "systemctl restart ")
+	if reloadIdx < 0 || restartIdx < 0 || reloadIdx > restartIdx {
+		t.Errorf("expected daemon-reload before restart in:\n%s", calls)
+	}
 	var restarted string
 	for line := range strings.SplitSeq(calls, "\n") {
 		if strings.HasPrefix(line, "systemctl restart ") {
@@ -172,28 +251,50 @@ func TestInstallReplacesLegacyRegularFilesWithSymlinks(t *testing.T) {
 	assertSymlink(t, legacyUnit, "/usr/lib/big-apple-connect-box/big-apple-connect-box.service")
 }
 
-func TestInstallManualTarballStagesAndSurvivesSourceRemoval(t *testing.T) {
+func TestInstallManualTarballStagesUpgradesAndCleansOnError(t *testing.T) {
 	env := newInstallStubEnv(t, false)
-	unpacked := filepath.Join(t.TempDir(), "unpacked-tarball")
-	stageReleaseDir(t, unpacked, "manual-tarball-binary")
+	unpackedV1 := filepath.Join(t.TempDir(), "unpacked-v1")
+	stageReleaseDir(t, unpackedV1, "manual-tarball-v1")
 
-	env.runScript(t, filepath.Join(unpacked, "install.sh"))
-	must(t, os.RemoveAll(unpacked))
-
-	stagedBin := filepath.Join(env.root, "usr/lib/big-apple-connect-box/big-apple-connect-box")
-	data, err := os.ReadFile(stagedBin)
-	must(t, err)
-	if string(data) != "manual-tarball-binary" {
-		t.Fatalf("staged binary content = %q, want %q", data, "manual-tarball-binary")
+	// Run under strict umask 077 to confirm dest still gets 0755.
+	out, err := env.runCommand(t, `umask 077 && sh "`+filepath.Join(unpackedV1, "install.sh")+`"`)
+	if err != nil {
+		t.Fatalf("v1 manual install failed: %v\n%s", err, out)
 	}
-	assertSymlink(t, filepath.Join(env.root, "usr/bin/big-apple-connect-box"), "/usr/lib/big-apple-connect-box/big-apple-connect-box")
+	must(t, os.RemoveAll(unpackedV1))
+
+	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
+	assertMode(t, dest, 0o755)
+	assertNoStagingLeftovers(t, filepath.Join(env.root, "usr/lib"))
+
+	// Now upgrade manually over the existing dest.
+	unpackedV2 := filepath.Join(t.TempDir(), "unpacked-v2")
+	stageReleaseDir(t, unpackedV2, "manual-tarball-v2")
+	env.runScript(t, filepath.Join(unpackedV2, "install.sh"))
+	must(t, os.RemoveAll(unpackedV2))
+
+	data, err := os.ReadFile(filepath.Join(dest, "big-apple-connect-box"))
+	must(t, err)
+	if string(data) != "manual-tarball-v2" {
+		t.Fatalf("staged binary content = %q, want %q", data, "manual-tarball-v2")
+	}
+	assertMode(t, dest, 0o755)
+	assertNoStagingLeftovers(t, filepath.Join(env.root, "usr/lib"))
+
+	// Now simulate a failed staging run (missing binary) and confirm trap cleans up.
+	broken := filepath.Join(t.TempDir(), "broken-tarball")
+	stageReleaseDir(t, broken, "unused")
+	must(t, os.Remove(filepath.Join(broken, "big-apple-connect-box")))
+	if _, err := env.runCommand(t, `sh "`+filepath.Join(broken, "install.sh")+`"`); err == nil {
+		t.Fatal("expected broken manual install to fail")
+	}
+	assertNoStagingLeftovers(t, filepath.Join(env.root, "usr/lib"))
 }
 
-func TestMenderRollbackPrunesRemovedUnitsAndHandlesFirstDeploy(t *testing.T) {
+func TestMenderRollbackPrunesRemovedUnitsAndStopsTimerBeforeService(t *testing.T) {
 	env := newInstallStubEnv(t, false)
 	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
 	stageReleaseDir(t, dest, "v2-with-extra-unit")
-	// Simulate a release that added an extra service + timer.
 	must(t, os.WriteFile(filepath.Join(dest, "big-apple-connect-box-extra.service"), []byte("[Unit]\n"), 0o644))
 	must(t, os.WriteFile(filepath.Join(dest, "big-apple-connect-box-extra.timer"), []byte("[Timer]\n"), 0o644))
 
@@ -206,6 +307,7 @@ func TestMenderRollbackPrunesRemovedUnitsAndHandlesFirstDeploy(t *testing.T) {
 	assertSymlink(t, extraWantsLink, "/usr/lib/big-apple-connect-box/big-apple-connect-box-extra.timer")
 
 	// Simulate Mender rolling back /usr/lib/big-apple-connect-box to v1 (without extra unit).
+	env.resetCalls(t)
 	must(t, os.Remove(filepath.Join(dest, "big-apple-connect-box-extra.service")))
 	must(t, os.Remove(filepath.Join(dest, "big-apple-connect-box-extra.timer")))
 	env.runScript(t, "scripts/mender/ArtifactRollback_Leave_00_restore")
@@ -215,13 +317,23 @@ func TestMenderRollbackPrunesRemovedUnitsAndHandlesFirstDeploy(t *testing.T) {
 			t.Errorf("expected removed unit symlink %s to be pruned, stat err = %v", removed, err)
 		}
 	}
+	calls := env.calls(t)
+	stopTimerIdx := strings.Index(calls, "systemctl stop big-apple-connect-box-extra.timer")
+	stopServiceIdx := strings.Index(calls, "systemctl stop big-apple-connect-box-extra.service")
+	if stopTimerIdx < 0 || stopServiceIdx < 0 || stopTimerIdx > stopServiceIdx {
+		t.Errorf("expected timer stopped before service in:\n%s", calls)
+	}
+	if count := strings.Count(calls, "systemctl stop big-apple-connect-box-extra.timer"); count != 1 {
+		t.Errorf("expected extra.timer stopped once, got %d in:\n%s", count, calls)
+	}
 	assertSymlink(t, filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box.timer"), "/usr/lib/big-apple-connect-box/big-apple-connect-box.timer")
 
-	// Now simulate a failed first deploy rollback where Mender removes dest completely.
+	// Now simulate a failed first deploy rollback where Mender leaves dest empty.
 	dataDB := filepath.Join(env.root, "data/big-apple-connect-box/scans-2026-12.db")
 	must(t, os.MkdirAll(filepath.Dir(dataDB), 0o700))
 	must(t, os.WriteFile(dataDB, []byte("keep-me"), 0o600))
 	must(t, os.RemoveAll(dest))
+	must(t, os.MkdirAll(dest, 0o755))
 
 	env.runScript(t, "scripts/mender/ArtifactRollback_Leave_00_restore")
 
@@ -240,5 +352,30 @@ func TestMenderRollbackPrunesRemovedUnitsAndHandlesFirstDeploy(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dataDB); err != nil || string(got) != "keep-me" {
 		t.Errorf("expected persistent DB %s to be preserved, got %q err %v", dataDB, got, err)
+	}
+}
+
+func TestFirstDeployRollbackPreservesUnmanagedLegacyInstall(t *testing.T) {
+	env := newInstallStubEnv(t, false)
+	// Pre-existing manual v0.2.1 install (regular files, not symlinks into /usr/lib/big-apple-connect-box).
+	legacyBin := filepath.Join(env.root, "usr/bin/big-apple-connect-box")
+	legacyService := filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box.service")
+	legacyTimer := filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box.timer")
+	legacyWants := filepath.Join(env.root, "etc/systemd/system/timers.target.wants/big-apple-connect-box.timer")
+	must(t, os.MkdirAll(filepath.Dir(legacyBin), 0o755))
+	must(t, os.MkdirAll(filepath.Dir(legacyWants), 0o755))
+	must(t, os.WriteFile(legacyBin, []byte("manual-v0.2.1-binary"), 0o755))
+	must(t, os.WriteFile(legacyService, []byte("[Unit]\n"), 0o644))
+	must(t, os.WriteFile(legacyTimer, []byte("[Timer]\n"), 0o644))
+	must(t, os.Symlink("/etc/systemd/system/big-apple-connect-box.timer", legacyWants))
+	// Empty dest dir left by Mender after extraction fails before install.sh runs.
+	must(t, os.MkdirAll(filepath.Join(env.root, "usr/lib/big-apple-connect-box"), 0o755))
+
+	env.runScript(t, "scripts/mender/ArtifactRollback_Leave_00_restore")
+
+	for _, kept := range []string{legacyBin, legacyService, legacyTimer, legacyWants} {
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("expected pre-existing manual file %s to be preserved, err = %v", kept, err)
+		}
 	}
 }
