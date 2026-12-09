@@ -25,10 +25,10 @@ See it at [bigappleconnect.com](https://www.bigappleconnect.com).
 
 It's early. Here's what's real today and what isn't yet.
 
-- **Works now:** a measuring program for Raspberry Pi and Linux with systemd
-  timers. It runs unattended and saves every result to SQLite.
-- **Next:** the box itself: a small, low-cost computer, ready to plug into
-  your router.
+- **Works now:** the measuring box on Raspberry Pi 5 (and any 64-bit Linux
+  system with systemd timers) with over-the-air updates via
+  [Mender](https://mender.io). It runs unattended and saves every result to
+  SQLite.
 - **Later:** an AI helper that reads your results, finds what's wrong and helps
   fix what it can, such as a busy Wi-Fi channel. When a provider blames your
   home or your equipment, it helps you push back. Also a website for a quick
@@ -55,16 +55,18 @@ chmod +x big-apple-connect-box
 
 | System | Archive (program + systemd) | Standalone binary |
 |---|---|---|
-| Raspberry Pi (64-bit) | `big-apple-connect-box_linux_arm64.tar.gz` | `big-apple-connect-box_linux_arm64` |
+| Raspberry Pi / Linux (`arm64`) | `big-apple-connect-box_linux_arm64.tar.gz` | `big-apple-connect-box_linux_arm64` |
 
+Other Linux architectures can [build from source](apps/box/README.md#build-from-source).
 [Verify a download](apps/box/README.md#verify-a-download) shows how to check
 that your copy is genuine.
 
 ## What it measures
 
-- **Speed tests (`scans`):** M-Lab NDT7 download and upload throughput,
-  latency, download retransmission, server and test UUIDs, plus the box's
-  interface, connection type (Ethernet or Wi-Fi) and negotiated link speed.
+- **Speed tests (`scans`):** at random times, about six hours apart on average,
+  M-Lab NDT7 download and upload throughput, latency, download retransmission,
+  server details, and download and upload test UUIDs, plus the box's interface,
+  connection type (Ethernet or Wi-Fi) and negotiated link speed.
 - **Reachability (`pings`):** every minute, one ping each to the router,
   `1.1.1.1` and `8.8.8.8`, stamped with the kernel boot ID, uptime and clock
   synchronization state so power cuts, router drops and ISP outages can be told

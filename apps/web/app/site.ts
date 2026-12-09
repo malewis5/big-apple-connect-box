@@ -20,7 +20,7 @@ export const DEFAULT_LOCALE = "en";
 // messages/en.json change.
 export const HOME_UPDATED = "2026-12-09";
 export const PAGE_UPDATED = {
-  about: "2026-12-03",
+  about: "2026-12-09",
   contact: "2026-12-09",
   privacy: "2026-12-09",
 } as const;
