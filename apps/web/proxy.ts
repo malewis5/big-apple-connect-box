@@ -59,7 +59,7 @@ export function proxy(request: NextRequest) {
 
 // Pages only: the home page, and every address without a dot in it. That
 // leaves out files (/llms.txt, /index.md, images), Next.js's own addresses,
-// /api, the social image, and the capture tool that only exists under `next dev`.
+// the social image, and the capture tool that only exists under `next dev`.
 export const config = {
-  matcher: ["/", "/((?!_next/|_vercel/|api/|capture|opengraph-image|.*\\.).*)"],
+  matcher: ["/", "/((?!_next/|_vercel/|capture|opengraph-image|.*\\.).*)"],
 };

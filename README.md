@@ -36,8 +36,7 @@ It's early. Here's what's real today and what isn't yet.
 
 ## Quick start
 
-On a 64-bit Raspberry Pi (or Linux `amd64`, swapping `arm64` for `amd64`),
-install the program and its systemd timers:
+On a 64-bit Raspberry Pi, install the program and its systemd timers:
 
 ```sh
 curl -L -o big-apple-connect-box.tar.gz https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64.tar.gz
@@ -57,7 +56,6 @@ chmod +x big-apple-connect-box
 | System | Archive (program + systemd) | Standalone binary |
 |---|---|---|
 | Raspberry Pi (64-bit) | `big-apple-connect-box_linux_arm64.tar.gz` | `big-apple-connect-box_linux_arm64` |
-| Linux (x86_64) | `big-apple-connect-box_linux_amd64.tar.gz` | `big-apple-connect-box_linux_amd64` |
 
 [Verify a download](apps/box/README.md#verify-a-download) shows how to check
 that your copy is genuine.
@@ -78,7 +76,7 @@ that your copy is genuine.
 ## Your data
 
 Full results stay on your computer, one SQLite file a month
-(`/var/lib/big-apple-connect-box/scans-YYYY-MM.db` when installed with
+(`/data/big-apple-connect-box/scans-YYYY-MM.db` when installed with
 systemd), readable only by the measuring account, and are never sent to this
 project.
 
