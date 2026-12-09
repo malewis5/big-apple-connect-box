@@ -1,4 +1,25 @@
 #!/bin/sh
 set -eu
-[ -f /usr/lib/big-apple-connect-box/install.sh ] || exit 0
-exec sh /usr/lib/big-apple-connect-box/install.sh
+
+name=big-apple-connect-box
+root=${ROOT:-}
+units="$root/etc/systemd/system"
+
+if [ -f "$root/usr/lib/$name/install.sh" ]; then
+	exec sh "$root/usr/lib/$name/install.sh"
+fi
+
+# First-deploy rollback: Mender removed /usr/lib/big-apple-connect-box, so
+# stop any timers/services started by the failed deploy and remove its links
+# (leaving /data/big-apple-connect-box untouched).
+for link in "$units/$name"*.timer "$units/$name"*.service; do
+	[ -e "$link" ] || [ -L "$link" ] || continue
+	systemctl stop "$(basename "$link")" 2>/dev/null || true
+	rm -f "$link"
+done
+rm -f "$units/timers.target.wants/$name"*.timer \
+	"$root/usr/bin/$name" \
+	"$root/usr/lib/sysusers.d/$name.conf" \
+	"$root/usr/lib/tmpfiles.d/$name.conf" \
+	"$root/usr/lib/sysctl.d/$name.conf"
+systemctl daemon-reload 2>/dev/null || true
