@@ -69,6 +69,42 @@ jobs:
           cp deploy/* "$stage/"
           tar -czf "dist/$name.tar.gz" -C "$stage" .
           rm -rf "$stage"
+      - name: Package Mender Artifact (directory module)
+        env:
+          VERSION: ${{ needs.release-please.outputs.tag_name }}
+          MENDER_ARTIFACT_VERSION: "4.1.0"
+          MENDER_ARTIFACT_SHA256: "7ccc0b703c1ed8ec35c685a59ba5f7422deaf37958aff33ebaf0ee33c969442f"
+        run: |
+          set -euo pipefail
+          curl -fSL "https://downloads.mender.io/mender-artifact/${MENDER_ARTIFACT_VERSION}/linux/mender-artifact" \
+            -o /tmp/mender-artifact
+          echo "${MENDER_ARTIFACT_SHA256}  /tmp/mender-artifact" | sha256sum --check --strict
+          chmod +x /tmp/mender-artifact
+
+          mender_dir=$(mktemp -d)
+          stage="$mender_dir/stage"
+          mkdir -p "$stage"
+          cp dist/big-apple-connect-box_linux_arm64 "$stage/big-apple-connect-box"
+          cp deploy/* "$stage/"
+          tar -cf "$mender_dir/update.tar" -C "$stage" .
+          printf '/usr/lib/big-apple-connect-box\n' > "$mender_dir/dest_dir"
+
+          artifact="dist/big-apple-connect-box_${VERSION}_raspberrypi5.mender"
+          /tmp/mender-artifact write module-image \
+            -T directory \
+            -t raspberrypi5 \
+            -n "big-apple-connect-box-${VERSION}" \
+            --software-name big-apple-connect-box \
+            --software-version "${VERSION}" \
+            -f "$mender_dir/dest_dir" \
+            -f "$mender_dir/update.tar" \
+            --script scripts/mender/ArtifactInstall_Leave_00_install \
+            --script scripts/mender/ArtifactRollback_Leave_00_restore \
+            -o "$artifact"
+
+          /tmp/mender-artifact validate "$artifact"
+          /tmp/mender-artifact read "$artifact"
+          rm -rf "$mender_dir" /tmp/mender-artifact
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the program.
@@ -137,3 +173,9 @@ jobs:
           test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Upload Mender Artifact to Hosted Mender
+        uses: mendersoftware/mender-gh-action-upload-artifact@7276b1e828a29bf7cd66d9039fe76f04b7e9e58b # v1.0.0
+        with:
+          mender_pat: ${{ secrets.MENDER_SERVER_ACCESS_TOKEN }}
+          mender_artifact: dist/big-apple-connect-box_${{ needs.release-please.outputs.tag_name }}_raspberrypi5.mender
+          mender_uri: https://hosted.mender.io

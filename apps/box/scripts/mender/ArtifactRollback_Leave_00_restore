@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+[ -f /usr/lib/big-apple-connect-box/install.sh ] || exit 0
+exec sh /usr/lib/big-apple-connect-box/install.sh
