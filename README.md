@@ -73,25 +73,6 @@ that your copy is genuine.
   for `cloudflare.com` and `google.com` through the box's configured resolver
   in `/etc/resolv.conf`.
 
-## Your data
-
-Full results stay on your computer, one SQLite file a month
-(`/data/big-apple-connect-box/scans-YYYY-MM.db` when installed with
-systemd), readable only by the measuring account, and are never sent to this
-project.
-
-Device software updates are handled by [Mender](https://mender.io) rather than
-a custom self-updater.
-
-A few outside services are used to take the measurements. The speed test runs
-against [M-Lab](https://www.measurementlab.net), which publishes its test
-records, including your public IP address.
-[Outside services](apps/box/README.md#outside-services) lists every one and
-what it receives.
-
-The monthly databases hold your public IP address, so be careful who you share
-them with.
-
 ## The repository
 
 ```
@@ -100,8 +81,8 @@ apps/web/      the website, in Next.js
 ```
 
 For the full details (what each scan and round records, the SQLite schema,
-systemd setup and how releases are made), see
-[`apps/box/README.md`](apps/box/README.md).
+systemd setup, [Mender](https://mender.io) device updates and how releases are
+made), see [`apps/box/README.md`](apps/box/README.md).
 
 To work on the website (`apps/web`), install [Node.js](https://nodejs.org)
 and [pnpm](https://pnpm.io), then:

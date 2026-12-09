@@ -27,7 +27,5 @@ body:
     id: output
     attributes:
       label: Output
-      description: >-
-        Anything the program printed. Take out your public IP address first.
-        Don't attach the database file: it holds your public IP address.
+      description: Anything the program printed, or any relevant error messages or logs.
       render: text

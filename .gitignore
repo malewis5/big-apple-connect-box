@@ -1,4 +1,4 @@
-# The database holds a home's public IP address.
+# Local SQLite measurement databases
 *.db
 
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
