@@ -372,7 +372,7 @@
         "private": {
           "title": "Keep your details private",
           "paragraphs": {
-            "p1": "Because the program's database holds your home's public internet address and your equipment's serial numbers, please don't attach it to an issue or an email, and remove those details from any output you paste.",
+            "p1": "Because the program's database holds your home's public internet address, please don't attach it to an issue or an email, and remove that address from any output you paste.",
             "p2": "The project only sends email to people who sign up for updates, and only from hello@bigappleconnect.com. It will never ask for a password or a payment."
           }
         },

@@ -28,7 +28,6 @@ body:
     attributes:
       label: Output
       description: >-
-        Anything the program printed. Take out your public address and
-        equipment serial numbers first. Don't attach the database file: it
-        holds both.
+        Anything the program printed. Take out your public IP address first.
+        Don't attach the database file: it holds your public IP address.
       render: text

@@ -63,23 +63,3 @@ Analytics (Pro or Enterprise plans only; on Hobby they record nothing):
 `Get updates clicked`, `Watch clicked`, `Partner clicked`, `Partner email clicked` and
 `GitHub clicked` (each with a `place`), `Video played`, and from the server,
 `Signup requested` and `Signup confirmed` (each with a `role`).
-
-## The 3D model and frames
-
-The box's 3D model is made by a script, not by hand. With
-[Blender](https://www.blender.org) installed, rebuild it and compress it from
-the repository root:
-
-```sh
-/Applications/Blender.app/Contents/MacOS/Blender -b -P design/box/build_box.py
-npx @gltf-transform/cli meshopt apps/web/public/box/box.glb apps/web/public/box/box.glb
-```
-
-The home page uses the demo video. The former scrolling player is in git history
-(`772a2aa:apps/web/app/box-story.tsx`). Its public frame URLs remain available.
-To regenerate the frames after changing the model or `app/capture/` (requires
-Google Chrome):
-
-```sh
-pnpm --filter web build:frames
-```

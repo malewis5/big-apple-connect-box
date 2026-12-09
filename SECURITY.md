@@ -27,5 +27,5 @@ gets fixes.
 
 ## Email
 
-The project does not send email. `bigappleconnect.com` publishes records
-that tell mail servers to reject anything claiming to come from it.
+The project only sends email to people who sign up for updates, and only from
+`hello@bigappleconnect.com`. It will never ask for a password or a payment.

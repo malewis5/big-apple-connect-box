@@ -97,22 +97,30 @@ them with.
 ```
 apps/box/      the measuring program, in Go (Linux / Raspberry Pi)
 apps/web/      the website, in Next.js
-design/box/    Blender scripts for the box's 3D model and the site's icons
 ```
 
 For the full details (what each scan and round records, the SQLite schema,
 systemd setup and how releases are made), see
 [`apps/box/README.md`](apps/box/README.md).
 
-To work on it, install [Go](https://go.dev), [Node.js](https://nodejs.org)
+To work on the website (`apps/web`), install [Node.js](https://nodejs.org)
 and [pnpm](https://pnpm.io), then:
 
 ```sh
 pnpm install
-pnpm build    # build every app; the program lands in apps/box/bin
-pnpm test     # run the tests
-pnpm lint     # check every app
 pnpm dev      # run the website at http://localhost:3000
+pnpm lint     # check the website
+pnpm build    # build the website
+```
+
+To work on the measuring program (`apps/box`), install [Go](https://go.dev),
+then:
+
+```sh
+cd apps/box
+go vet ./...
+go test -count=1 ./...
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/big-apple-connect-box .
 ```
 
 ## Get involved

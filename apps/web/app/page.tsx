@@ -56,7 +56,6 @@ export default async function Home() {
         hasPart: [
           { "@id": `${SITE_URL}/#how-it-works` },
           { "@id": `${SITE_URL}/#video` },
-          { "@id": `${SITE_URL}/#why-it-matters` },
           { "@id": `${SITE_URL}/#chicago` },
           { "@id": `${SITE_URL}/#faq` },
         ],

@@ -1,11 +1,6 @@
 packages:
-  - "apps/*"
+  - "apps/web"
 
 allowBuilds:
   "@parcel/watcher": false
   "@swc/core": false
-  sharp: false
-  unrs-resolver: false
-
-overrides:
-  zod: "^4.6.7"

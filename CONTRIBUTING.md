@@ -17,9 +17,13 @@ install and the commands to build, test and run the apps.
 
 - Changes reach `main` only through pull requests, and the maintainer
   merges them.
-- The `Vercel CI` check has to pass. It runs the lint, tests and build for the
-  apps your change touches. Run them yourself with `pnpm lint`, `pnpm test`
-  and `pnpm build`.
+- CI checks have to pass before merging:
+  - `Vercel CI` runs lint and build for the website (`apps/web`) through
+    Turborepo. Run them yourself with `pnpm lint` and `pnpm build`.
+  - GitHub Actions `ci` runs `go vet`, `go test`, and the Linux `arm64` build
+    for the measuring program (`apps/box`). Run them yourself from `apps/box`
+    with `go vet ./...`, `go test -count=1 ./...`, and
+    `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .`.
 - Pull requests are squashed into one commit, and the title becomes the
   commit message. Write it as a
   [Conventional Commit](https://www.conventionalcommits.org):
@@ -31,9 +35,8 @@ install and the commands to build, test and run the apps.
 
 ## Privacy
 
-The database (`*.db`) holds a home's public address and equipment serial
-numbers. Don't attach it to an issue or commit it. Remove those details from
-any output you paste.
+The database (`*.db`) holds your public IP address. Don't attach it to an issue
+or commit it. Remove your public IP address from any output you paste.
 
 ## License
 
