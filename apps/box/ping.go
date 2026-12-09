@@ -50,22 +50,14 @@ type Ping struct {
 // monthly database. A ping with no reply or a DNS lookup that fails is what a
 // round is there to record, so it is not an error.
 func runPings(dir string, h host) error {
-	return runPingsWithLEDs(dir, h, onboardLEDs)
-}
-
-func runPingsWithLEDs(dir string, h host, leds statusLEDs) error {
-	status := ledFailure
-	defer func() { leds.set(status) }()
-
 	round := roundStamp(h)
 	path, err := checkDatabase(dir, round.At, round.ClockSynchronized)
 	if err != nil {
 		return err
 	}
-	pings, hasRouter, err := pingRound(h, round)
+	pings, err := pingRound(h, round)
 	if err != nil {
-		noteFault(dir, round.At, "ping", err)
-		return errors.Join(err, recordFailure(dir, round.At, "network"))
+		return err
 	}
 	lookups := dnsRound(h, pings[0])
 
@@ -88,24 +80,9 @@ func runPingsWithLEDs(dir string, h host, leds statusLEDs) error {
 		dnsResults = append(dnsResults, l.Name+" "+result)
 	}
 	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
-	// The LED reflects the SQLite save, not the separate health and outbox
-	// work carried out by record after saving the round.
-	saved := false
-	err = record(dir, path, round.At, round.ClockSynchronized, pingBatch(pings, lookups), func(db *sql.DB) error {
-		saveErr := saveRound(db, pings, lookups)
-		saved = saveErr == nil
-		return saveErr
+	return record(dir, path, round.At, round.ClockSynchronized, func(db *sql.DB) error {
+		return saveRound(db, pings, lookups)
 	})
-	if saved && hasRouter && pings[0].Received > 0 {
-		status = ledConnecting
-		for _, p := range pings[1:] {
-			if p.Received > 0 {
-				status = ledHealthy
-				break
-			}
-		}
-	}
-	return err
 }
 
 func roundStamp(h host) Ping {
@@ -117,17 +94,16 @@ func roundStamp(h host) Ping {
 }
 
 // pingRound pings the router, if the box has a route to one, and then each
-// of internetTargets, once each. The second result says whether the router
-// was the first target. It does not wait for the network or clock.
-func pingRound(h host, round Ping) ([]Ping, bool, error) {
+// of internetTargets, once each. It does not wait for the network or clock.
+func pingRound(h host, round Ping) ([]Ping, error) {
 	bootID, err := h.ReadFile(bootIDPath)
 	if err != nil {
-		return nil, false, fmt.Errorf("read the boot id: %w", err)
+		return nil, fmt.Errorf("read the boot id: %w", err)
 	}
 	round.BootID = strings.TrimSpace(bootID)
 
 	if round.Uptime, err = uptime(h); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	targets := internetTargets
@@ -147,7 +123,7 @@ func pingRound(h host, round Ping) ([]Ping, bool, error) {
 		}
 		pings = append(pings, p)
 	}
-	return pings, router != "", nil
+	return pings, nil
 }
 
 // uptime returns the kernel's count of seconds since the box started.

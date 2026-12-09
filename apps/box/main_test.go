@@ -13,8 +13,6 @@ import (
 
 	"github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
-	"github.com/malewis5/big-apple-connect-box/apps/box/diag"
-	"github.com/malewis5/big-apple-connect-box/apps/box/update"
 )
 
 // fakeClient stands in for M-Lab's client. Each half of the test either
@@ -354,197 +352,16 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// The updater has finished before anything of the check-in runs, and its
-// error is what the wake returns. A release tests its updater and not its
-// check-in before a box switches to it, so a check-in that hangs or
-// crashes, even one that brings the program down, must find the update
-// already done.
-func TestUpdateRunsBeforeCheckIn(t *testing.T) {
-	stubWake(t)
-	failed := errors.New("the update failed")
-	updated := false
-	runUpdate = func(string, string, update.Repo, string) error { updated = true; return failed }
-	checkIn = func(string, string, string, string, int) bool { return false }
-	if err := start([]string{"update"}); !updated || err != failed {
-		t.Errorf("updated %v, error %v: want the updater's own error", updated, err)
-	}
-
-	// A check-in that never returns: the update is done when it starts.
-	updated = false
-	entered, release, done := make(chan bool), make(chan bool), make(chan bool)
-	checkIn = func(string, string, string, string, int) bool { entered <- updated; <-release; return false }
-	go func() { start([]string{"update"}); close(done) }()
-	if !<-entered {
-		t.Error("the check-in ran before the updater had finished")
-	}
-	close(release)
-	<-done
-
-	// One that panics: the same.
-	updated = false
-	checkIn = func(string, string, string, string, int) bool {
-		if !updated {
-			t.Error("the check-in ran before the updater had finished")
-		}
-		panic("the check-in is broken")
-	}
-	defer func() {
-		if recover() == nil {
-			t.Error("the check-in was not run")
-		}
-	}()
-	start([]string{"update"})
-}
-
 // An argument the program doesn't know is an error. It must never fall
 // through to a scan, which is a real speed test.
 func TestStartUnknownArgument(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update", "now"}, {"update", "--check", "now"}, {"update", "--rollback"}, {"selftest", "now"}, {"version", "now"}} {
+	for _, args := range [][]string{{"pings"}, {"ping", "now"}, {"--help"}, {""}, {"update"}, {"update", "--check"}, {"selftest"}, {"version", "now"}} {
 		if err := start(args); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%q: error %v, want the usage", args, err)
 		}
 	}
 	if _, err := os.Stat(monthlyPath(".", time.Now())); err == nil {
 		t.Error("a database was created")
-	}
-}
-
-// The outbox goes to /api/upload beside the check-in address, and nowhere
-// when there is no check-in address of that shape.
-func TestUploadURL(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://fleet.example/api/checkin": "https://fleet.example/api/upload",
-		"":                                  "",
-		"https://fleet.example/checkin":     "",
-	} {
-		if got := uploadURL(in); got != want {
-			t.Errorf("uploadURL(%q) = %q, want %q", in, got, want)
-		}
-		if got, want := diagnosticsURL(in), strings.Replace(want, "/api/upload", "/api/diagnostics", 1); got != want {
-			t.Errorf("diagnosticsURL(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// stubWake stands in for every step of an update wake, and puts them back
-// after the test.
-func stubWake(t *testing.T) {
-	oldRun, oldCheckIn, oldUpload, oldDiag, oldURL := runUpdate, checkIn, uploadOutbox, uploadDiagnostics, checkinURL
-	t.Cleanup(func() {
-		runUpdate, checkIn, uploadOutbox, uploadDiagnostics, checkinURL = oldRun, oldCheckIn, oldUpload, oldDiag, oldURL
-	})
-	uploadOutbox = func(string, string, string) error { return nil }
-	uploadDiagnostics = func(string, string, string, string) error { return nil }
-}
-
-// A crash is counted as runtime.panic, where it happened, in the
-// diagnostics of the account that ran, and still brings the program down.
-func TestRecordPanic(t *testing.T) {
-	t.Chdir(t.TempDir())
-	must(t, os.Mkdir("outbox", 0770))
-	for _, c := range []struct{ arg, path string }{{"ping", filepath.Join("outbox", "diag.json")}, {"update", "diag.json"}} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("%s: the panic was swallowed", c.arg)
-				}
-			}()
-			defer recordPanic([]string{c.arg})
-			crash()
-		}()
-		got := diag.Read(c.path)
-		if len(got) != 1 || got[0].Code != "runtime.panic" || got[0].Subsystem != "runtime" ||
-			got[0].Message != "boom at [redacted]" || !strings.HasPrefix(got[0].Site, crashSite+",") {
-			t.Errorf("%s: %+v, want the panic at %s", c.arg, got, crashSite)
-		}
-	}
-}
-
-var crashSite string
-
-func crash() { crashSite = diag.Site(0); panic("boom at 10.0.0.9") }
-
-// A failed scan and a database that can't be opened are counted, scrubbed,
-// in outbox/diag.json for the updater to send.
-func TestRunNotesFaults(t *testing.T) {
-	dir := t.TempDir()
-	must(t, os.Mkdir(filepath.Join(dir, "outbox"), 0770))
-	noRoute := errors.New("dial 198.51.100.7: no route to host")
-	run(dir, &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}, piHost())
-	h := piHost()
-	h.now = h.now.AddDate(0, 1, 0)
-	must(t, os.WriteFile(monthlyPath(dir, h.now), []byte("not a database"), 0600))
-	if runPings(dir, h) == nil {
-		t.Fatal("accepted a bad database")
-	}
-	got := diag.Read(filepath.Join(dir, "outbox", "diag.json"))
-	codes := map[string]diag.Entry{}
-	for _, e := range got {
-		codes[e.Code] = e
-	}
-	scan, db := codes["net.no_route"], codes["db.corrupt"]
-	if len(got) != 2 || scan.Subsystem != "scan" || !strings.HasPrefix(scan.Site, "main.go:") || strings.Contains(scan.Message, "198.51") {
-		t.Errorf("scan fault %+v in %+v", scan, got)
-	}
-	if db.Subsystem != "store" || !strings.HasPrefix(db.Site, "health.go:") || strings.Contains(db.Message, dir) {
-		t.Errorf("database fault %+v in %+v", db, got)
-	}
-}
-
-// An update wake hands the upload the outbox and the upload address, after
-// a check-in the page approved, and an upload that fails doesn't fail the
-// wake.
-func TestUpdateUploadsLast(t *testing.T) {
-	stubWake(t)
-	checkinURL = "https://fleet.example/api/checkin"
-	var steps []string
-	runUpdate = func(dir, health string, _ update.Repo, _ string) error {
-		steps = append(steps, "update "+health)
-		return nil
-	}
-	checkIn = func(dir, url, health, _ string, _ int) bool {
-		steps = append(steps, "check-in "+url+" "+health)
-		return true
-	}
-	uploadOutbox = func(dir, outbox, url string) error {
-		steps = append(steps, "upload "+outbox+" "+url)
-		return errors.New("unreachable")
-	}
-	uploadDiagnostics = func(dir, outboxDiag, url, v string) error {
-		steps = append(steps, "diagnostics "+outboxDiag+" "+url+" "+v)
-		return errors.New("unreachable")
-	}
-	if err := start([]string{"update"}); err != nil {
-		t.Errorf("error %v, want none from a failed upload", err)
-	}
-	want := []string{
-		"update " + healthPath,
-		"check-in https://fleet.example/api/checkin " + healthPath,
-		"upload " + outboxPath + " https://fleet.example/api/upload",
-		"diagnostics " + filepath.Join(outboxPath, "diag.json") + " https://fleet.example/api/diagnostics " + version,
-	}
-	if !reflect.DeepEqual(steps, want) {
-		t.Errorf("steps %q\nwant %q", steps, want)
-	}
-}
-
-// A box the page has not approved, or that couldn't check in, sends none of
-// its outbox: the wake ends after the check-in.
-func TestUpdateUploadsOnlyWhenApproved(t *testing.T) {
-	stubWake(t)
-	checkinURL = "https://fleet.example/api/checkin"
-	runUpdate = func(string, string, update.Repo, string) error { return nil }
-	checkIn = func(string, string, string, string, int) bool { return false }
-	uploadOutbox = func(string, string, string) error {
-		t.Error("the outbox was sent by a box that is not approved")
-		return nil
-	}
-	uploadDiagnostics = func(string, string, string, string) error {
-		t.Error("diagnostics were sent by a box that is not approved")
-		return nil
-	}
-	if err := start([]string{"update"}); err != nil {
-		t.Errorf("error %v, want none", err)
 	}
 }

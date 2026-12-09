@@ -9,16 +9,13 @@ Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Service]
 Type=oneshot
-# The stable link points at the version in use: the one the box came with
-# until the update program installs a newer one.
-ExecStart=/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box ping
+ExecStart=/usr/bin/big-apple-connect-box ping
 
-# Its own account, with write access only to its state and the Pi LEDs.
+# Its own account, with nothing else on the system writable.
 User=big-apple-connect-box
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=-/sys/class/leds/ACT -/sys/class/leds/PWR
 
 # The program needs none of what follows, so it is taken away. A fault in
 # it, or in what a server sends it, then has less to reach. In order: no
@@ -36,17 +33,14 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 InaccessiblePaths=-/boot
 
-# The pings go in the same monthly database as the speed tests, in the working
-# directory: /var/lib/big-apple-connect-box.
-StateDirectory=big-apple-connect-box
-WorkingDirectory=%S/big-apple-connect-box
-
-# The updater can reach the handoff files, but not the 0600 databases.
-StateDirectoryMode=0750
+# The pings go in the same monthly database as the speed tests, on the Mender
+# persistent /data partition.
+WorkingDirectory=/data/big-apple-connect-box
+ReadWritePaths=/data/big-apple-connect-box
 UMask=0077
 
-# No file the program writes can pass 512 MB. A fault that kept writing
-# can't then fill the card and leave no room for an update to mend it.
+# No file the program writes can pass 512 MB, so a fault that kept writing
+# can't fill the data partition.
 LimitFSIZE=512M
 
 # A round is three pings and two DNS lookups that each wait up to 2 seconds.

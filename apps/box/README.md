@@ -6,7 +6,7 @@ quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
 - [Systemd installation](#systemd-installation)
-- [What is frozen](#what-is-frozen)
+- [Mender deployment](#mender-deployment)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
 - [Outside services](#outside-services)
@@ -26,10 +26,10 @@ rather than a long-lived daemon.
 
 ## Systemd installation
 
-`deploy/install.sh` installs the program, two accounts that can't log in,
-three timers and the services they start. Run it as root from a folder that
-holds it, the program and the other files in `deploy/` (a release archive is
-such a folder):
+`deploy/install.sh` installs `/usr/bin/big-apple-connect-box`, one account
+(`big-apple-connect-box`) that can't log in, two timers and the services they
+start. Run it as root from a folder that holds it, the program and the other
+files in `deploy/` (a release archive is such a folder):
 
 ```sh
 sudo sh install.sh
@@ -41,60 +41,30 @@ sudo sh install.sh
 - `big-apple-connect-box-ping.timer` runs a round of pings every minute from
   30 seconds after boot. It waits for neither, so time without a connection
   is recorded too.
-- `big-apple-connect-box-update.timer` schedules its first wake 45–75 seconds
-  after boot, then wakes the update program every hour. The service still
-  waits for the network and clock before checking in.
-- Data is stored in `/var/lib/big-apple-connect-box/scans-YYYY-MM.db` and kept when
-  `install.sh` runs again.
-
-On a Raspberry Pi 5, the ping service updates the onboard LEDs after each round:
-
-| LED | Meaning |
-| --- | --- |
-| Solid red | The router did not answer, there is no default route, or the round could not be saved. |
-| Blinking green | The round saved and the router answered, but neither internet target replied. |
-| Solid green | The round saved and the router and at least one internet target answered. |
-
-The LEDs are best effort and do not affect the ping command's exit status.
+- Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
+  when `install.sh` runs again.
 
 With `DESTDIR` set, `install.sh` writes the same files under that folder and
-starts nothing. The golden image is built that way.
+starts nothing. Image builds install the program that way.
 
-## What is frozen
+## Mender deployment
 
-Nobody can log in to a box once it is in someone's home. A box can replace
-its program, and nothing else. Every box ever flashed depends on these for
-good:
+On managed boxes, OS and binary updates are delivered via Mender A/B rootfs
+updates rather than an in-app updater:
 
-- **Units:** the six files in `deploy/` ending `.service` and `.timer`.
-- **Accounts:** `big-apple-connect-box` measures, `big-apple-connect-box-update`
-  updates (`deploy/sysusers.conf`).
-- **Paths:** the units run
-  `/var/lib/big-apple-connect-box-update/stable/big-apple-connect-box`.
-  `stable` is a link to `versions/<tag>` in the same folder, or to
-  `/usr/lib/big-apple-connect-box/factory`, the program in the image, until
-  the first update (`deploy/tmpfiles.conf`). Scans stay in
-  `/var/lib/big-apple-connect-box/scans-YYYY-MM.db`.
-- **Release names:** each release must carry the program as
-  `big-apple-connect-box_linux_arm64` and its attestation as
-  `attestation.json`, signed by `.github/workflows/release.yml` on `main` of
-  this repository. Rename any of the three and no box can update again.
-- **The repository:** never rename it or transfer it to another owner. Every
-  box asks this repository, by name, for its updates, and accepts only what
-  this repository and this owner signed.
-- **Two commands of the program:** `version` prints the version and exits 0;
-  the update unit runs it to tell whether the program in use can start.
-  `selftest` is how the program in use asks a new version whether it can
-  update itself: exit 0 is yes, 75 is "could not reach Sigstore, ask again
-  later", anything else is no. It installs itself into a scratch box from a
-  server of its own on `127.0.0.1`, using the `attestation.json` beside it,
-  and downloads nothing from GitHub.
-- **The box's key:** `/var/lib/big-apple-connect-box-update/key` holds the
-  Ed25519 seed that signs every check-in and upload; the box id is the
-  SHA-256 of its public key. Delete it and the box is a new box.
-- **The outbox waits for approval:** a wake sends `outbox/` only after a
-  check-in the fleet answered `200` or `204`. A box still pending (`202`, or
-  `403` to an upload) sends none of it and keeps every file.
+- **Binary and units:** `/usr/bin/big-apple-connect-box`, the four measurement
+  systemd units (`big-apple-connect-box.{service,timer}` and
+  `big-apple-connect-box-ping.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
+  and `sysctl.d` live on the root filesystem and are updated atomically with
+  each Mender image.
+- **Persistent data:** both services run with
+  `WorkingDirectory=/data/big-apple-connect-box` and
+  `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` for
+  `big-apple-connect-box` by `deploy/tmpfiles.conf`), so monthly SQLite
+  databases persist on Mender's `/data` partition across rootfs updates and
+  rollbacks.
+- **Local-only operation:** measurements stay local on `/data`; the box does
+  not run a self-updater or queue an outbox to a fleet server.
 
 ## What a scan records
 
@@ -135,26 +105,14 @@ Each `ping` round reads the box state once — `clock_synchronized`
 
 ## The database
 
-Each UTC month has its own `scans-YYYY-MM.db`, with three `STRICT` tables:
-`scans`, `pings`, and `dns_lookups`. SQLite uses a write-ahead log. Only the
-measuring account can read these files. Once the clock is synchronized,
-measurements remove files for months older than 12 months, but always keep the
-13 newest monthly databases in case the clock jumped forward. Before clock sync,
-new measurements go in the newest existing monthly database, keeping their
-original (unsynchronized) timestamps.
-
-The updater reads `health.json` instead of the database. It contains timestamps,
-counts, database size and an error category, never addresses or error text.
-`pings_24h` counts *rounds*, not targets. A successful internet ping with a
-synchronized clock sets `last_ping_ok_at`.
-
-By default each measurement leaves a stripped, compressed summary in `outbox/`.
-At most 100 are kept. To stop queuing summaries without disabling local measurements,
-put `{"share_data":false}` in `config.json` in the measuring folder (mode `0640`).
-The next time the measuring program checks the outbox, it removes queued batches
-when sharing is off. A missing file or field means sharing is on; an unreadable or malformed setting
-queues nothing. The outbox excludes IP addresses, interface names, UUIDs, and
-raw errors. This setting does not change what the speed test sends to M-Lab.
+Each UTC month has its own `scans-YYYY-MM.db` under
+`/data/big-apple-connect-box/`, with three `STRICT` tables: `scans`, `pings`,
+and `dns_lookups`. SQLite uses a write-ahead log. Only the
+`big-apple-connect-box` account can read these files. Once the clock is
+synchronized, measurements remove files for months older than 12 months, but
+always keep the 13 newest monthly databases in case the clock jumped forward.
+Before clock sync, new measurements go in the newest existing monthly database,
+keeping their original (unsynchronized) timestamps.
 
 Stored rows hold only raw observations — no derived outage conclusions. Using
 `boot_id`, `uptime`, and `clock_synchronized`, queries can reconstruct exact
@@ -212,11 +170,7 @@ The program uses these external Go modules:
 - [`ndt7-client-go`](https://github.com/m-lab/ndt7-client-go): M-Lab's NDT7
   client, for the speed test.
 - [`modernc.org/sqlite`](https://modernc.org/sqlite): pure-Go SQLite.
-- [`sigstore-go`](https://github.com/sigstore/sigstore-go): checks a
-  release's attestation before the box updates itself.
 - [`golang.org/x/net`](https://pkg.go.dev/golang.org/x/net): sends the pings.
-- [`golang.org/x/mod`](https://pkg.go.dev/golang.org/x/mod): compares version
-  numbers.
 - [`x509roots/fallback`](https://pkg.go.dev/golang.org/x/crypto/x509roots/fallback): trusted roots when there is no system certificate pool.
 - [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys): serializes the two measuring services while they save.
 
@@ -230,24 +184,12 @@ Every version and its changes are in [CHANGELOG.md](../../CHANGELOG.md).
 with the next version and changelog. Merging the release PR on `main` creates
 the version tag and a draft GitHub Release. The release workflow tests and
 builds the tagged commit, packages the binaries and systemd files, and
-generates checksums and third-party notices. It stops unless the new program's
-`version` prints the tag: boxes go back to the program they came with when it
-prints nothing.
+generates checksums and third-party notices.
 
-It also builds the golden image, `big-apple-connect-box_raspberry-pi.img.xz`:
-the official Raspberry Pi OS Lite with that release installed
-(`image/build.sh`, checked by `image/test.sh`). Flash it to a card as it is,
-with no OS customisation, and the box needs nothing more.
-
-The publish job verifies the checksums, generates the GitHub build attestation
-and checks both Linux archives and the image against it. It uploads the files and
-`attestation.json` to the draft, then publishes it. If a build or upload
-fails, use **Re-run failed jobs** on the original Actions run to finish the
-draft.
-
-Last, it runs the new program's `selftest`, as every box will before it
-trusts the release. If that step fails, boxes won't take the release:
-publish a newer one that fixes it.
+The publish job verifies the checksums, generates the GitHub build attestation,
+uploads the release assets and `attestation.json` to the draft, and publishes
+it. If a build or upload fails, use **Re-run failed jobs** on the original
+Actions run to finish the draft.
 
 Published releases are
 [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
