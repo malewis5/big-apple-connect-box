@@ -7,7 +7,6 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test",
     "build:frames": "node scripts/build-frames.mjs",
     "build:icons": "node scripts/build-icons.mjs"
   },

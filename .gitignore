@@ -16,7 +16,7 @@ node_modules/
 bin/
 dist/
 
-# What Next.js and TypeScript write in apps/web and apps/fleet
+# What Next.js and TypeScript write in apps/web
 .next/
 next-env.d.ts
 *.tsbuildinfo

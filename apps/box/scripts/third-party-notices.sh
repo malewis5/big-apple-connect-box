@@ -6,8 +6,7 @@
 # ask for their notice to travel with the program.
 #
 #   scripts/third-party-notices.sh \
-#     dist/big-apple-connect-box_linux_arm64 \
-#     dist/big-apple-connect-box_linux_amd64 > dist/THIRD_PARTY_NOTICES.txt
+#     dist/big-apple-connect-box_linux_arm64 > dist/THIRD_PARTY_NOTICES.txt
 #
 # Run it from apps/box, naming each program (dist/ also holds archives). It
 # fails if a module has no license file, so no dependency ships without one.

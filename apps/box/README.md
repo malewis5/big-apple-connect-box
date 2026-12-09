@@ -172,7 +172,6 @@ The program uses these external Go modules:
 - [`modernc.org/sqlite`](https://modernc.org/sqlite): pure-Go SQLite.
 - [`golang.org/x/net`](https://pkg.go.dev/golang.org/x/net): sends the pings.
 - [`x509roots/fallback`](https://pkg.go.dev/golang.org/x/crypto/x509roots/fallback): trusted roots when there is no system certificate pool.
-- [`golang.org/x/sys`](https://pkg.go.dev/golang.org/x/sys): serializes the two measuring services while they save.
 
 Only the tests import [`tcp-info`](https://github.com/m-lab/tcp-info).
 
@@ -187,9 +186,9 @@ builds the tagged commit, packages the binaries and systemd files, and
 generates checksums and third-party notices.
 
 The publish job verifies the checksums, generates the GitHub build attestation,
-uploads the release assets and `attestation.json` to the draft, and publishes
-it. If a build or upload fails, use **Re-run failed jobs** on the original
-Actions run to finish the draft.
+uploads the release assets to the draft, and publishes it. If a build or upload
+fails, use **Re-run failed jobs** on the original Actions run to finish the
+draft.
 
 Published releases are
 [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).

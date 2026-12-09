@@ -439,10 +439,9 @@
         "program": {
           "title": "The measuring program",
           "paragraphs": {
-            "p1": "Measurements are saved to a file named scans.db on your computer, and that file stays there. Because it holds your public internet address, please share it only with people you trust.",
+            "p1": "Measurements are saved to monthly files named scans-YYYY-MM.db on your computer, and those files stay there. Because they hold your public internet address, please share them only with people you trust.",
             "p2": "Measuring a connection means using it, so the program contacts the outside services below, and each of them receives your public internet address just as any website you visit does:",
-            "p3": "Measurement Lab runs the speed test (NDT7) and publishes the results of every test it runs, including the internet address tested, as open data for research. Each minute, the program also pings 1.1.1.1 and 8.8.8.8 and looks up cloudflare.com and google.com through your computer's configured DNS resolver.",
-            "p4": "About once an hour, a box also tells this website that it is working. It sends a random number that stands for the box, the version of its program, how long it has been running and a few fixed words for how its last update went. The website saves those under a scrambled copy of the number, with the hour. It also keeps a short history for each box: the last 100 times its version or update result changed or it restarted, and how many times it checked in on each of the last 30 days. It forgets everything about a box it hasn't heard from in 90 days. It does not save the box's internet address."
+            "p3": "Measurement Lab runs the speed test (NDT7) and publishes the results of every test it runs, including the internet address tested, as open data for research. Each minute, the program also pings 1.1.1.1 and 8.8.8.8 and looks up cloudflare.com and google.com through your computer's configured DNS resolver."
           },
           "links": {
             "mlab": {
@@ -451,7 +450,7 @@
             },
             "records": {
               "label": "Data collected",
-              "href": "https://github.com/malewis5/big-apple-connect-box#what-a-scan-records"
+              "href": "https://github.com/malewis5/big-apple-connect-box/blob/main/apps/box/README.md#what-a-scan-records"
             }
           }
         },
