@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.9...v0.2.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove custom OTA, fleet app, image builder, and CLI in favor of Mender ([#136](https://github.com/malewis5/big-apple-connect-box/issues/136))
+
+### Features
+
+* **box,fleet,web:** Pi 5 LED status feedback and resident QR setup page ([#134](https://github.com/malewis5/big-apple-connect-box/issues/134)) ([28e5a25](https://github.com/malewis5/big-apple-connect-box/commit/28e5a25a5b19dc82b45e828de6206ebb90cefcbf))
+
+
+### Code Refactoring
+
+* remove custom OTA, fleet app, image builder, and CLI in favor of Mender ([#136](https://github.com/malewis5/big-apple-connect-box/issues/136)) ([56e8369](https://github.com/malewis5/big-apple-connect-box/commit/56e836908a656a8a633ad2420ed5dc601e4f5aa4))
+
 ## [0.1.9](https://github.com/malewis5/big-apple-connect-box/compare/v0.1.8...v0.1.9) (2026-12-08)
 
 
