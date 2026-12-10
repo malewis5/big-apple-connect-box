@@ -4,15 +4,8 @@ set -eu
 name=big-apple-connect-box
 root=${_BAC_TEST_ROOT:-}
 units="$root/etc/systemd/system"
+restore_install="$root/usr/lib/$name/install.sh"
 
-if [ -f "$root/usr/lib/$name/install.sh" ]; then
-	exec sh "$root/usr/lib/$name/install.sh"
-fi
-
-# First-deploy rollback: Mender left /usr/lib/big-apple-connect-box empty (no
-# previous install.sh to restore). Only stop and remove symlinks that point
-# into /usr/lib/big-apple-connect-box so a pre-existing manual installation is
-# never touched, and leave /data/big-apple-connect-box intact.
 remove_managed_link() {
 	[ -L "$1" ] || return 0
 	case "$(readlink "$1" 2>/dev/null || true)" in
@@ -20,11 +13,21 @@ remove_managed_link() {
 	esac
 }
 
+# Remove symlinks pointing into /usr/lib/big-apple-connect-box before restoring
+# or cleaning up. This prevents a restored copy-based installer (such as v0.2.1)
+# from aborting with GNU install's "are the same file" error, and ensures any
+# units added by the failed release are stopped (timers before services) and
+# pruned even if the previous installer does not prune removed units.
+# Regular files (e.g. a pre-existing manual installation) and /data are never
+# touched.
 for link in "$units/$name"*.timer "$units/$name"*.service; do
 	[ -L "$link" ] || continue
-	case "$(readlink "$link" 2>/dev/null || true)" in
+	target=$(readlink "$link" 2>/dev/null || true)
+	case "$target" in
 		"/usr/lib/$name/"*)
-			systemctl stop "$(basename "$link")" 2>/dev/null || true
+			if [ ! -f "$restore_install" ] || [ ! -e "$root$target" ]; then
+				systemctl stop "$(basename "$link")" 2>/dev/null || true
+			fi
 			rm -f "$link"
 			;;
 	esac
@@ -36,5 +39,10 @@ remove_managed_link "$root/usr/bin/$name"
 remove_managed_link "$root/usr/lib/sysusers.d/$name.conf"
 remove_managed_link "$root/usr/lib/tmpfiles.d/$name.conf"
 remove_managed_link "$root/usr/lib/sysctl.d/$name.conf"
+
+if [ -f "$restore_install" ]; then
+	exec sh "$restore_install"
+fi
+
 systemctl daemon-reload 2>/dev/null || true
 sync

@@ -379,3 +379,118 @@ func TestFirstDeployRollbackPreservesUnmanagedLegacyInstall(t *testing.T) {
 		}
 	}
 }
+
+func TestMenderRollbackToLegacyCopyInstaller(t *testing.T) {
+	env := newInstallStubEnv(t, false)
+	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
+	stageReleaseDir(t, dest, "v0.2.2-symlink-binary")
+	must(t, os.WriteFile(filepath.Join(dest, "big-apple-connect-box-extra.service"), []byte("[Unit]\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dest, "big-apple-connect-box-extra.timer"), []byte("[Timer]\n"), 0o644))
+
+	env.runScript(t, filepath.Join(dest, "install.sh"))
+
+	// Simulate Mender restoring a legacy copy-based release (v0.2.1) into dest.
+	// Unlike macOS BSD install, GNU coreutils install aborts with "are the same
+	// file" if a destination is a symlink pointing back to the source file; the
+	// simulated legacy script enforces that check on every target so this test
+	// catches regressions on both macOS and Linux.
+	env.resetCalls(t)
+	must(t, os.RemoveAll(dest))
+	stageReleaseDir(t, dest, "v0.2.1-copy-binary")
+	legacyInstall := `#!/bin/sh
+set -eu
+name=big-apple-connect-box
+root=${_BAC_TEST_ROOT:-}
+units="$root/etc/systemd/system"
+cd "$(dirname "$0")"
+
+for target in \
+	"$root/usr/bin/$name" \
+	"$root/usr/lib/sysusers.d/$name.conf" \
+	"$root/usr/lib/tmpfiles.d/$name.conf" \
+	"$root/usr/lib/sysctl.d/$name.conf" \
+	"$units/$name.service" \
+	"$units/$name.timer" \
+	"$units/$name-ping.service" \
+	"$units/$name-ping.timer"; do
+	if [ -L "$target" ]; then
+		echo "install: destination $target is still a symlink to source" >&2
+		exit 1
+	fi
+done
+
+install -d "$root/usr/bin" "$root/usr/lib/sysusers.d" "$root/usr/lib/tmpfiles.d" "$root/usr/lib/sysctl.d"
+install -m 755 "$name" "$root/usr/bin/$name"
+install -m 644 sysusers.conf "$root/usr/lib/sysusers.d/$name.conf"
+install -m 644 tmpfiles.conf "$root/usr/lib/tmpfiles.d/$name.conf"
+install -m 644 sysctl.conf "$root/usr/lib/sysctl.d/$name.conf"
+
+install -d "$units/timers.target.wants" "$units/sysinit.target.wants"
+install -m 644 "$name.service" "$name.timer" "$name-ping.service" "$name-ping.timer" "$units/"
+
+for timer in "$name" "$name-ping"; do
+	ln -sf "/etc/systemd/system/$timer.timer" "$units/timers.target.wants/"
+done
+ln -sf /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.target.wants/"
+
+systemd-sysusers "$root/usr/lib/sysusers.d/$name.conf"
+systemd-tmpfiles --create "$root/usr/lib/tmpfiles.d/$name.conf"
+"${_BAC_TEST_SYSTEMD_SYSCTL:-/usr/lib/systemd/systemd-sysctl}" "$root/usr/lib/sysctl.d/$name.conf"
+systemctl daemon-reload
+systemctl restart "$name.timer" "$name-ping.timer"
+sync
+systemctl list-timers "$name.timer" "$name-ping.timer" --no-pager
+`
+	must(t, os.WriteFile(filepath.Join(dest, "install.sh"), []byte(legacyInstall), 0o755))
+
+	env.runScript(t, "scripts/mender/ArtifactRollback_Leave_00_restore")
+
+	for _, copied := range []string{
+		filepath.Join(env.root, "usr/bin/big-apple-connect-box"),
+		filepath.Join(env.root, "usr/lib/sysusers.d/big-apple-connect-box.conf"),
+		filepath.Join(env.root, "usr/lib/tmpfiles.d/big-apple-connect-box.conf"),
+		filepath.Join(env.root, "usr/lib/sysctl.d/big-apple-connect-box.conf"),
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box.service"),
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box.timer"),
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box-ping.service"),
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box-ping.timer"),
+	} {
+		info, err := os.Lstat(copied)
+		if err != nil {
+			t.Fatalf("lstat %s: %v", copied, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("expected %s to be a regular file after rollback to legacy installer, got symlink", copied)
+		}
+	}
+
+	gotBin, err := os.ReadFile(filepath.Join(env.root, "usr/bin/big-apple-connect-box"))
+	must(t, err)
+	if string(gotBin) != "v0.2.1-copy-binary" {
+		t.Errorf("restored binary = %q, want %q", gotBin, "v0.2.1-copy-binary")
+	}
+
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer"} {
+		assertSymlink(t, filepath.Join(env.root, "etc/systemd/system/timers.target.wants", timer), "/etc/systemd/system/"+timer)
+	}
+
+	for _, removed := range []string{
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box-extra.service"),
+		filepath.Join(env.root, "etc/systemd/system/big-apple-connect-box-extra.timer"),
+		filepath.Join(env.root, "etc/systemd/system/timers.target.wants/big-apple-connect-box-extra.timer"),
+	} {
+		if _, err := os.Lstat(removed); !os.IsNotExist(err) {
+			t.Errorf("expected removed unit symlink %s to be pruned, stat err = %v", removed, err)
+		}
+	}
+
+	calls := env.calls(t)
+	stopTimerIdx := strings.Index(calls, "systemctl stop big-apple-connect-box-extra.timer")
+	stopServiceIdx := strings.Index(calls, "systemctl stop big-apple-connect-box-extra.service")
+	if stopTimerIdx < 0 || stopServiceIdx < 0 || stopTimerIdx > stopServiceIdx {
+		t.Errorf("expected extra timer stopped before extra service in:\n%s", calls)
+	}
+	if !strings.Contains(calls, "systemctl restart big-apple-connect-box.timer big-apple-connect-box-ping.timer") {
+		t.Errorf("expected legacy timers restarted in:\n%s", calls)
+	}
+}
