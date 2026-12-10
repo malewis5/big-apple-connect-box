@@ -25,10 +25,12 @@ rather than a long-lived daemon.
 
 ## Systemd installation
 
-`deploy/install.sh` installs `/usr/bin/big-apple-connect-box`, one account
-(`big-apple-connect-box`) that can't log in, two timers and the services they
-start. Run it as root from a folder that holds it, the program and the other
-files in `deploy/` (a release archive is such a folder):
+`deploy/install.sh` uses `/usr/lib/big-apple-connect-box` as the single source
+of truth, links `/usr/bin/big-apple-connect-box`, `sysusers.d`, `tmpfiles.d`,
+`sysctl.d`, and the four systemd unit files to it, creates one account
+(`big-apple-connect-box`) that can't log in, and restarts the timers. When run
+from another directory (such as an unpacked release archive), it stages the
+files into `/usr/lib/big-apple-connect-box` first:
 
 ```sh
 sudo sh install.sh
@@ -49,23 +51,26 @@ On managed boxes, updates are delivered via the Mender `directory` Update
 Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
 
 - **Staged payload and install:** each `.mender` artifact unpacks the
-  `big-apple-connect-box` binary and `deploy/` files into
+  `big-apple-connect-box` binary and `deploy/` files directly into
   `/usr/lib/big-apple-connect-box`. The `ArtifactInstall_Leave_00_install`
-  state script then runs `/usr/lib/big-apple-connect-box/install.sh` to install
-  `/usr/bin/big-apple-connect-box`, the four measurement systemd units
-  (`big-apple-connect-box.{service,timer}` and
+  state script then runs `/usr/lib/big-apple-connect-box/install.sh` to wire
+  symlinks for `/usr/bin/big-apple-connect-box`, the four measurement systemd
+  units (`big-apple-connect-box.{service,timer}` and
   `big-apple-connect-box-ping.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
-  and `sysctl.d`, and restart the timers.
-- **Rollback:** if a deployment rolls back, Mender restores the previous
+  and `sysctl.d`, prune any symlinks from removed units, and restart the timers.
+- **Rollback:** if an upgrade rolls back, Mender restores the previous
   `/usr/lib/big-apple-connect-box` directory and the
   `ArtifactRollback_Leave_00_restore` state script re-runs
-  `/usr/lib/big-apple-connect-box/install.sh` to restore the previous binary and
-  systemd configuration.
+  `/usr/lib/big-apple-connect-box/install.sh` to restore the previous links and
+  prune any units added by the failed release. On a failed first deploy, the
+  rollback script stops any started timers and removes its links while leaving
+  `/data/big-apple-connect-box` untouched.
 - **Persistent data:** both services run with
   `WorkingDirectory=/data/big-apple-connect-box` and
-  `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` for
-  `big-apple-connect-box` by `deploy/tmpfiles.conf`), so monthly SQLite
-  databases are stored on `/data` and persist across updates and rollbacks.
+  `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` and
+  recursively chowned via `Z` in `deploy/tmpfiles.conf`), so monthly SQLite
+  databases stay on `/data` and remain accessible across app updates,
+  rollbacks, and reinstallation after a Mender A/B OS update.
 
 ## What a scan records
 
