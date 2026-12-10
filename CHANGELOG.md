@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.1...v0.2.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **box:** symlink install from /usr/lib/big-apple-connect-box and harden rollback ([#146](https://github.com/malewis5/big-apple-connect-box/issues/146)) ([30621d0](https://github.com/malewis5/big-apple-connect-box/commit/30621d02d83fa81f55c9cbe83af64d2b0e36083a))
+
 ## [0.2.1](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 
