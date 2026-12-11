@@ -201,54 +201,84 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 	}
 }
 
-func TestRunUploadRetriesOn5xxAndSkipsPermanent400(t *testing.T) {
+func TestRunUploadFromRelativeDotDir(t *testing.T) {
 	dir := t.TempDir()
+	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	db := testDB(t, monthlyPath(dir, at))
+	must(t, saveRound(db, []Ping{
+		{At: at, ClockSynchronized: true, BootID: "b-rel", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
+	}, nil))
+
+	var got ingestPayload
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		must(t, json.NewDecoder(r.Body).Decode(&got))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
+	t.Chdir(dir)
+
+	// Production main.go invokes runUpload(".", nil); verify relative paths work with mode=ro.
+	must(t, runUpload(".", srv.Client()))
+	if len(got.Pings) != 1 || got.Pings[0].BootID != "b-rel" {
+		t.Fatalf("relative dir upload sent %+v, want 1 ping", got.Pings)
+	}
+}
+
+func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T) {
+	dir := t.TempDir()
+	oct := time.Date(2026, 10, 10, 14, 0, 0, 0, time.UTC)
 	nov := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
-	dec := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+
+	// Corrupt/empty October shard should not block November, but runUpload must
+	// still return a non-nil error so systemd surfaces the skipped shard.
+	must(t, os.WriteFile(monthlyPath(dir, oct), []byte("not sqlite"), 0o600))
 
 	dbNov := testDB(t, monthlyPath(dir, nov))
 	must(t, saveRound(dbNov, []Ping{
 		{At: nov, ClockSynchronized: true, BootID: "b-nov", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
 	}, nil))
 
-	dbDec := testDB(t, monthlyPath(dir, dec))
-	must(t, saveRound(dbDec, []Ping{
-		{At: dec, ClockSynchronized: true, BootID: "b-dec", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
-	}, nil))
-
-	// First run: 500 on Nov -> must NOT advance cursor.
-	fail500 := true
-	var gotDec bool
+	reject400 := true
+	var heartbeats, dataOK int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload ingestPayload
 		must(t, json.NewDecoder(r.Body).Decode(&payload))
-		if fail500 {
-			w.WriteHeader(http.StatusInternalServerError)
+		if len(payload.Pings) == 0 && len(payload.Scans) == 0 && len(payload.DNSLookups) == 0 {
+			heartbeats++
+			w.WriteHeader(http.StatusOK)
 			return
 		}
-		if len(payload.Pings) == 1 && payload.Pings[0].BootID == "b-nov" {
+		if reject400 {
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"bad batch"}`))
+			_, _ = w.Write([]byte(`{"error":"version mismatch"}`))
 			return
 		}
-		if len(payload.Pings) == 1 && payload.Pings[0].BootID == "b-dec" {
-			gotDec = true
-		}
+		dataOK++
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
 	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
 
+	// On 400: returns error, sends best-effort heartbeat, and does NOT advance cursor.
 	if err := runUpload(dir, srv.Client()); err == nil {
-		t.Fatal("expected error on HTTP 500")
+		t.Fatal("expected error on HTTP 400")
+	}
+	if heartbeats != 1 {
+		t.Fatalf("heartbeats = %d, want 1", heartbeats)
 	}
 
-	// Second run: Nov permanently rejected with 400 -> skipped, Dec still uploads!
-	fail500 = false
-	must(t, runUpload(dir, srv.Client()))
-	if !gotDec {
-		t.Fatal("expected December batch to upload after skipping permanently rejected November batch")
+	// Once server accepts the schema: November uploads (cursor wasn't lost), and
+	// runUpload still reports the corrupt October shard as an error.
+	reject400 = false
+	err := runUpload(dir, srv.Client())
+	if err == nil || !strings.Contains(err.Error(), "scans-2026-10.db") {
+		t.Fatalf("got err %v, want corrupt October shard error", err)
+	}
+	if dataOK != 1 {
+		t.Fatalf("dataOK = %d, want 1 (November batch uploaded after preserving cursor)", dataOK)
 	}
 }
 

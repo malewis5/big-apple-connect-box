@@ -112,14 +112,12 @@ func (e *uploadHTTPError) Error() string {
 	return fmt.Sprintf("upload rejected (HTTP %d)", e.statusCode)
 }
 
-func (e *uploadHTTPError) permanentBatchRejection() bool {
-	return e.statusCode == http.StatusBadRequest ||
-		e.statusCode == http.StatusRequestEntityTooLarge ||
-		e.statusCode == http.StatusUnprocessableEntity
-}
-
 func runUpload(dir string, client *http.Client) error {
-	cfg, ok, err := loadUploadConfig(filepath.Join(dir, uploadConfigFile))
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolve data directory: %w", err)
+	}
+	cfg, ok, err := loadUploadConfig(filepath.Join(absDir, uploadConfigFile))
 	if err != nil {
 		return err
 	}
@@ -134,10 +132,10 @@ func runUpload(dir string, client *http.Client) error {
 	runCtx, cancel := context.WithTimeout(context.Background(), uploadRunTimeout)
 	defer cancel()
 
-	statePath := filepath.Join(dir, uploadStateFile)
+	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
 
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(absDir)
 	if err != nil {
 		return fmt.Errorf("read data directory: %w", err)
 	}
@@ -158,27 +156,25 @@ func runUpload(dir string, client *http.Client) error {
 
 	batchesSent := 0
 	totalScans, totalPings, totalDNS := 0, 0, 0
-	var lastErr error
-	unauthorized := false
+	var shardErrs []error
 
 	for _, month := range months {
 		if batchesSent >= maxBatchesPerRun || runCtx.Err() != nil {
 			break
 		}
-		dbPath := filepath.Join(dir, month)
+		dbPath := filepath.Join(absDir, month)
 		cursor := state.Months[month]
 
 		for batchesSent < maxBatchesPerRun && runCtx.Err() == nil {
 			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor)
 			if err != nil {
-				// Skip an unreadable or racing-pruned shard instead of blocking
-				// newer months forever.
+				// Skip an unreadable or racing-pruned shard so newer months
+				// still upload, and record the error so systemd surfaces it.
 				fmt.Fprintf(os.Stderr, "upload: skipping %s: %v\n", month, err)
-				lastErr = err
+				shardErrs = append(shardErrs, fmt.Errorf("%s: %w", month, err))
 				break
 			}
 			if !hasRows {
-				// Persist cursor reset if a shard was recreated empty.
 				if nextCursor != cursor {
 					cursor = nextCursor
 					state.Months[month] = cursor
@@ -188,24 +184,16 @@ func runUpload(dir string, client *http.Client) error {
 			}
 
 			if err := postIngest(runCtx, client, cfg, batch); err != nil {
+				// Never silently advance the cursor past a rejected batch
+				// (which could drop an entire backlog on version skew). Keep
+				// the box visible via a best-effort heartbeat on 400/413/422,
+				// then return the original error so systemd logs the failure.
 				var httpErr *uploadHTTPError
-				if errors.As(err, &httpErr) {
-					if httpErr.statusCode == http.StatusUnauthorized {
-						unauthorized = true
-						return err
-					}
-					if httpErr.permanentBatchRejection() {
-						// Never wedge uploads forever on a permanently rejected batch.
-						fmt.Fprintf(os.Stderr, "upload: skipping rejected batch in %s: %v\n", month, err)
-						cursor = nextCursor
-						state.Months[month] = cursor
-						if saveErr := saveUploadState(statePath, state); saveErr != nil {
-							return saveErr
-						}
-						stateDirty = false
-						lastErr = err
-						continue
-					}
+				if batchesSent == 0 && errors.As(err, &httpErr) &&
+					(httpErr.statusCode == http.StatusBadRequest ||
+						httpErr.statusCode == http.StatusRequestEntityTooLarge ||
+						httpErr.statusCode == http.StatusUnprocessableEntity) {
+					_ = postIngest(runCtx, client, cfg, ingestPayload{AppVersion: version})
 				}
 				return err
 			}
@@ -223,10 +211,9 @@ func runUpload(dir string, client *http.Client) error {
 		}
 	}
 
-	// Send a lightweight heartbeat when no batch succeeded (unless unauthorized),
-	// so newly booted boxes turn online quickly and shard skips don't make a box
-	// appear offline.
-	if batchesSent == 0 && !unauthorized && runCtx.Err() == nil {
+	// Send a lightweight heartbeat when no batch was sent so newly booted boxes
+	// turn online quickly and idle boxes stay online.
+	if batchesSent == 0 && runCtx.Err() == nil {
 		if err := postIngest(runCtx, client, cfg, ingestPayload{AppVersion: version}); err != nil {
 			return err
 		}
@@ -236,7 +223,7 @@ func runUpload(dir string, client *http.Client) error {
 			}
 		}
 		fmt.Println("upload heartbeat ok")
-		return nil
+		return errors.Join(shardErrs...)
 	}
 
 	if stateDirty {
@@ -248,9 +235,8 @@ func runUpload(dir string, client *http.Client) error {
 	if batchesSent > 0 {
 		fmt.Printf("uploaded %d scans, %d pings, %d dns lookups in %d batch(es)\n",
 			totalScans, totalPings, totalDNS, batchesSent)
-		return nil
 	}
-	return lastErr
+	return errors.Join(shardErrs...)
 }
 
 func defaultUploadClient() *http.Client {
@@ -360,9 +346,14 @@ func saveUploadState(path string, state uploadState) error {
 }
 
 func openReadOnlyDB(path string) (*sql.DB, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
 	u := url.URL{
 		Scheme:   "file",
-		Path:     filepath.ToSlash(path),
+		OmitHost: true,
+		Path:     filepath.ToSlash(absPath),
 		RawQuery: "mode=ro&_pragma=busy_timeout(" + busyTimeout + ")&_pragma=query_only(ON)",
 	}
 	return sql.Open("sqlite", u.String())
