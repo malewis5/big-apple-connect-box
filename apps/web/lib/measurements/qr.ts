@@ -162,9 +162,14 @@ function escapeXml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
+function formatDisplayUrl(url: string): string {
+  return url.replace(/^https?:\/\//i, "");
+}
+
 /**
- * Renders a printable sticker SVG containing the scannable QR code and the
- * non-secret box_id printed separately for agency asset tracking.
+ * Renders a printable sticker SVG containing the scannable QR code, the
+ * human-readable resident URL for anyone who cannot scan, and the box_id
+ * for asset tracking.
  */
 export function renderBoxLabelSvg(opts: {
   boxId: string;
@@ -173,19 +178,24 @@ export function renderBoxLabelSvg(opts: {
   const path = qrSvgPath(opts.url);
   const scale = 6;
   const qrPx = QR_VIEWBOX_SIZE * scale; // 246px
-  const pad = 20;
-  const width = qrPx + pad * 2;
-  const height = qrPx + pad * 2 + 64;
+  const topPad = 20;
+  const width = 320;
+  const qrX = (width - qrPx) / 2;
+  const height = qrPx + topPad + 92;
+  const displayUrl = formatDisplayUrl(opts.url);
+  const urlFontSize =
+    displayUrl.length > 56 ? 8 : displayUrl.length > 46 ? 9 : 10;
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `  <rect width="${width}" height="${height}" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>`,
-    `  <g transform="translate(${pad}, ${pad}) scale(${scale})">`,
+    `  <g transform="translate(${qrX}, ${topPad}) scale(${scale})">`,
     `    <rect width="${QR_VIEWBOX_SIZE}" height="${QR_VIEWBOX_SIZE}" fill="#ffffff"/>`,
     `    <path d="${path}" fill="#18181b" shape-rendering="crispEdges"/>`,
     `  </g>`,
-    `  <text x="${width / 2}" y="${qrPx + pad + 26}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#18181b">Scan to check your internet</text>`,
-    `  <text x="${width / 2}" y="${qrPx + pad + 48}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#71717a">Box ${escapeXml(opts.boxId)}</text>`,
+    `  <text x="${width / 2}" y="${qrPx + topPad + 26}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#18181b">Scan to check your internet</text>`,
+    `  <text x="${width / 2}" y="${qrPx + topPad + 48}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="${urlFontSize}" fill="#3f3f46">${escapeXml(displayUrl)}</text>`,
+    `  <text x="${width / 2}" y="${qrPx + topPad + 70}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#71717a">Box ${escapeXml(opts.boxId)}</text>`,
     `</svg>`,
     "",
   ].join("\n");

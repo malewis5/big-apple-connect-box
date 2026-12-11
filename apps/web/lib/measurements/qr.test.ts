@@ -23,7 +23,15 @@ describe("QR Version 4-L generator", () => {
     assert.throws(() => qrSvgPath("é".repeat(40))); // 80 UTF-8 bytes
   });
 
-  it("renders a self-contained printable SVG label with box_id and crispEdges", () => {
+  it("preserves the configured hostname in a self-hosted fallback URL", () => {
+    const svg = renderBoxLabelSvg({
+      boxId: "bac_7k4m9p2x",
+      url: "https://www.example.org/b/AbCdEf0123456789-_xyZW",
+    });
+    assert.ok(svg.includes(">www.example.org/b/AbCdEf0123456789-_xyZW<"));
+  });
+
+  it("renders a self-contained printable SVG label with box_id, fallback URL, and crispEdges", () => {
     const svg = renderBoxLabelSvg({
       boxId: "bac_7k4m9p2x",
       url: "https://www.bigappleconnect.com/b/AbCdEf0123456789-_xyZW",
@@ -31,7 +39,7 @@ describe("QR Version 4-L generator", () => {
     assert.ok(svg.startsWith("<svg "));
     assert.ok(svg.includes('shape-rendering="crispEdges"'));
     assert.ok(svg.includes("Scan to check your internet"));
+    assert.ok(svg.includes(">www.bigappleconnect.com/b/AbCdEf0123456789-_xyZW<"));
     assert.ok(svg.includes("Box bac_7k4m9p2x"));
-    assert.ok(!svg.includes("AbCdEf0123456789-_xyZW"));
   });
 });
