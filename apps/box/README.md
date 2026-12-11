@@ -41,7 +41,10 @@ sudo sh install.sh
   the network and for the clock to be set.
 - `big-apple-connect-box-ping.timer` runs a round of pings every minute from
   30 seconds after boot. It waits for neither, so time without a connection
-  is recorded too.
+  is recorded too. On a Raspberry Pi 5, each round also updates the onboard
+  LEDs (via `99-big-apple-connect-box-leds.rules`): solid red (`PWR`) when the
+  router is unreachable or saving fails, blinking green (`ACT`) when the router
+  answers without internet, and solid green (`ACT`) when healthy.
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
 

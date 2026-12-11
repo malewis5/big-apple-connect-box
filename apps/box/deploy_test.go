@@ -37,6 +37,7 @@ func newInstallStubEnv(t *testing.T, failListTimers bool) installStubEnv {
 	writeStub("systemd-sysusers", `echo "systemd-sysusers $*" >> "$STUB_LOG"`+"\n")
 	writeStub("systemd-tmpfiles", `echo "systemd-tmpfiles $*" >> "$STUB_LOG"`+"\n")
 	writeStub("systemd-sysctl", `echo "systemd-sysctl $*" >> "$STUB_LOG"`+"\n")
+	writeStub("udevadm", `echo "udevadm $*" >> "$STUB_LOG"`+"\n")
 
 	listTimersExit := "0"
 	if failListTimers {
@@ -188,6 +189,7 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 	assertSymlink(t, filepath.Join(env.root, "usr/lib/sysusers.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/sysusers.conf")
 	assertSymlink(t, filepath.Join(env.root, "usr/lib/tmpfiles.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/tmpfiles.conf")
 	assertSymlink(t, filepath.Join(env.root, "usr/lib/sysctl.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/sysctl.conf")
+	assertSymlink(t, filepath.Join(env.root, "usr/lib/udev/rules.d/99-big-apple-connect-box-leds.rules"), "/usr/lib/big-apple-connect-box/99-big-apple-connect-box-leds.rules")
 
 	for _, unit := range []string{
 		"big-apple-connect-box.service",
@@ -209,6 +211,8 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 	for _, want := range []string{
 		"systemd-sysusers ",
 		"systemd-tmpfiles --create ",
+		"udevadm control --reload-rules",
+		"udevadm trigger --action=add --subsystem-match=leds --sysname-match=ACT --sysname-match=PWR",
 		"systemd-sysctl ",
 		"systemctl daemon-reload",
 	} {

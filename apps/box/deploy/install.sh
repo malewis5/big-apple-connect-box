@@ -44,6 +44,9 @@ if [ "$src" != "$dest" ]; then
 	install -m 755 "$src/$name" "$stage/$name"
 	install -m 755 "$src/install.sh" "$stage/install.sh"
 	install -m 644 "$src/sysusers.conf" "$src/tmpfiles.conf" "$src/sysctl.conf" "$stage/"
+	if [ -f "$src/99-$name-leds.rules" ]; then
+		install -m 644 "$src/99-$name-leds.rules" "$stage/"
+	fi
 	for unit in "$src/$name"*.service "$src/$name"*.timer; do
 		[ -f "$unit" ] || continue
 		install -m 644 "$unit" "$stage/"
@@ -65,6 +68,9 @@ fi
 # directory regardless of umask or tarball metadata (e.g. older artifacts).
 chmod 755 "$dest" "$dest/$name" "$dest/install.sh"
 chmod 644 "$dest/sysusers.conf" "$dest/tmpfiles.conf" "$dest/sysctl.conf"
+if [ -f "$dest/99-$name-leds.rules" ]; then
+	chmod 644 "$dest/99-$name-leds.rules"
+fi
 for unit in "$dest/$name"*.service "$dest/$name"*.timer; do
 	[ -f "$unit" ] || continue
 	chmod 644 "$unit"
@@ -79,6 +85,7 @@ install -d -m 755 \
 	"$root/usr/lib/sysusers.d" \
 	"$root/usr/lib/tmpfiles.d" \
 	"$root/usr/lib/sysctl.d" \
+	"$root/usr/lib/udev/rules.d" \
 	"$units/timers.target.wants" \
 	"$units/sysinit.target.wants"
 
@@ -86,6 +93,9 @@ ensure_link "/usr/lib/$name/$name" "$root/usr/bin/$name"
 ensure_link "/usr/lib/$name/sysusers.conf" "$root/usr/lib/sysusers.d/$name.conf"
 ensure_link "/usr/lib/$name/tmpfiles.conf" "$root/usr/lib/tmpfiles.d/$name.conf"
 ensure_link "/usr/lib/$name/sysctl.conf" "$root/usr/lib/sysctl.d/$name.conf"
+if [ -f "$dest/99-$name-leds.rules" ]; then
+	ensure_link "/usr/lib/$name/99-$name-leds.rules" "$root/usr/lib/udev/rules.d/99-$name-leds.rules"
+fi
 
 # Link every unit and timer shipped in this release.
 active_timers=""
@@ -130,6 +140,12 @@ ensure_link /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysin
 
 systemd-sysusers "$root/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "$root/usr/lib/tmpfiles.d/$name.conf"
+# Apply the LED rule now for LEDs already present, as well as on next boot.
+if [ -f "$dest/99-$name-leds.rules" ] && command -v udevadm >/dev/null 2>&1; then
+	if udevadm control --reload-rules 2>/dev/null; then
+		udevadm trigger --action=add --subsystem-match=leds --sysname-match=ACT --sysname-match=PWR 2>/dev/null || true
+	fi
+fi
 "${_BAC_TEST_SYSTEMD_SYSCTL:-/usr/lib/systemd/systemd-sysctl}" "$root/usr/lib/sysctl.d/$name.conf"
 systemctl daemon-reload
 

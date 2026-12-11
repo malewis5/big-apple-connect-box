@@ -11,11 +11,12 @@ Documentation=https://github.com/malewis5/big-apple-connect-box
 Type=oneshot
 ExecStart=/usr/bin/big-apple-connect-box ping
 
-# Its own account, with nothing else on the system writable.
+# Its own account, with write access only to its state and the Pi LEDs.
 User=big-apple-connect-box
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+ReadWritePaths=-/sys/class/leds/ACT -/sys/class/leds/PWR
 
 # The program needs none of what follows, so it is taken away. A fault in
 # it, or in what a server sends it, then has less to reach. In order: no

@@ -35,6 +35,8 @@ func TestSelfContainedBoundary(t *testing.T) {
 		"/proc/sys/kernel/random/boot_id":    true,
 		"/proc/uptime":                       true,
 		"/run/systemd/timesync/synchronized": true,
+		"/sys/class/leds/ACT":                true,
+		"/sys/class/leds/PWR":                true,
 		"/sys/class/net/":                    true,
 	}
 

@@ -39,6 +39,7 @@ remove_managed_link "$root/usr/bin/$name"
 remove_managed_link "$root/usr/lib/sysusers.d/$name.conf"
 remove_managed_link "$root/usr/lib/tmpfiles.d/$name.conf"
 remove_managed_link "$root/usr/lib/sysctl.d/$name.conf"
+remove_managed_link "$root/usr/lib/udev/rules.d/99-$name-leds.rules"
 
 if [ -f "$restore_install" ]; then
 	exec sh "$restore_install"
