@@ -1,6 +1,8 @@
 import {
   deriveBoxStatus,
   summarizeReachability,
+  type BoxMeasurements,
+  type BoxMeta,
   type BoxRecord,
   type BoxViewData,
   type DnsLookupRecord,
@@ -114,15 +116,38 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     };
   }
 
-  async getBoxViewByTokenHash(
+  async getBoxMetaByTokenHash(
     viewTokenHash: string,
-    days: number,
     now: Date = new Date(),
-  ): Promise<BoxViewData | null> {
+  ): Promise<BoxMeta | null> {
     const boxId = this.byViewHash.get(viewTokenHash);
     if (!boxId) return null;
     const entry = this.boxes.get(boxId);
     if (!entry) return null;
+
+    return {
+      box_id: entry.record.box_id,
+      status: deriveBoxStatus(entry.record.last_seen_at, now),
+      development: entry.record.development,
+      isp: entry.record.isp,
+      app_version: entry.record.app_version,
+      last_seen_at: entry.record.last_seen_at,
+    };
+  }
+
+  async getBoxMeasurements(
+    boxId: string,
+    days: number,
+    now: Date = new Date(),
+  ): Promise<BoxMeasurements> {
+    const entry = this.boxes.get(boxId);
+    if (!entry) {
+      return {
+        window_days: days,
+        scans: [],
+        reachability: summarizeReachability([], []),
+      };
+    }
 
     const cutoffMs = now.getTime() - days * DAY_MS;
 
@@ -150,16 +175,21 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       .map((d) => ({ ...d }));
 
     return {
-      box_id: entry.record.box_id,
-      status: deriveBoxStatus(entry.record.last_seen_at, now),
-      development: entry.record.development,
-      isp: entry.record.isp,
-      app_version: entry.record.app_version,
-      last_seen_at: entry.record.last_seen_at,
       window_days: days,
       scans,
       reachability: summarizeReachability(pings, dnsLookups),
     };
+  }
+
+  async getBoxViewByTokenHash(
+    viewTokenHash: string,
+    days: number,
+    now: Date = new Date(),
+  ): Promise<BoxViewData | null> {
+    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
+    if (!meta) return null;
+    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
+    return { ...meta, ...measurements };
   }
 
   async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {

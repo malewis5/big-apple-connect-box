@@ -106,17 +106,22 @@ export interface ReachabilitySummary {
   stretches: ReachabilityStretch[];
 }
 
-export interface BoxViewData {
+export interface BoxMeta {
   box_id: string;
   status: BoxStatus;
   development: string | null;
   isp: string | null;
   app_version: string | null;
   last_seen_at: string | null;
+}
+
+export interface BoxMeasurements {
   window_days: number;
   scans: ScanRecord[];
   reachability: ReachabilitySummary;
 }
+
+export interface BoxViewData extends BoxMeta, BoxMeasurements {}
 
 /** A box that has not checked in within 15 minutes is considered offline. */
 export const ONLINE_WINDOW_MS = 15 * 60 * 1000;

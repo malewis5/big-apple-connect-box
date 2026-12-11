@@ -3,6 +3,8 @@ import { Pool, type PoolClient } from "pg";
 import {
   deriveBoxStatus,
   summarizeReachability,
+  type BoxMeasurements,
+  type BoxMeta,
   type BoxRecord,
   type BoxViewData,
   type DnsLookupRecord,
@@ -147,19 +149,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     }
   }
 
-  async getBoxViewByTokenHash(
+  async getBoxMetaByTokenHash(
     viewTokenHash: string,
-    days: number,
-    now: Date = new Date(),
-  ): Promise<BoxViewData | null> {
+    now?: Date,
+  ): Promise<BoxMeta | null> {
     const boxRes = await this.pool.query<{
       box_id: string;
       development: string | null;
       isp: string | null;
       app_version: string | null;
       last_seen_at: Date | string | null;
+      server_now: Date | string;
     }>(
-      `SELECT box_id, development, isp, app_version, last_seen_at
+      `SELECT box_id, development, isp, app_version, last_seen_at, now() AS server_now
          FROM boxes
         WHERE view_token_hash = $1`,
       [viewTokenHash],
@@ -167,7 +169,31 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     if (boxRes.rows.length === 0) return null;
 
     const box = boxRes.rows[0];
-    const cutoffIso = new Date(now.getTime() - days * DAY_MS).toISOString();
+    const lastSeenAt = toOptIso(box.last_seen_at);
+    const effectiveNow =
+      now ??
+      (box.server_now instanceof Date
+        ? box.server_now
+        : new Date(box.server_now));
+
+    return {
+      box_id: box.box_id,
+      status: deriveBoxStatus(lastSeenAt, effectiveNow),
+      development: box.development,
+      isp: box.isp,
+      app_version: box.app_version,
+      last_seen_at: lastSeenAt,
+    };
+  }
+
+  async getBoxMeasurements(
+    boxId: string,
+    days: number,
+    now?: Date,
+  ): Promise<BoxMeasurements> {
+    const cutoffIso = now
+      ? new Date(now.getTime() - days * DAY_MS).toISOString()
+      : null;
 
     const [scansRes, pingsRes, dnsRes] = await Promise.all([
       this.pool.query<{
@@ -193,10 +219,11 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
                 upload_throughput, upload_latency,
                 interface, link_type, link_speed_mbps
            FROM scans
-          WHERE box_id = $1 AND started_at >= $2
+          WHERE box_id = $1
+            AND started_at >= COALESCE($2::timestamptz, now() - make_interval(days => $3))
           ORDER BY started_at DESC
           LIMIT 500`,
-        [box.box_id, cutoffIso],
+        [boxId, cutoffIso, days],
       ),
       this.pool.query<{
         at: Date | string;
@@ -209,16 +236,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         rtt_ms: number | null;
         output: string | null;
       }>(
-        `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output
-           FROM pings
-          WHERE box_id = $1
+        `WITH window_start AS (
+           SELECT COALESCE($2::timestamptz, now() - make_interval(days => $3)) AS cutoff
+         )
+         SELECT p.at, p.clock_synchronized, p.boot_id, p.uptime, p.version, p.target, p.received, p.rtt_ms, p.output
+           FROM pings p, window_start w
+          WHERE p.box_id = $1
             AND (
-              at >= $2
-              OR boot_id IN (
-                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= $2
+              p.at >= w.cutoff
+              OR p.boot_id IN (
+                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= w.cutoff
               )
             )`,
-        [box.box_id, cutoffIso],
+        [boxId, cutoffIso, days],
       ),
       this.pool.query<{
         at: Date | string;
@@ -231,16 +261,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         rtt_ms: number | null;
         error: string | null;
       }>(
-        `SELECT at, clock_synchronized, boot_id, uptime, version, name, resolved, rtt_ms, error
-           FROM dns_lookups
-          WHERE box_id = $1
+        `WITH window_start AS (
+           SELECT COALESCE($2::timestamptz, now() - make_interval(days => $3)) AS cutoff
+         )
+         SELECT d.at, d.clock_synchronized, d.boot_id, d.uptime, d.version, d.name, d.resolved, d.rtt_ms, d.error
+           FROM dns_lookups d, window_start w
+          WHERE d.box_id = $1
             AND (
-              at >= $2
-              OR boot_id IN (
-                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= $2
+              d.at >= w.cutoff
+              OR d.boot_id IN (
+                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= w.cutoff
               )
             )`,
-        [box.box_id, cutoffIso],
+        [boxId, cutoffIso, days],
       ),
     ]);
 
@@ -286,19 +319,22 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       error: r.error,
     }));
 
-    const lastSeenAt = toOptIso(box.last_seen_at);
-
     return {
-      box_id: box.box_id,
-      status: deriveBoxStatus(lastSeenAt, now),
-      development: box.development,
-      isp: box.isp,
-      app_version: box.app_version,
-      last_seen_at: lastSeenAt,
       window_days: days,
       scans,
       reachability: summarizeReachability(pings, dnsLookups),
     };
+  }
+
+  async getBoxViewByTokenHash(
+    viewTokenHash: string,
+    days: number,
+    now?: Date,
+  ): Promise<BoxViewData | null> {
+    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
+    if (!meta) return null;
+    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
+    return { ...meta, ...measurements };
   }
 
   async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
@@ -447,20 +483,16 @@ async function insertDnsLookups(
 
 const globalForDb = globalThis as unknown as {
   __bacMeasurementsPool?: Pool;
-  __bacMeasurementsStore?: PostgresMeasurementsStore;
 };
 
 export function getMeasurementsStore(): MeasurementsStore | null {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return null;
-  if (!globalForDb.__bacMeasurementsStore) {
+  if (!globalForDb.__bacMeasurementsPool) {
     globalForDb.__bacMeasurementsPool = new Pool({
       connectionString,
       max: 10,
     });
-    globalForDb.__bacMeasurementsStore = new PostgresMeasurementsStore(
-      globalForDb.__bacMeasurementsPool,
-    );
   }
-  return globalForDb.__bacMeasurementsStore;
+  return new PostgresMeasurementsStore(globalForDb.__bacMeasurementsPool);
 }

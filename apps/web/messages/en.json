@@ -422,14 +422,12 @@
     }
   },
   "BoxPage": {
-    "title": "Your measuring box",
-    "description": "Live status, home internet speeds and outage history for your Big Apple Connect Box.",
-    "checking": "Checking your box...",
-    "boxIdLabel": "Box ID",
-    "locationLabel": "Location",
-    "lastSeenLabel": "Last check-in",
-    "neverSeen": "Not yet",
-    "refresh": "Check again",
+    "title": "Your box",
+    "description": "Home internet speeds and outages from your Big Apple Connect Box.",
+    "checking": "Checking...",
+    "boxIdLabel": "Box",
+    "updatedPrefix": "Updated",
+    "refresh": "Refresh",
     "refreshing": "Checking...",
     "windowLabel": "Time range",
     "days7": "7 days",
@@ -437,105 +435,75 @@
     "days30": "30 days",
     "states": {
       "online": {
-        "badge": "Online",
-        "heading": "Your box is online and measuring.",
-        "body": "It checks your connection every minute and runs a speed test every few hours. Bookmark this page to see your history anytime."
+        "heading": "Connected"
       },
       "waiting": {
-        "badge": "Waiting for first check-in",
-        "heading": "Plug in your box to get started.",
-        "body": "Once your box has power and Ethernet, it usually shows up here within a minute. This page checks automatically every 10 seconds."
+        "heading": "Plug in your box",
+        "note": "This page updates on its own."
       },
       "offline": {
-        "badge": "Offline",
-        "heading": "Your box has not checked in recently.",
-        "body": "Your past results are still saved below. Check the power cord and Ethernet cable if your home internet is otherwise working."
+        "heading": "Offline",
+        "note": "Check power and router cable."
       },
       "notFound": {
-        "heading": "We could not find a box for this link.",
-        "body": "Check that you scanned the full QR code on your box. If the box was recently deleted, its link stops working right away."
+        "heading": "Box not found",
+        "body": "Try scanning the QR code again."
       },
       "unavailable": {
-        "heading": "Box status is temporarily unavailable.",
-        "body": "We could not reach the measurements database right now. Try again in a minute."
+        "heading": "Try again in a minute",
+        "body": "We could not load your box right now."
       },
       "deleted": {
-        "heading": "Your box data has been deleted.",
-        "body": "All saved speed tests, pings and outage records for this box have been removed. Unplug the box to stop future measurements."
+        "heading": "Data deleted",
+        "body": "Unplug the box to stop future checks."
       }
     },
     "setup": {
-      "title": "Quick setup check",
       "steps": {
-        "power": {
-          "title": "Plug the power cord into the wall",
-          "body": "Wait about 30 seconds for the box to start up."
-        },
-        "ethernet": {
-          "title": "Click the Ethernet cable into your router",
-          "body": "Use any open LAN port on the back of your Optimum or Spectrum router."
-        },
-        "wait": {
-          "title": "Give it one minute",
-          "body": "This page will update on its own as soon as the box checks in."
-        }
+        "power": "Plug in power",
+        "ethernet": "Plug the cable into your router",
+        "wait": "Wait about a minute"
       }
     },
     "metrics": {
-      "download": "Typical download",
-      "upload": "Typical upload",
-      "uptime": "Connection uptime",
-      "mbps": "Mbit/s",
-      "ms": "ms",
-      "noData": "Waiting for first test",
-      "rangePrefix": "Range",
-      "latencyPrefix": "Typical ping",
-      "outageMinutes": "min of ISP outages",
-      "roundsSuffix": "checks"
+      "download": "Download",
+      "upload": "Upload",
+      "outages": "Outages",
+      "mbps": "Mbps",
+      "noData": "—",
+      "noOutages": "None"
     },
     "actions": {
-      "downloadCsv": "Download CSV proof",
-      "print": "Print report"
+      "downloadCsv": "Save proof (CSV)",
+      "print": "Print"
     },
     "outages": {
-      "title": "Outages and drops",
-      "lead": "Every minute the box checks your router, the internet and website name lookups so home cable issues and provider outages can be told apart.",
-      "empty": "No outages or drops recorded in this time range.",
-      "unsyncedTime": "Time before clock synced",
-      "ispOutage": "Internet provider outage",
-      "ispOutageNote": "Your router answered, but the internet did not.",
-      "dnsOutage": "DNS lookup outage",
-      "dnsOutageNote": "The internet answered, but website names could not be looked up.",
-      "routerUnreachable": "Router not reached",
-      "routerUnreachableNote": "The box could not reach your router. Check the Ethernet cable or router power.",
-      "pingError": "Measurement paused",
-      "pingErrorNote": "The box could not run a reachability check during this window."
+      "title": "Outages",
+      "empty": "No outages.",
+      "unsyncedTime": "Earlier",
+      "ispOutage": "Internet went out",
+      "dnsOutage": "Websites would not load",
+      "routerUnreachable": "Cable or router disconnected",
+      "pingError": "Check skipped"
     },
     "scans": {
-      "title": "Speed tests",
-      "lead": "Full download and upload tests run automatically through Measurement Lab about every six hours.",
-      "empty": "No speed tests recorded yet. The first test usually finishes within a few hours of setup.",
+      "toggle": "Speed tests",
       "when": "When",
       "download": "Download",
       "upload": "Upload",
-      "latency": "Latency",
-      "status": "Result",
-      "passed": "Passed",
       "failed": "Failed"
     },
     "privacy": {
-      "title": "Your privacy and data",
-      "body": "This page stores only speed tests, reachability checks and your random box ID. It does not store your name, apartment number, browsing activity or home IP address.",
-      "deleteButton": "Delete my box data",
-      "confirmPrompt": "This permanently removes all saved measurements for this box and disables this link.",
-      "confirmButton": "Yes, delete permanently",
+      "deleteButton": "Delete data",
+      "confirmTitle": "Delete your data?",
+      "confirmPrompt": "This removes all saved results and turns off this link.",
+      "confirmButton": "Delete",
       "cancelButton": "Cancel",
       "deleting": "Deleting...",
-      "deleteError": "Could not delete right now. Please try again."
+      "deleteError": "Could not delete. Try again."
     },
     "help": {
-      "prompt": "Need help with your box?",
-      "linkLabel": "Email hello@bigappleconnect.com"
+      "linkLabel": "Need help?"
     }
   }
 }

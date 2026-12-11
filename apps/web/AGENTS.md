@@ -30,3 +30,11 @@ in `app/site.ts`. When you write or change the words:
   other order is out too: "its maker, Matt Lewis". Use the name alone, or say
   what it is in a sentence of its own: "It follows Netrics. Netrics is the
   software used in...".
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
