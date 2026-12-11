@@ -1,17 +1,20 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { Pool } from "pg";
-import { hashToken } from "../lib/measurements/model.ts";
+import { hashToken, type ProvisionBoxInput } from "../lib/measurements/model.ts";
 import {
   applySchema,
   PostgresMeasurementsStore,
 } from "../lib/measurements/postgres-store.ts";
 import { renderBoxLabelSvg } from "../lib/measurements/qr.ts";
+import { parseProvisionBox } from "../lib/measurements/validate.ts";
 
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 const DEFAULT_SITE_URL = "https://www.bigappleconnect.com";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 function generateBoxId(): string {
   const bytes = randomBytes(8);
@@ -26,31 +29,56 @@ function generateToken(byteCount: number): string {
   return randomBytes(byteCount).toString("base64url");
 }
 
+function validateBaseUrl(raw: string, flagName: string): URL {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`${flagName} must be a valid URL`);
+  }
+  if (u.search || u.hash) {
+    throw new Error(`${flagName} must not include a query string or fragment`);
+  }
+  if (u.username || u.password) {
+    throw new Error(`${flagName} must not include credentials`);
+  }
+  if (u.protocol === "https:") {
+    return u;
+  }
+  if (u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname)) {
+    return u;
+  }
+  throw new Error(
+    `${flagName} must use https:// (http:// is only allowed for localhost)`,
+  );
+}
+
 function usage(): string {
   return [
     "Usage: pnpm --filter web db:provision [options]",
     "",
     "Generates a random box_id, 256-bit ingest_token, and 128-bit view_token,",
-    "registers the hashed tokens via POST /api/v1/boxes (or DATABASE_URL),",
-    "and writes upload.json (mode 0600) + printable label.svg.",
+    "writes upload.json and printable label.svg (both mode 0600, exclusive),",
+    "and registers the hashed tokens via POST /api/v1/boxes (or DATABASE_URL).",
     "",
     "Options:",
     "  --development <name>   Optional NYCHA development tag (no apartment #)",
-    "  --isp <name>           Optional ISP tag (e.g. optimum, spectrum)",
+    "  --isp <slug>           Optional ISP slug (e.g. optimum, spectrum)",
     "  --site-url <url>       Public base URL for QR + ingest (default: https://www.bigappleconnect.com)",
     "  --api-url <url>        Register over HTTPS via <url>/api/v1/boxes using PROVISION_API_KEY",
-    "  --out-dir <path>       Output folder (default: ../../provisioned/<box_id>)",
+    "  --out-dir <path>       Output folder (default: <repo>/provisioned/<box_id>)",
+    "  --show-url             Print the secret resident URL to stdout",
     "  --dry-run              Generate files locally without registering in DB/API",
-    "  --help                 Show this help",
+    "  -h, --help             Show this help",
   ].join("\n");
 }
 
 async function registerViaApi(
-  apiBase: string,
+  apiUrl: URL,
   apiKey: string,
-  payload: Record<string, string | null>,
+  payload: ProvisionBoxInput,
 ): Promise<void> {
-  const endpoint = `${apiBase.replace(/\/+$/, "")}/api/v1/boxes`;
+  const endpoint = `${apiUrl.toString().replace(/\/+$/, "")}/api/v1/boxes`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: {
@@ -58,6 +86,7 @@ async function registerViaApi(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -93,8 +122,9 @@ async function main() {
       "site-url": { type: "string" },
       "api-url": { type: "string" },
       "out-dir": { type: "string" },
+      "show-url": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
-      help: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
     },
   });
 
@@ -103,44 +133,51 @@ async function main() {
     return;
   }
 
-  const siteUrl = (values["site-url"] ?? DEFAULT_SITE_URL).replace(/\/+$/, "");
-  const boxId = generateBoxId();
-  const ingestToken = generateToken(32); // 256-bit
-  const viewToken = generateToken(16); // 128-bit (22 base64url chars)
-  const development = values.development?.trim() || null;
-  const isp = values.isp?.trim() || null;
+  // 1. Validate all URLs, inputs, and QR capacity BEFORE touching disk or DB.
+  const siteUrlObj = validateBaseUrl(
+    values["site-url"] ?? DEFAULT_SITE_URL,
+    "--site-url",
+  );
+  const siteUrl = siteUrlObj.toString().replace(/\/+$/, "");
 
-  const registration = {
-    box_id: boxId,
-    ingest_token_hash: hashToken(ingestToken),
-    view_token_hash: hashToken(viewToken),
-    development,
-    isp,
-  };
+  let apiUrlObj: URL | null = null;
+  if (values["api-url"]) {
+    apiUrlObj = validateBaseUrl(values["api-url"], "--api-url");
+  }
 
   if (!values["dry-run"]) {
-    if (values["api-url"]) {
-      const apiKey = process.env.PROVISION_API_KEY;
-      if (!apiKey) {
-        throw new Error(
-          "PROVISION_API_KEY is required when using --api-url",
-        );
-      }
-      await registerViaApi(values["api-url"], apiKey, registration);
-    } else if (process.env.DATABASE_URL) {
-      await registerViaDatabase(process.env.DATABASE_URL, registration);
-    } else {
+    if (apiUrlObj && !process.env.PROVISION_API_KEY) {
+      throw new Error("PROVISION_API_KEY is required when using --api-url");
+    }
+    if (!apiUrlObj && !process.env.DATABASE_URL) {
       throw new Error(
         "Set --api-url + PROVISION_API_KEY, set DATABASE_URL, or pass --dry-run",
       );
     }
   }
 
-  const outDir = path.resolve(
-    values["out-dir"] ?? path.join(process.cwd(), "../../provisioned", boxId),
-  );
-  await mkdir(outDir, { recursive: true, mode: 0o700 });
+  if (apiUrlObj && apiUrlObj.origin !== siteUrlObj.origin) {
+    console.warn(
+      `Warning: --api-url origin (${apiUrlObj.origin}) differs from --site-url origin (${siteUrlObj.origin}).`,
+    );
+  }
 
+  const boxId = generateBoxId();
+  const ingestToken = generateToken(32); // 256-bit
+  const viewToken = generateToken(16); // 128-bit (22 base64url chars)
+  const development = values.development?.trim() || null;
+  const isp = values.isp?.trim().toLowerCase() || null;
+
+  const registration = parseProvisionBox({
+    box_id: boxId,
+    ingest_token_hash: hashToken(ingestToken),
+    view_token_hash: hashToken(viewToken),
+    development,
+    isp,
+  });
+
+  const residentUrl = `${siteUrl}/b/${viewToken}`;
+  const labelSvg = renderBoxLabelSvg({ boxId, url: residentUrl });
   const uploadJson = `${JSON.stringify(
     {
       endpoint: `${siteUrl}/api/v1/ingest`,
@@ -149,23 +186,67 @@ async function main() {
     null,
     2,
   )}\n`;
+
+  // 2. Write local files with strict permissions and exclusive creation (wx)
+  // BEFORE registering remotely, so a local error can never orphan a DB row.
+  const outDir = path.resolve(
+    values["out-dir"] ?? path.join(REPO_ROOT, "provisioned", boxId),
+  );
+  await mkdir(outDir, { recursive: true, mode: 0o700 });
+  await chmod(outDir, 0o700);
+
   const uploadPath = path.join(outDir, "upload.json");
-  await writeFile(uploadPath, uploadJson, { mode: 0o600 });
-
-  const residentUrl = `${siteUrl}/b/${viewToken}`;
-  const labelSvg = renderBoxLabelSvg({ boxId, url: residentUrl });
   const labelPath = path.join(outDir, "label.svg");
-  await writeFile(labelPath, labelSvg, { mode: 0o644 });
 
-  console.log(`Provisioned ${boxId}${values["dry-run"] ? " (dry-run)" : ""}`);
+  await writeFile(uploadPath, uploadJson, { mode: 0o600, flag: "wx" });
+  try {
+    await writeFile(labelPath, labelSvg, { mode: 0o600, flag: "wx" });
+  } catch (err) {
+    await rm(uploadPath, { force: true }).catch(() => {});
+    throw err;
+  }
+
+  // 3. Register remotely last; remove local files if registration fails.
+  let targetDesc = "dry-run (not registered)";
+  if (!values["dry-run"]) {
+    try {
+      if (apiUrlObj) {
+        targetDesc = apiUrlObj.origin;
+        await registerViaApi(
+          apiUrlObj,
+          process.env.PROVISION_API_KEY!,
+          registration,
+        );
+      } else {
+        const dbUrl = new URL(process.env.DATABASE_URL!);
+        targetDesc = `${dbUrl.hostname}:${dbUrl.port || "5432"}${dbUrl.pathname}`;
+        await registerViaDatabase(process.env.DATABASE_URL!, registration);
+      }
+    } catch (err) {
+      await rm(uploadPath, { force: true }).catch(() => {});
+      await rm(labelPath, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
+  console.log(`Provisioned ${boxId} -> ${targetDesc}`);
   if (development || isp) {
     console.log(
-      `  Metadata    : ${[development, isp].filter(Boolean).join(" / ")}`,
+      `  Metadata  : ${[development, isp].filter(Boolean).join(" / ")}`,
     );
   }
-  console.log(`  Resident URL: ${residentUrl}`);
-  console.log(`  Pi config   : ${uploadPath} (0600 -> copy to /data/big-apple-connect-box/upload.json)`);
-  console.log(`  QR sticker  : ${labelPath}`);
+  if (values["show-url"]) {
+    console.log(`  URL       : ${residentUrl}`);
+  }
+  console.log(
+    `  Pi config : ${uploadPath} (0600 -> copy to /data/big-apple-connect-box/upload.json)`,
+  );
+  console.log(`  QR sticker: ${labelPath} (0600)`);
 }
 
-await main();
+try {
+  await main();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}

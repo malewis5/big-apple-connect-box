@@ -182,7 +182,7 @@ export function renderBoxLabelSvg(opts: {
     `  <rect width="${width}" height="${height}" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>`,
     `  <g transform="translate(${pad}, ${pad}) scale(${scale})">`,
     `    <rect width="${QR_VIEWBOX_SIZE}" height="${QR_VIEWBOX_SIZE}" fill="#ffffff"/>`,
-    `    <path d="${path}" fill="#18181b"/>`,
+    `    <path d="${path}" fill="#18181b" shape-rendering="crispEdges"/>`,
     `  </g>`,
     `  <text x="${width / 2}" y="${qrPx + pad + 26}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#18181b">Scan to check your internet</text>`,
     `  <text x="${width / 2}" y="${qrPx + pad + 48}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#71717a">Box ${escapeXml(opts.boxId)}</text>`,
