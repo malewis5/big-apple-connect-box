@@ -383,19 +383,34 @@
     },
     "privacy": {
       "title": "Privacy",
-      "description": "How this website handles information when you visit or sign up for email updates.",
+      "description": "How this website and measuring boxes handle information.",
       "sections": {
         "short": {
           "title": "The short version",
           "paragraphs": {
-            "p1": "This website has no accounts and no advertising, and it sets no cookies. Its only form is the signup for email updates, and your address joins that list only after you confirm it."
+            "p1": "This website has no accounts and no advertising, and it sets no cookies. Email addresses join the updates list only after confirmation. Boxes that upload measurements send only structured connection data keyed by a random box ID, never your name, your apartment number, your browsing activity or your home IP address."
+          }
+        },
+        "box": {
+          "title": "Measuring boxes",
+          "paragraphs": {
+            "p1": "A measuring box runs only active checks on a schedule. It never inspects or records the websites you visit, the devices on your home network or any other household traffic.",
+            "p2": "A box keeps raw local measurements on its own storage for troubleshooting, including your home IP address, local router and DNS server addresses, Measurement Lab test IDs and error details. Those local-only fields never enter our database. When upload is enabled, the box sends only timestamps, speed and latency numbers, reachability pass or fail checks, connection type and speed, software version, a random per-reboot ID and a random box ID. A provisioned box may also carry a building-development name and internet provider name so residents, advocates and the city can compare service across developments without identifying any apartment.",
+            "p3": "Uploads travel over HTTPS to our web hosting provider, which sees the request's public IP address just like any website visit. Resident box pages under /b/ are excluded from website analytics and search engines. Speed tests run through Measurement Lab. Measurement Lab receives and publishes raw test results, including the public IP address used during the test, under Measurement Lab's own privacy policy. Minute-by-minute reachability checks ping Cloudflare (1.1.1.1) and Google (8.8.8.8) and look up cloudflare.com and google.com. Managed boxes receive signed software updates through Mender.",
+            "p4": "Uploaded measurements remain in the database until deleted. You can delete all results saved in the database for your box at any time from its QR page. Deleting removes those records immediately and turns off that link. It does not erase local databases stored on the box or results already published by Measurement Lab. Unplugging the box stops future checks immediately."
+          },
+          "links": {
+            "mlab": {
+              "label": "Measurement Lab privacy policy",
+              "href": "https://www.measurementlab.net/privacy/"
+            }
           }
         },
         "website": {
           "title": "This website",
           "paragraphs": {
             "p1": "This website runs on standard web hosting. Like any web host, the hosting servers see the IP address and browser details of each request in order to serve the page.",
-            "p2": "The site uses basic privacy-friendly analytics and performance measurements to count visits and check how fast pages load. They do not use cookies or track you across other websites. The site sees only aggregate totals such as page visits, button clicks, signups and general region, never who visited."
+            "p2": "The site uses basic privacy-friendly analytics and performance measurements to count visits and check how fast pages load. They do not use cookies or track you across other websites. Resident box pages under /b/ are excluded from analytics. The site sees only aggregate totals such as page visits, button clicks, signups and general region, never who visited."
           }
         },
         "updates": {
@@ -409,7 +424,7 @@
         "changes": {
           "title": "Changes and questions",
           "paragraphs": {
-            "p1": "This page will be updated if the website's privacy practices change. If you have a question about privacy, email hello@bigappleconnect.com."
+            "p1": "This page will be updated if these privacy practices change. If you have a question about privacy, email hello@bigappleconnect.com."
           },
           "links": {
             "email": {
