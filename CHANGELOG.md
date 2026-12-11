@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.2...v0.2.3) (2026-12-11)
+
+
+### Features
+
+* **box:** sign Mender release artifacts with ECDSA P-256 ([#149](https://github.com/malewis5/big-apple-connect-box/issues/149)) ([4d0ce2e](https://github.com/malewis5/big-apple-connect-box/commit/4d0ce2e33533b26a2ef5812b5cd173b8f617409d))
+
 ## [0.2.2](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.1...v0.2.2) (2026-12-10)
 
 
