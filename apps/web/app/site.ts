@@ -22,7 +22,7 @@ export const HOME_UPDATED = "2026-12-09";
 export const PAGE_UPDATED = {
   about: "2026-12-09",
   contact: "2026-12-09",
-  privacy: "2026-12-09",
+  privacy: "2026-12-11",
 } as const;
 
 // The About, Contact and Privacy pages, in the order the footer lists them.

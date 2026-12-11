@@ -383,12 +383,27 @@
     },
     "privacy": {
       "title": "Privacy",
-      "description": "How this website handles information when you visit or sign up for email updates.",
+      "description": "How this website and measuring boxes handle information.",
       "sections": {
         "short": {
           "title": "The short version",
           "paragraphs": {
-            "p1": "This website has no accounts and no advertising, and it sets no cookies. Its only form is the signup for email updates, and your address joins that list only after you confirm it."
+            "p1": "This website has no accounts and no advertising, and it sets no cookies. Boxes that upload measurements send only speed tests, reachability checks and a random box ID. They never record your browsing, your name, your apartment number or your home IP address."
+          }
+        },
+        "box": {
+          "title": "Measuring boxes",
+          "paragraphs": {
+            "p1": "A measuring box only runs active checks on a schedule. It never inspects or records the websites you visit, the devices in your home or any other household traffic.",
+            "p2": "When upload is enabled on a box, it sends speed test results, minute-by-minute reachability checks and a random box ID to our database so you can view your history from the QR link on the box. Before anything leaves the box, the program strips your home IP address, your router's local address, your local DNS server addresses and M-Lab test UUIDs. We do not collect resident names, emails, apartment numbers or hardware MAC addresses for boxes.",
+            "p3": "Speed tests run through Measurement Lab. Measurement Lab receives and publishes raw NDT7 speed test data, including the public IP address used during the test, under Measurement Lab's own privacy policy.",
+            "p4": "You can delete all saved results for your box at any time from its QR page, which also turns off that link. Unplugging the box stops all future checks immediately."
+          },
+          "links": {
+            "mlab": {
+              "label": "Measurement Lab privacy policy",
+              "href": "https://www.measurementlab.net/privacy/"
+            }
           }
         },
         "website": {
