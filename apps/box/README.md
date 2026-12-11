@@ -71,6 +71,28 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   recursively chowned via `Z` in `deploy/tmpfiles.conf`), so monthly SQLite
   databases stay on `/data` and remain accessible across app updates,
   rollbacks, and reinstallation after a Mender A/B OS update.
+- **Artifact signature verification:** the release workflow signs every
+  `.mender` artifact with an ECDSA P-256 key (`MENDER_ARTIFACT_SIGNING_KEY`)
+  and verifies it against the public key at
+  [`scripts/mender/artifact-verify-key.pem`](scripts/mender/artifact-verify-key.pem).
+  On a managed Pi, install that public key at
+  `/etc/mender/artifact-verify-key.pem` (`0644`, owned by `root:root`), add
+  `"ArtifactVerifyKeys": ["/etc/mender/artifact-verify-key.pem"]` to
+  `/etc/mender/mender.conf`, and restart `mender-updated` so the box refuses
+  unsigned or tampered updates.
+- **Resident hardening (no remote shell):** disable Mender Connect /
+  Troubleshoot at every layer so Mender can only deliver signed updates:
+  1. **Hosted Mender account:** keep the Troubleshoot add-on disabled (it is
+     what enables Remote Terminal, File Transfer, and Port Forward on the
+     server side).
+  2. **Golden image (`mender-convert`):** keep
+     `MENDER_ADDON_CONNECT_INSTALL="n"` (or install only `mender-client4`
+     without `mender-connect` if provisioning with APT).
+  3. **On the Pi itself:** purge the package if present
+     (`sudo apt-get purge -y mender-connect`) and mask the unit
+     (`sudo systemctl mask mender-connect.service`). Combined with
+     `ArtifactVerifyKeys`, a compromised Mender account can neither open a
+     shell nor push an unsigned update to re-install it.
 
 ## What a scan records
 
