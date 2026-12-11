@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.3...v0.2.4) (2026-12-11)
+
+
+### Features
+
+* **box:** add zero-PII batch uploader and upload systemd timer ([#151](https://github.com/malewis5/big-apple-connect-box/issues/151)) ([b638bb5](https://github.com/malewis5/big-apple-connect-box/commit/b638bb5274933f23a1313ef9a1d53400f97826b4))
+
 ## [0.2.3](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.2...v0.2.3) (2026-12-11)
 
 
