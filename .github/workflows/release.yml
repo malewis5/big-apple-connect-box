@@ -75,20 +75,27 @@ jobs:
           VERSION: ${{ needs.release-please.outputs.tag_name }}
           MENDER_ARTIFACT_DEB_URL: "https://downloads.mender.io/repos/workstation-tools/pool/main/m/mender-artifact/mender-artifact_4.1.0-1%2Bubuntu%2Bnoble_amd64.deb"
           MENDER_ARTIFACT_SHA256: "f288454e1afbe63aae788a791c376a7aae52ea1fd6cebb55ceefd856f3dd7fe4"
+          MENDER_ARTIFACT_SIGNING_KEY: ${{ secrets.MENDER_ARTIFACT_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          test -n "${MENDER_ARTIFACT_SIGNING_KEY:-}"
+          mender_dir=$(mktemp -d)
+          trap 'rm -rf "$mender_dir" /tmp/mender-artifact.deb' EXIT
+
           curl -fSL "${MENDER_ARTIFACT_DEB_URL}" -o /tmp/mender-artifact.deb
           echo "${MENDER_ARTIFACT_SHA256}  /tmp/mender-artifact.deb" | sha256sum --check --strict
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends /tmp/mender-artifact.deb
 
-          mender_dir=$(mktemp -d)
           stage="$mender_dir/stage"
           install -d -m 755 "$stage"
           cp dist/big-apple-connect-box_linux_arm64 "$stage/big-apple-connect-box"
           cp deploy/* "$stage/"
           tar --owner=0 --group=0 --numeric-owner -cf "$mender_dir/update.tar" -C "$stage" .
           printf '/usr/lib/big-apple-connect-box\n' > "$mender_dir/dest_dir"
+
+          signing_key="$mender_dir/signing.key"
+          (umask 077 && printf '%s\n' "$MENDER_ARTIFACT_SIGNING_KEY" > "$signing_key")
 
           artifact="dist/big-apple-connect-box_${VERSION}_raspberrypi5.mender"
           mender-artifact write module-image \
@@ -101,11 +108,12 @@ jobs:
             -f "$mender_dir/update.tar" \
             --script scripts/mender/ArtifactInstall_Leave_00_install \
             --script scripts/mender/ArtifactRollback_Leave_00_restore \
+            -k "$signing_key" \
             -o "$artifact"
 
-          mender-artifact validate "$artifact"
-          mender-artifact read "$artifact"
-          rm -rf "$mender_dir" /tmp/mender-artifact.deb
+          rm -f "$signing_key"
+          mender-artifact validate "$artifact" -k scripts/mender/artifact-verify-key.pem
+          mender-artifact read "$artifact" -k scripts/mender/artifact-verify-key.pem
       # The program's own license and notice, and the notices of everything
       # compiled into it, travel with every release. They are checksummed and
       # attested like the program.
