@@ -1,6 +1,9 @@
 # Local SQLite measurement databases
 *.db
 
+# Local bench provisioning artifacts (contains per-box upload.json tokens!)
+provisioned/
+
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
 .env*
 !.env.example

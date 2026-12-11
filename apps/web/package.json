@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test \"lib/**/*.test.ts\"",
-    "db:seed": "node db/seed.ts"
+    "db:seed": "node db/seed.ts",
+    "db:provision": "node db/provision-box.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
