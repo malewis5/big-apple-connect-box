@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { getContent } from "./content";
 import { SiteHeader } from "./site-header";
 import { DEFAULT_LOCALE, SITE_NAME, SITE_URL } from "./site";
+import Telemetry from "./telemetry";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -71,8 +70,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <SiteHeader />
         {children}
-        <Analytics />
-        <SpeedInsights />
+        <Telemetry />
       </body>
     </html>
   );

@@ -204,6 +204,99 @@ async function load(locale: string) {
       avoid: list("WhenToUse.avoid", (_, k) => t(k)),
       howTo: list("WhenToUse.howTo", (_, k) => t(k)),
     },
+    boxPage: {
+      title: t("BoxPage.title"),
+      description: t("BoxPage.description"),
+      checking: t("BoxPage.checking"),
+      boxIdLabel: t("BoxPage.boxIdLabel"),
+      updated: (time: string) => t("BoxPage.updated", { time }),
+      refresh: t("BoxPage.refresh"),
+      refreshing: t("BoxPage.refreshing"),
+      windowLabel: t("BoxPage.windowLabel"),
+      windowError: t("BoxPage.windowError"),
+      measurementsUnavailable: t("BoxPage.measurementsUnavailable"),
+      days7: t("BoxPage.days7"),
+      days14: t("BoxPage.days14"),
+      days30: t("BoxPage.days30"),
+      states: {
+        online: {
+          heading: t("BoxPage.states.online.heading"),
+        },
+        waiting: {
+          heading: t("BoxPage.states.waiting.heading"),
+          note: t("BoxPage.states.waiting.note"),
+        },
+        offline: {
+          heading: t("BoxPage.states.offline.heading"),
+          note: t("BoxPage.states.offline.note"),
+        },
+        notFound: {
+          heading: t("BoxPage.states.notFound.heading"),
+          body: t("BoxPage.states.notFound.body"),
+        },
+        unavailable: {
+          heading: t("BoxPage.states.unavailable.heading"),
+          body: t("BoxPage.states.unavailable.body"),
+        },
+        deleted: {
+          heading: t("BoxPage.states.deleted.heading"),
+          body: t("BoxPage.states.deleted.body"),
+        },
+      },
+      setup: {
+        steps: list("BoxPage.setup.steps", (key, s) => ({
+          key,
+          text: t(s),
+        })),
+      },
+      metrics: {
+        download: t("BoxPage.metrics.download"),
+        upload: t("BoxPage.metrics.upload"),
+        outages: t("BoxPage.metrics.outages"),
+        mbps: t("BoxPage.metrics.mbps"),
+        noData: t("BoxPage.metrics.noData"),
+        noDataSpoken: t("BoxPage.metrics.noDataSpoken"),
+        noOutages: t("BoxPage.metrics.noOutages"),
+      },
+      units: {
+        sec: t("BoxPage.units.sec"),
+        min: t("BoxPage.units.min"),
+        hr: t("BoxPage.units.hr"),
+      },
+      actions: {
+        downloadCsv: t("BoxPage.actions.downloadCsv"),
+        print: t("BoxPage.actions.print"),
+      },
+      outages: {
+        title: t("BoxPage.outages.title"),
+        empty: t("BoxPage.outages.empty"),
+        unsyncedTime: t("BoxPage.outages.unsyncedTime"),
+        ispOutage: t("BoxPage.outages.ispOutage"),
+        dnsOutage: t("BoxPage.outages.dnsOutage"),
+        routerUnreachable: t("BoxPage.outages.routerUnreachable"),
+        pingError: t("BoxPage.outages.pingError"),
+      },
+      scans: {
+        toggleTemplate: t("BoxPage.scans.toggle", { count: "{count}" }),
+        when: t("BoxPage.scans.when"),
+        download: t("BoxPage.scans.download"),
+        upload: t("BoxPage.scans.upload"),
+        failed: t("BoxPage.scans.failed"),
+      },
+      privacy: {
+        deleteButton: t("BoxPage.privacy.deleteButton"),
+        confirmTitle: t("BoxPage.privacy.confirmTitle"),
+        confirmPrompt: t("BoxPage.privacy.confirmPrompt"),
+        confirmButton: t("BoxPage.privacy.confirmButton"),
+        cancelButton: t("BoxPage.privacy.cancelButton"),
+        deleting: t("BoxPage.privacy.deleting"),
+        deleteError: t("BoxPage.privacy.deleteError"),
+      },
+      help: {
+        linkLabel: t("BoxPage.help.linkLabel"),
+        href: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Big Apple Connect Box help")}`,
+      },
+    },
     pages: INFO_PAGES.map(infoPage),
   };
 }
