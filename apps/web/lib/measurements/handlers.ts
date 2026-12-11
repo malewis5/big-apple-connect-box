@@ -1,0 +1,236 @@
+import {
+  constantTimeEquals,
+  extractBearerToken,
+  hashToken,
+} from "./model.ts";
+import { ConflictError, type MeasurementsStore } from "./store.ts";
+import {
+  isValidViewToken,
+  MAX_BODY_BYTES,
+  parseDaysParam,
+  parseIngestBatch,
+  parseProvisionBox,
+  ValidationError,
+} from "./validate.ts";
+
+export interface HandlerContext {
+  store: MeasurementsStore | null;
+  provisionApiKey?: string;
+  now?: () => Date;
+}
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super(`Request body exceeds maximum size of ${MAX_BODY_BYTES} bytes`);
+    this.name = "PayloadTooLargeError";
+  }
+}
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store",
+};
+
+function jsonResponse(body: unknown, status: number): Response {
+  return Response.json(body, { status, headers: NO_STORE_HEADERS });
+}
+
+function errorResponse(message: string, status: number): Response {
+  return jsonResponse({ error: message }, status);
+}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (
+    contentType &&
+    !contentType.toLowerCase().startsWith("application/json")
+  ) {
+    throw new ValidationError("Content-Type must be application/json");
+  }
+
+  const contentLength = request.headers.get("content-length");
+  if (contentLength) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+  }
+
+  if (!request.body) {
+    throw new ValidationError("Request body is required");
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(value);
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(combined);
+  } catch {
+    throw new ValidationError("Request body must be valid UTF-8");
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ValidationError("Request body must be valid JSON");
+  }
+}
+
+export async function handleProvisionBox(
+  request: Request,
+  ctx: HandlerContext,
+): Promise<Response> {
+  if (!ctx.store) {
+    return errorResponse("Measurements database is not configured", 503);
+  }
+  if (!ctx.provisionApiKey) {
+    return errorResponse("Provisioning API is not configured", 503);
+  }
+
+  const bearer = extractBearerToken(request.headers.get("authorization"));
+  if (!bearer || !constantTimeEquals(bearer, ctx.provisionApiKey)) {
+    return errorResponse("Unauthorized", 401);
+  }
+
+  try {
+    const body = await readJsonBody(request);
+    const input = parseProvisionBox(body);
+    const box = await ctx.store.provisionBox(input, ctx.now?.());
+    return jsonResponse(
+      {
+        box_id: box.box_id,
+        development: box.development,
+        isp: box.isp,
+        created_at: box.created_at,
+      },
+      201,
+    );
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return errorResponse(err.message, 413);
+    }
+    if (err instanceof ValidationError) {
+      return errorResponse(err.message, 400);
+    }
+    if (err instanceof ConflictError) {
+      return errorResponse(err.message, 409);
+    }
+    throw err;
+  }
+}
+
+export async function handleIngest(
+  request: Request,
+  ctx: HandlerContext,
+): Promise<Response> {
+  if (!ctx.store) {
+    return errorResponse("Measurements database is not configured", 503);
+  }
+
+  const bearer = extractBearerToken(request.headers.get("authorization"));
+  if (!bearer) {
+    return errorResponse("Unauthorized", 401);
+  }
+
+  let batch;
+  try {
+    const body = await readJsonBody(request);
+    batch = parseIngestBatch(body);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return errorResponse(err.message, 413);
+    }
+    if (err instanceof ValidationError) {
+      return errorResponse(err.message, 400);
+    }
+    throw err;
+  }
+
+  const tokenHash = hashToken(bearer);
+  const result = await ctx.store.ingestByTokenHash(
+    tokenHash,
+    batch,
+    ctx.now?.(),
+  );
+  if (!result) {
+    return errorResponse("Unauthorized", 401);
+  }
+
+  return jsonResponse(result, 200);
+}
+
+export async function handleGetBoxView(
+  request: Request,
+  viewToken: string,
+  ctx: HandlerContext,
+): Promise<Response> {
+  if (!ctx.store) {
+    return errorResponse("Measurements database is not configured", 503);
+  }
+
+  if (!isValidViewToken(viewToken)) {
+    return errorResponse("Box not found", 404);
+  }
+
+  let days: number;
+  try {
+    const url = new URL(request.url);
+    days = parseDaysParam(url.searchParams.get("days"));
+  } catch (err) {
+    if (err instanceof ValidationError) {
+      return errorResponse(err.message, 400);
+    }
+    throw err;
+  }
+
+  const data = await ctx.store.getBoxViewByTokenHash(
+    hashToken(viewToken),
+    days,
+    ctx.now?.(),
+  );
+  if (!data) {
+    return errorResponse("Box not found", 404);
+  }
+
+  return jsonResponse(data, 200);
+}
+
+export async function handleDeleteBoxView(
+  viewToken: string,
+  ctx: HandlerContext,
+): Promise<Response> {
+  if (!ctx.store) {
+    return errorResponse("Measurements database is not configured", 503);
+  }
+
+  if (!isValidViewToken(viewToken)) {
+    return errorResponse("Box not found", 404);
+  }
+
+  const deleted = await ctx.store.deleteBoxByViewTokenHash(
+    hashToken(viewToken),
+  );
+  if (!deleted) {
+    return errorResponse("Box not found", 404);
+  }
+
+  return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
+}

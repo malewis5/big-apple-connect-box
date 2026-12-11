@@ -10,6 +10,10 @@
     "lint": {
       "tags": ["ci"]
     },
+    "test": {
+      "env": ["DATABASE_URL"],
+      "tags": ["ci"]
+    },
     "dev": {
       "persistent": true,
       "cache": false
