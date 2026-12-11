@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export type PingTarget = "router" | "1.1.1.1" | "8.8.8.8";
+export type DnsTarget = "cloudflare.com" | "google.com";
+export type LinkType = "ethernet" | "wifi" | "other";
 export type BoxStatus = "waiting" | "online" | "offline";
 export type RoundState =
   | "online"
@@ -33,16 +35,12 @@ export interface ScanRecord {
   completed_at: string;
   version: string;
   passed: boolean;
-  error: string | null;
-  server_fqdn: string | null;
-  server_ip: string | null;
   download_throughput: number | null;
   download_latency: number | null;
   download_retransmission: number | null;
   upload_throughput: number | null;
   upload_latency: number | null;
-  interface: string | null;
-  link_type: string | null;
+  link_type: LinkType | null;
   link_speed_mbps: number | null;
 }
 
@@ -55,7 +53,7 @@ export interface PingRecord {
   target: PingTarget;
   received: boolean;
   rtt_ms: number | null;
-  output: string | null;
+  ran: boolean;
 }
 
 export interface DnsLookupRecord {
@@ -64,10 +62,9 @@ export interface DnsLookupRecord {
   boot_id: string;
   uptime: number;
   version: string;
-  name: string;
+  name: DnsTarget;
   resolved: boolean;
   rtt_ms: number | null;
-  error: string | null;
 }
 
 export interface IngestBatch {
@@ -133,13 +130,14 @@ export function hashToken(raw: string): string {
   return createHash("sha256").update(raw, "utf8").digest("hex");
 }
 
+/**
+ * Compares two secrets in constant time without leaking their lengths by
+ * hashing both values with SHA-256 first.
+ */
 export function constantTimeEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) {
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
+  const hashA = createHash("sha256").update(a, "utf8").digest();
+  const hashB = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(hashA, hashB);
 }
 
 export function extractBearerToken(authorization: string | null): string | null {
@@ -156,16 +154,6 @@ export function deriveBoxStatus(
   const lastMs = Date.parse(lastSeenAt);
   if (!Number.isFinite(lastMs)) return "waiting";
   return now.getTime() - lastMs <= ONLINE_WINDOW_MS ? "online" : "offline";
-}
-
-function pingRan(ping: PingRecord): boolean {
-  if (ping.received || ping.output === null) return true;
-  const out = ping.output.toLowerCase();
-  return (
-    out === "no reply" ||
-    out.includes("unreachable") ||
-    out.includes("packets transmitted")
-  );
 }
 
 interface RoundAgg {
@@ -186,12 +174,15 @@ interface RoundAgg {
  *   - Groups observations by (boot_id, uptime).
  *   - Reconstructs true timestamps for unsynchronized rounds from the latest
  *     clock-synchronized round in the same boot session.
+ *   - When cutoffMs is provided, excludes rounds whose reconstructed timestamp
+ *     falls before cutoffMs so window_days is respected accurately.
  *   - Separates online, DNS outage, ISP outage, router unreachable, and ping error.
  *   - Never merges stretches across different boot_ids or gaps > 90 seconds.
  */
 export function summarizeReachability(
   pings: PingRecord[],
   dnsLookups: DnsLookupRecord[],
+  cutoffMs?: number,
 ): ReachabilitySummary {
   const roundMap = new Map<string, RoundAgg>();
   const keyOf = (bootId: string, uptime: number) => `${bootId}\0${uptime}`;
@@ -223,7 +214,7 @@ export function summarizeReachability(
     } else if (p.received) {
       agg.internetAnswered = true;
     }
-    if (pingRan(p)) agg.ran = true;
+    if (p.ran || p.received) agg.ran = true;
   }
 
   for (const d of dnsLookups) {
@@ -245,9 +236,17 @@ export function summarizeReachability(
     }
   }
 
-  // Group rounds by boot_id and sort chronologically within each boot.
+  // Group rounds by boot_id, filtering out rounds before cutoffMs once true
+  // timestamps are reconstructed.
   const byBoot = new Map<string, RoundAgg[]>();
+  let includedRounds = 0;
   for (const r of roundMap.values()) {
+    const bootAnchor = bootStartedSec.get(r.boot_id)?.startedSec ?? null;
+    if (cutoffMs !== undefined && bootAnchor !== null) {
+      const trueMs = (bootAnchor + r.uptime) * 1000;
+      if (trueMs < cutoffMs) continue;
+    }
+    includedRounds += 1;
     let list = byBoot.get(r.boot_id);
     if (!list) {
       list = [];
@@ -359,14 +358,15 @@ export function summarizeReachability(
     return a.boot_id.localeCompare(b.boot_id);
   });
 
-  const totalRounds = roundMap.size;
+  // Exclude ping_error ("nothing was measured") from the uptime denominator.
+  const measuredRounds = includedRounds - counts.ping_error;
   const uptimePct =
-    totalRounds === 0
+    measuredRounds === 0
       ? null
-      : Math.round((counts.online / totalRounds) * 10000) / 100;
+      : Math.round((counts.online / measuredRounds) * 10000) / 100;
 
   return {
-    total_rounds: totalRounds,
+    total_rounds: includedRounds,
     online_rounds: counts.online,
     isp_outage_rounds: counts.isp_outage,
     router_unreachable_rounds: counts.router_unreachable,

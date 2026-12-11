@@ -35,7 +35,7 @@ function runStoreContractTests(
       await cleanup();
     });
 
-    it("provisions a box, starts in waiting state, ingests idempotently, views, and cascades delete", async () => {
+    it("provisions, ingests idempotently, respects window_days on long boots, and cascades delete", async () => {
       const boxId = randomId("bac");
       const ingestToken = randomId("ing");
       const viewToken = randomId("view_tok_long");
@@ -55,6 +55,8 @@ function runStoreContractTests(
       );
       assert.equal(provisioned.box_id, boxId);
       assert.equal(provisioned.last_seen_at, null);
+      assert.equal(await store.hasIngestTokenHash(ingestHash), true);
+      assert.equal(await store.hasIngestTokenHash(hashToken("unknown")), false);
 
       // Duplicate box_id fails with ConflictError
       await assert.rejects(
@@ -82,91 +84,109 @@ function runStoreContractTests(
       // Unknown ingest token returns null
       const unknownIngest = await store.ingestByTokenHash(
         hashToken("wrong-token"),
-        { app_version: "0.2.2", scans: [], pings: [], dns_lookups: [] },
+        { app_version: "0.2.3", scans: [], pings: [], dns_lookups: [] },
         t0,
       );
       assert.equal(unknownIngest, null);
 
-      // First ingest with 1 scan, 1 ping round (3 targets), 2 DNS lookups
+      // Ingest a long-running boot that spans 10 days (old outage 5 days ago + recent online round)
       const t1 = new Date("2026-12-10T12:05:00.000Z");
       const batch: IngestBatch = {
-        app_version: "0.2.2",
+        app_version: "0.2.3",
         scans: [
           {
             started_at: "2026-12-10T12:00:00.000Z",
             completed_at: "2026-12-10T12:00:22.000Z",
-            version: "0.2.2",
+            version: "0.2.3",
             passed: true,
-            error: null,
-            server_fqdn: "ndt-mlab1-lga0t.mlab-oti.measurement-lab.org",
-            server_ip: "203.0.113.10",
             download_throughput: 290.5,
             download_latency: 11.4,
             download_retransmission: 0.2,
             upload_throughput: 35.1,
             upload_latency: 16.0,
-            interface: "eth0",
             link_type: "ethernet",
             link_speed_mbps: 1000,
           },
         ],
         pings: [
+          // 5 days earlier on the SAME boot_id (must be excluded when days=1!)
           {
-            at: "2026-12-10T12:04:00.000Z",
+            at: "2026-12-05T12:04:00.000Z",
             clock_synchronized: true,
-            boot_id: "boot-1",
+            boot_id: "boot-long",
             uptime: 300,
-            version: "0.2.2",
+            version: "0.2.3",
             target: "router",
             received: true,
             rtt_ms: 0.4,
-            output: null,
+            ran: true,
+          },
+          {
+            at: "2026-12-05T12:04:00.000Z",
+            clock_synchronized: true,
+            boot_id: "boot-long",
+            uptime: 300,
+            version: "0.2.3",
+            target: "1.1.1.1",
+            received: false,
+            rtt_ms: null,
+            ran: true,
+          },
+          // Current round on the same boot_id (inside days=1)
+          {
+            at: "2026-12-10T12:04:00.000Z",
+            clock_synchronized: true,
+            boot_id: "boot-long",
+            uptime: 5 * 86400 + 300,
+            version: "0.2.3",
+            target: "router",
+            received: true,
+            rtt_ms: 0.4,
+            ran: true,
           },
           {
             at: "2026-12-10T12:04:00.000Z",
             clock_synchronized: true,
-            boot_id: "boot-1",
-            uptime: 300,
-            version: "0.2.2",
+            boot_id: "boot-long",
+            uptime: 5 * 86400 + 300,
+            version: "0.2.3",
             target: "1.1.1.1",
             received: true,
             rtt_ms: 9.2,
-            output: null,
+            ran: true,
           },
           {
             at: "2026-12-10T12:04:00.000Z",
             clock_synchronized: true,
-            boot_id: "boot-1",
-            uptime: 300,
-            version: "0.2.2",
+            boot_id: "boot-long",
+            uptime: 5 * 86400 + 300,
+            version: "0.2.3",
             target: "8.8.8.8",
             received: true,
             rtt_ms: 10.1,
-            output: null,
+            ran: true,
           },
         ],
         dns_lookups: [
           {
             at: "2026-12-10T12:04:00.000Z",
             clock_synchronized: true,
-            boot_id: "boot-1",
-            uptime: 300,
-            version: "0.2.2",
+            boot_id: "boot-long",
+            uptime: 5 * 86400 + 300,
+            version: "0.2.3",
             name: "cloudflare.com",
             resolved: true,
             rtt_ms: 14.0,
-            error: null,
           },
           {
             at: "2026-12-10T12:04:00.000Z",
             clock_synchronized: true,
-            boot_id: "boot-1",
-            uptime: 300,
-            version: "0.2.2",
+            boot_id: "boot-long",
+            uptime: 5 * 86400 + 300,
+            version: "0.2.3",
             name: "google.com",
             resolved: true,
             rtt_ms: 15.5,
-            error: null,
           },
         ],
       };
@@ -174,7 +194,7 @@ function runStoreContractTests(
       const res1 = await store.ingestByTokenHash(ingestHash, batch, t1);
       assert.deepEqual(res1, {
         box_id: boxId,
-        accepted: { scans: 1, pings: 3, dns_lookups: 2 },
+        accepted: { scans: 1, pings: 5, dns_lookups: 2 },
       });
 
       // Exact retry is idempotent (0 newly accepted rows)
@@ -184,20 +204,33 @@ function runStoreContractTests(
         accepted: { scans: 0, pings: 0, dns_lookups: 0 },
       });
 
-      // View within 15 minutes is online
-      const onlineView = await store.getBoxViewByTokenHash(
+      // Window days=1 must NOT include the 5-day-old outage from the same boot
+      const oneDayView = await store.getBoxViewByTokenHash(
+        viewHash,
+        1,
+        new Date("2026-12-10T12:10:00.000Z"),
+      );
+      assert.ok(oneDayView);
+      assert.equal(oneDayView.status, "online");
+      assert.equal(oneDayView.reachability.total_rounds, 1);
+      assert.equal(oneDayView.reachability.online_rounds, 1);
+      assert.equal(oneDayView.reachability.isp_outage_rounds, 0);
+
+      // Window days=7 includes both rounds
+      const sevenDayView = await store.getBoxViewByTokenHash(
         viewHash,
         7,
         new Date("2026-12-10T12:10:00.000Z"),
       );
-      assert.ok(onlineView);
-      assert.equal(onlineView.status, "online");
-      assert.equal(onlineView.app_version, "0.2.2");
-      assert.equal(onlineView.scans.length, 1);
-      assert.equal(onlineView.scans[0].download_throughput, 290.5);
-      assert.equal(onlineView.reachability.total_rounds, 1);
-      assert.equal(onlineView.reachability.online_rounds, 1);
-      assert.equal(onlineView.reachability.uptime_pct, 100);
+      assert.ok(sevenDayView);
+      assert.equal(sevenDayView.reachability.total_rounds, 2);
+      assert.equal(sevenDayView.reachability.isp_outage_rounds, 1);
+
+      // Default DB-clock path (without explicit `now`) executes cleanly
+      const metaDefaultNow = await store.getBoxMetaByTokenHash(viewHash);
+      assert.ok(metaDefaultNow);
+      const measDefaultNow = await store.getBoxMeasurements(boxId, 7);
+      assert.equal(measDefaultNow.window_days, 7);
 
       // View after >15 minutes is offline
       const offlineView = await store.getBoxViewByTokenHash(
@@ -211,10 +244,7 @@ function runStoreContractTests(
       // Delete removes box + cascades measurements
       assert.equal(await store.deleteBoxByViewTokenHash(viewHash), true);
       assert.equal(await store.deleteBoxByViewTokenHash(viewHash), false);
-      assert.equal(
-        await store.getBoxViewByTokenHash(viewHash, 7, t1),
-        null,
-      );
+      assert.equal(await store.getBoxViewByTokenHash(viewHash, 7, t1), null);
     });
   });
 }

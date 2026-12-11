@@ -17,6 +17,7 @@ export class ConflictError extends Error {
 
 export interface MeasurementsStore {
   provisionBox(input: ProvisionBoxInput, now?: Date): Promise<BoxRecord>;
+  hasIngestTokenHash(ingestTokenHash: string): Promise<boolean>;
   ingestByTokenHash(
     ingestTokenHash: string,
     batch: IngestBatch,
