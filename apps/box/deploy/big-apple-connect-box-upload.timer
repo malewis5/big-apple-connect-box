@@ -1,0 +1,13 @@
+[Unit]
+Description=Upload new measurements every 5 minutes
+Documentation=https://github.com/malewis5/big-apple-connect-box
+
+[Timer]
+# Check in quickly after boot so the resident QR setup page turns online fast,
+# then flush new pings, DNS lookups, and scans every 5 minutes.
+OnBootSec=45s
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,35 @@
+[Unit]
+Description=Big Apple Connect Box: upload PII-stripped measurements
+Documentation=https://github.com/malewis5/big-apple-connect-box
+
+# Wait for the network, not time-sync.target: bearer auth works on first boot
+# even before NTP finishes, so a newly plugged-in box checks in right away.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/big-apple-connect-box upload
+
+# Its own account, with nothing else on the system writable.
+User=big-apple-connect-box
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+RestrictNamespaces=true
+PrivateDevices=true
+CapabilityBoundingSet=
+LockPersonality=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+InaccessiblePaths=-/boot
+
+# Reads upload.json and monthly databases, and updates upload-state.json on /data.
+WorkingDirectory=/data/big-apple-connect-box
+ReadWritePaths=/data/big-apple-connect-box
+UMask=0077
+
+LimitFSIZE=512M
+TimeoutStartSec=2min

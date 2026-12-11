@@ -194,10 +194,12 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 		"big-apple-connect-box.timer",
 		"big-apple-connect-box-ping.service",
 		"big-apple-connect-box-ping.timer",
+		"big-apple-connect-box-upload.service",
+		"big-apple-connect-box-upload.timer",
 	} {
 		assertSymlink(t, filepath.Join(env.root, "etc/systemd/system", unit), "/usr/lib/big-apple-connect-box/"+unit)
 	}
-	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer"} {
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer", "big-apple-connect-box-upload.timer"} {
 		assertSymlink(t, filepath.Join(env.root, "etc/systemd/system/timers.target.wants", timer), "/usr/lib/big-apple-connect-box/"+timer)
 	}
 	assertSymlink(t,
@@ -227,7 +229,7 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 			restarted = line
 		}
 	}
-	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer"} {
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer", "big-apple-connect-box-upload.timer"} {
 		if !strings.Contains(restarted, timer) {
 			t.Errorf("expected %q in restart call %q (all calls:\n%s)", timer, restarted, calls)
 		}
