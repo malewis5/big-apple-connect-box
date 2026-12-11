@@ -2,7 +2,8 @@
 // then an upload) and saves M-Lab's summary of it to the monthly database. Run as
 // "big-apple-connect-box ping", it instead pings the router and the internet
 // once each, runs DNS lookups, and saves what came back. "big-apple-connect-box
-// version" prints the build version.
+// upload" uploads new PII-stripped measurements when upload.json is present.
+// "big-apple-connect-box version" prints the build version.
 package main
 
 import (
@@ -37,9 +38,9 @@ func main() {
 }
 
 // start does what the arguments ask for: a scan when there are none, a round
-// of pings and DNS lookups for "ping", and the build version for "version".
-// Anything else is an error, so that a mistyped argument never runs a speed
-// test.
+// of pings and DNS lookups for "ping", a batch upload for "upload", and the
+// build version for "version". Anything else is an error, so that a mistyped
+// argument never runs a speed test.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
@@ -49,8 +50,10 @@ func start(args []string) error {
 		return nil
 	case len(args) == 1 && args[0] == "ping":
 		return runPings(".", system{})
+	case len(args) == 1 && args[0] == "upload":
+		return runUpload(".", nil)
 	}
-	return errors.New("usage: big-apple-connect-box [ping | version]")
+	return errors.New("usage: big-apple-connect-box [ping | upload | version]")
 }
 
 // Don't spend household bandwidth on a speed test if we can't save it.

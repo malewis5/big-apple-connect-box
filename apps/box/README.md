@@ -18,6 +18,7 @@ quick-start download commands, see the [main README](../../README.md).
 ```sh
 ./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
 ./big-apple-connect-box ping   # run one round of pings + DNS lookups and save it locally
+./big-apple-connect-box upload # upload new PII-stripped measurements if upload.json is present
 ```
 
 Each invocation does one job and exits. Scheduling is handled by systemd timers
@@ -27,7 +28,7 @@ rather than a long-lived daemon.
 
 `deploy/install.sh` uses `/usr/lib/big-apple-connect-box` as the single source
 of truth, links `/usr/bin/big-apple-connect-box`, `sysusers.d`, `tmpfiles.d`,
-`sysctl.d`, and the four systemd unit files to it, creates one account
+`sysctl.d`, and the six systemd unit files to it, creates one account
 (`big-apple-connect-box`) that can't log in, and restarts the timers. When run
 from another directory (such as an unpacked release archive), it stages the
 files into `/usr/lib/big-apple-connect-box` first:
@@ -42,6 +43,13 @@ sudo sh install.sh
 - `big-apple-connect-box-ping.timer` runs a round of pings every minute from
   30 seconds after boot. It waits for neither, so time without a connection
   is recorded too.
+- `big-apple-connect-box-upload.timer` runs 45 seconds after boot and then
+  every 5 minutes. When `/data/big-apple-connect-box/upload.json` is present
+  (`{"endpoint":"https://.../api/v1/ingest","ingest_token":"..."}`), it
+  uploads new rows in batches while stripping `ClientIP`, M-Lab UUIDs,
+  local DNS `nameservers`, and router LAN IPs (normalized to `"router"`), and
+  tracks progress in `/data/big-apple-connect-box/upload-state.json`. When
+  `upload.json` is absent, it exits cleanly without making network calls.
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
 
@@ -54,9 +62,10 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   `big-apple-connect-box` binary and `deploy/` files directly into
   `/usr/lib/big-apple-connect-box`. The `ArtifactInstall_Leave_00_install`
   state script then runs `/usr/lib/big-apple-connect-box/install.sh` to wire
-  symlinks for `/usr/bin/big-apple-connect-box`, the four measurement systemd
-  units (`big-apple-connect-box.{service,timer}` and
-  `big-apple-connect-box-ping.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
+  symlinks for `/usr/bin/big-apple-connect-box`, the six systemd
+  units (`big-apple-connect-box.{service,timer}`,
+  `big-apple-connect-box-ping.{service,timer}`, and
+  `big-apple-connect-box-upload.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
   and `sysctl.d`, prune any symlinks from removed units, and restart the timers.
 - **Rollback:** if an upgrade rolls back, Mender restores the previous
   `/usr/lib/big-apple-connect-box` directory and the
