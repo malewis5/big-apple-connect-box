@@ -9,12 +9,24 @@ import {
   PostgresMeasurementsStore,
 } from "../lib/measurements/postgres-store.ts";
 import { renderBoxLabelSvg } from "../lib/measurements/qr.ts";
+import { ConflictError } from "../lib/measurements/store.ts";
 import { parseProvisionBox } from "../lib/measurements/validate.ts";
 
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
 const DEFAULT_SITE_URL = "https://www.bigappleconnect.com";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+/**
+ * Thrown only when the server or database definitively rejected registration
+ * without committing the box row, making it safe to delete local credentials.
+ */
+class DefinitiveRegistrationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DefinitiveRegistrationError";
+  }
+}
 
 function generateBoxId(): string {
   const bytes = randomBytes(8);
@@ -86,29 +98,33 @@ async function registerViaApi(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(payload),
+    redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`POST ${endpoint} failed (HTTP ${res.status}): ${text}`);
+    const message = `POST ${endpoint} failed (HTTP ${res.status}): ${text}`;
+    if (res.status >= 400 && res.status < 500) {
+      throw new DefinitiveRegistrationError(message);
+    }
+    throw new Error(message);
   }
 }
 
 async function registerViaDatabase(
   connectionString: string,
-  payload: {
-    box_id: string;
-    ingest_token_hash: string;
-    view_token_hash: string;
-    development: string | null;
-    isp: string | null;
-  },
+  payload: ProvisionBoxInput,
 ): Promise<void> {
   const pool = new Pool({ connectionString });
   try {
     await applySchema(pool);
     const store = new PostgresMeasurementsStore(pool);
     await store.provisionBox(payload);
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      throw new DefinitiveRegistrationError(err.message);
+    }
+    throw err;
   } finally {
     await pool.end();
   }
@@ -145,14 +161,23 @@ async function main() {
     apiUrlObj = validateBaseUrl(values["api-url"], "--api-url");
   }
 
+  let dbTargetLabel: string | null = null;
   if (!values["dry-run"]) {
     if (apiUrlObj && !process.env.PROVISION_API_KEY) {
       throw new Error("PROVISION_API_KEY is required when using --api-url");
     }
-    if (!apiUrlObj && !process.env.DATABASE_URL) {
-      throw new Error(
-        "Set --api-url + PROVISION_API_KEY, set DATABASE_URL, or pass --dry-run",
-      );
+    if (!apiUrlObj) {
+      if (!process.env.DATABASE_URL) {
+        throw new Error(
+          "Set --api-url + PROVISION_API_KEY, set DATABASE_URL, or pass --dry-run",
+        );
+      }
+      try {
+        const dbUrl = new URL(process.env.DATABASE_URL);
+        dbTargetLabel = `${dbUrl.hostname}:${dbUrl.port || "5432"}${dbUrl.pathname}`;
+      } catch {
+        throw new Error("DATABASE_URL must be a valid postgres:// URL");
+      }
     }
   }
 
@@ -206,7 +231,9 @@ async function main() {
     throw err;
   }
 
-  // 3. Register remotely last; remove local files if registration fails.
+  // 3. Register remotely last. Delete local files ONLY on a definitive
+  // rejection (4xx / conflict); on timeouts, dropped connections, or 5xx,
+  // keep the files so a committed box never loses its only copy of the tokens.
   let targetDesc = "dry-run (not registered)";
   if (!values["dry-run"]) {
     try {
@@ -218,14 +245,19 @@ async function main() {
           registration,
         );
       } else {
-        const dbUrl = new URL(process.env.DATABASE_URL!);
-        targetDesc = `${dbUrl.hostname}:${dbUrl.port || "5432"}${dbUrl.pathname}`;
+        targetDesc = dbTargetLabel!;
         await registerViaDatabase(process.env.DATABASE_URL!, registration);
       }
     } catch (err) {
-      await rm(uploadPath, { force: true }).catch(() => {});
-      await rm(labelPath, { force: true }).catch(() => {});
-      throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof DefinitiveRegistrationError) {
+        await rm(uploadPath, { force: true }).catch(() => {});
+        await rm(labelPath, { force: true }).catch(() => {});
+        throw new Error(`Registration rejected for ${boxId}: ${msg}`);
+      }
+      throw new Error(
+        `Registration unconfirmed for ${boxId} (${msg}). Local credentials were kept at ${outDir} — verify whether ${boxId} was created before retrying.`,
+      );
     }
   }
 
