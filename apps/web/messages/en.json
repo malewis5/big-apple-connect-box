@@ -420,5 +420,98 @@
         }
       }
     }
+  },
+  "BoxPage": {
+    "title": "Your box",
+    "description": "Home internet speeds and outages from your Big Apple Connect Box.",
+    "checking": "Checking…",
+    "boxIdLabel": "Box",
+    "updated": "Updated {time}",
+    "refresh": "Refresh",
+    "refreshing": "Checking…",
+    "windowLabel": "Time range",
+    "windowError": "Could not load that range. Try again.",
+    "measurementsUnavailable": "Could not load measurements right now.",
+    "days7": "7 days",
+    "days14": "14 days",
+    "days30": "30 days",
+    "states": {
+      "online": {
+        "heading": "Connected"
+      },
+      "waiting": {
+        "heading": "Plug in your box",
+        "note": "This page updates on its own."
+      },
+      "offline": {
+        "heading": "Offline",
+        "note": "Check power and router cable."
+      },
+      "notFound": {
+        "heading": "Box not found",
+        "body": "Try scanning the QR code again."
+      },
+      "unavailable": {
+        "heading": "Try again in a minute",
+        "body": "We could not load your box right now."
+      },
+      "deleted": {
+        "heading": "Data deleted",
+        "body": "Unplug the box to stop future checks."
+      }
+    },
+    "setup": {
+      "steps": {
+        "power": "Plug in power",
+        "ethernet": "Plug the cable into your router",
+        "wait": "Wait about a minute"
+      }
+    },
+    "metrics": {
+      "download": "Download",
+      "upload": "Upload",
+      "outages": "Outages",
+      "mbps": "Mbps",
+      "noData": "—",
+      "noDataSpoken": "No data yet",
+      "noOutages": "None"
+    },
+    "units": {
+      "sec": "s",
+      "min": "min",
+      "hr": "hr"
+    },
+    "actions": {
+      "downloadCsv": "Save proof (CSV)",
+      "print": "Print"
+    },
+    "outages": {
+      "title": "Outages",
+      "empty": "No outages.",
+      "unsyncedTime": "Earlier",
+      "ispOutage": "Internet went out",
+      "dnsOutage": "Websites would not load",
+      "routerUnreachable": "Cable or router disconnected",
+      "pingError": "Check skipped"
+    },
+    "scans": {
+      "toggle": "Speed tests ({count})",
+      "when": "When",
+      "download": "Download",
+      "upload": "Upload",
+      "failed": "Failed"
+    },
+    "privacy": {
+      "deleteButton": "Delete data",
+      "confirmTitle": "Delete your data?",
+      "confirmPrompt": "This removes all saved results and turns off this link.",
+      "confirmButton": "Delete",
+      "cancelButton": "Cancel",
+      "deleting": "Deleting…",
+      "deleteError": "Could not delete. Try again."
+    },
+    "help": {
+      "linkLabel": "Need help?"
+    }
   }
 }
