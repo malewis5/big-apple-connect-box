@@ -4,6 +4,10 @@
 # Local bench provisioning artifacts (contains per-box upload.json tokens!)
 provisioned/
 
+# Golden Pi image build cache and output images (contains Mender tenant token!)
+image/.cache/
+image/out/
+
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
 .env*
 !.env.example

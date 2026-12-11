@@ -1,0 +1,79 @@
+# Mender conversion configuration for Big Apple Connect resident Raspberry Pi 5 boxes.
+#
+# Audited public policy:
+# - Matches the device type published by .github/workflows/release.yml (-t raspberrypi5).
+# - Installs ONLY the core Mender update client (mender-client4 / mender-auth / mender-update).
+# - Explicitly disables mender-connect (Remote Terminal / File Transfer / Port Forward),
+#   mender-configure, and docker-compose add-ons.
+# - Keeps the golden image free of per-box secrets, SSH host keys, Wi-Fi configs, and machine-id.
+
+MENDER_DEVICE_TYPE="raspberrypi5"
+
+# Core Mender client only; no remote-shell / troubleshooting add-ons.
+MENDER_CLIENT_INSTALL="y"
+MENDER_CLIENT_VERSION="auto"
+MENDER_ADDON_CONNECT_INSTALL="n"
+MENDER_ADDON_CONFIGURE_INSTALL="n"
+MENDER_DOCKER_COMPOSE_INSTALL="n"
+
+# 4 GiB base image fits any 8+ GB SD card; /data grows automatically on first boot.
+MENDER_STORAGE_TOTAL_SIZE_MB="4096"
+MENDER_DATA_PART_SIZE_MB="256"
+MENDER_DATA_PART_GROWFS="y"
+
+# Hardening hook run after package installation, before applying the rootfs overlay.
+function bac_harden_resident_rootfs() {
+    log_info "Verifying mender-connect is not installed in resident rootfs"
+    for forbidden in \
+        work/rootfs/usr/bin/mender-connect \
+        work/rootfs/lib/systemd/system/mender-connect.service \
+        work/rootfs/usr/lib/systemd/system/mender-connect.service; do
+        if [ -e "$forbidden" ] || [ -L "$forbidden" ]; then
+            log_fatal "Refusing to build resident image: found forbidden $forbidden"
+        fi
+    done
+
+    log_info "Cleaning per-device state so every flashed box boots with a fresh identity"
+    sudo rm -f work/rootfs/etc/.updated
+    sudo rm -f work/rootfs/etc/ssh/ssh_host_*
+    sudo rm -rf work/rootfs/etc/NetworkManager/system-connections/*
+    if [ -d work/rootfs/var/log ]; then
+        sudo find work/rootfs/var/log -type f -delete
+    fi
+    printf 'uninitialized\n' | sudo tee work/rootfs/etc/machine-id >/dev/null
+    sudo chmod 444 work/rootfs/etc/machine-id
+}
+
+# Post-overlay verification and permission lock-down hook.
+function bac_lock_mender_permissions() {
+    log_info "Locking ownership and permissions on resident Mender and box files"
+    sudo chown -R 0:0 work/rootfs/etc/mender
+    sudo chmod 600 work/rootfs/etc/mender/mender.conf
+    sudo chmod 600 work/rootfs/etc/mender/mender-connect.conf
+    sudo chmod 644 work/rootfs/etc/mender/artifact-verify-key.pem
+
+    sudo chown -R 0:0 work/rootfs/usr/lib/big-apple-connect-box
+    sudo chown -h 0:0 \
+        work/rootfs/usr/bin/big-apple-connect-box \
+        work/rootfs/usr/lib/sysusers.d/big-apple-connect-box.conf \
+        work/rootfs/usr/lib/tmpfiles.d/big-apple-connect-box.conf \
+        work/rootfs/usr/lib/sysctl.d/big-apple-connect-box.conf \
+        work/rootfs/etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service
+    sudo chown -h 0:0 \
+        work/rootfs/etc/systemd/system/big-apple-connect-box* \
+        work/rootfs/etc/systemd/system/timers.target.wants/big-apple-connect-box*
+    sudo chown -R 0:0 \
+        work/rootfs/etc/systemd/system.conf.d/90-box-watchdog.conf \
+        work/rootfs/etc/systemd/journald.conf.d/90-box-storage.conf
+
+    # Fail closed if the overlay somehow left mender-connect unmasked or baked a per-box upload.json.
+    if [ "$(readlink work/rootfs/etc/systemd/system/mender-connect.service 2>/dev/null || true)" != "/dev/null" ]; then
+        log_fatal "Refusing to build resident image: mender-connect.service is not masked to /dev/null"
+    fi
+    if [ -e work/rootfs/data/big-apple-connect-box/upload.json ]; then
+        log_fatal "Refusing to build golden image: per-box upload.json must be stamped per card, not baked into golden image"
+    fi
+}
+
+USER_LOCAL_MODIFY_HOOKS+=(bac_harden_resident_rootfs)
+OVERLAY_MODIFY_HOOKS+=(bac_lock_mender_permissions)

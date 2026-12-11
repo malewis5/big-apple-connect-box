@@ -496,3 +496,36 @@ systemctl list-timers "$name.timer" "$name-ping.timer" --no-pager
 		t.Errorf("expected legacy timers restarted in:\n%s", calls)
 	}
 }
+
+func TestInstallOfflineDESTDIR(t *testing.T) {
+	destRoot := filepath.Join(t.TempDir(), "rootfs")
+	unpacked := filepath.Join(t.TempDir(), "unpacked")
+	stageReleaseDir(t, unpacked, "offline-golden-binary")
+
+	cmd := exec.Command("sh", filepath.Join(unpacked, "install.sh"))
+	// Deliberately omit systemd stubs from PATH to prove DESTDIR never runs live host systemd commands.
+	cmd.Env = []string{
+		"PATH=/usr/bin:/bin",
+		"DESTDIR=" + destRoot,
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("DESTDIR install.sh failed: %v\n%s", err, out)
+	}
+
+	dest := filepath.Join(destRoot, "usr/lib/big-apple-connect-box")
+	assertMode(t, dest, 0o755)
+	assertMode(t, filepath.Join(dest, "big-apple-connect-box"), 0o755)
+	assertMode(t, filepath.Join(dest, "install.sh"), 0o755)
+	assertSymlink(t, filepath.Join(destRoot, "usr/bin/big-apple-connect-box"), "/usr/lib/big-apple-connect-box/big-apple-connect-box")
+	assertSymlink(t, filepath.Join(destRoot, "usr/lib/sysusers.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/sysusers.conf")
+	assertSymlink(t, filepath.Join(destRoot, "usr/lib/tmpfiles.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/tmpfiles.conf")
+	assertSymlink(t, filepath.Join(destRoot, "usr/lib/sysctl.d/big-apple-connect-box.conf"), "/usr/lib/big-apple-connect-box/sysctl.conf")
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer", "big-apple-connect-box-upload.timer"} {
+		assertSymlink(t, filepath.Join(destRoot, "etc/systemd/system/timers.target.wants", timer), "/usr/lib/big-apple-connect-box/"+timer)
+	}
+	assertSymlink(t,
+		filepath.Join(destRoot, "etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service"),
+		"/usr/lib/systemd/system/systemd-time-wait-sync.service",
+	)
+}

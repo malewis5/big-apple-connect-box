@@ -34,3 +34,6 @@ jobs:
       - run: go vet ./...
       - run: go test -count=1 ./...
       - run: GOOS=linux GOARCH=arm64 go build -o /dev/null .
+      - name: Verify golden image overlay & stamping scripts
+        working-directory: .
+        run: sh image/test-overlay.sh

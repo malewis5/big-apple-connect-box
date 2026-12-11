@@ -12,7 +12,7 @@
 set -eu
 
 name=big-apple-connect-box
-root=${_BAC_TEST_ROOT:-}
+root=${DESTDIR:-${_BAC_TEST_ROOT:-}}
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 install -d -m 755 "$root/usr/lib"
 lib_dir=$(CDPATH= cd -- "$root/usr/lib" && pwd -P)
@@ -127,6 +127,12 @@ done
 
 # Hold time-sync.target until the clock has synced (speed tests wait for it; pings don't).
 ensure_link /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.target.wants/systemd-time-wait-sync.service"
+
+# When DESTDIR is set (offline golden-image / overlay build), stop here: the
+# target OS applies sysusers, tmpfiles, sysctl, and timer activation on boot.
+if [ -n "${DESTDIR:-}" ]; then
+	exit 0
+fi
 
 systemd-sysusers "$root/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "$root/usr/lib/tmpfiles.d/$name.conf"
