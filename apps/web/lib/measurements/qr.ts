@@ -163,7 +163,7 @@ function escapeXml(text: string): string {
 }
 
 function formatDisplayUrl(url: string): string {
-  return url.replace(/^https?:\/\/(?:www\.)?/i, "");
+  return url.replace(/^https?:\/\//i, "");
 }
 
 /**
