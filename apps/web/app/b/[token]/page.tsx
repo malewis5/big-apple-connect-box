@@ -8,6 +8,7 @@ import {
 } from "@/lib/measurements/validate";
 import { getContent, type Content } from "../../content";
 import { SiteFooter } from "../../info-page";
+import BoxDeletedGate from "./box-deleted-gate";
 import BoxStatusActions from "./box-status-actions";
 import DeleteBoxControl from "./delete-box-control";
 import MeasurementsPanel from "./measurements-panel";
@@ -24,11 +25,11 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-function formatShortTime(iso: string | null): string | null {
+function formatShortTime(iso: string | null, locale: string): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -67,7 +68,7 @@ export default async function ResidentBoxPage({
 }: {
   params: Promise<{ token: string }>;
 }) {
-  const { boxPage } = await getContent();
+  const { locale, boxPage } = await getContent();
 
   return (
     <div className="flex flex-1 flex-col bg-white text-zinc-900">
@@ -76,21 +77,26 @@ export default async function ResidentBoxPage({
         tabIndex={-1}
         className="mx-auto w-full max-w-2xl flex-1 space-y-10 px-6 pt-10 pb-24 outline-none sm:pt-16"
       >
-        <Suspense fallback={<BoxHeaderSkeleton label={boxPage.checking} />}>
-          <BoxSection params={params} labels={boxPage} />
-        </Suspense>
-
-        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-6 text-sm text-zinc-500 print:hidden">
-          <Suspense>
-            <BoxFootMeta params={params} labels={boxPage} />
+        <BoxDeletedGate
+          deletedHeading={boxPage.states.deleted.heading}
+          deletedBody={boxPage.states.deleted.body}
+        >
+          <Suspense fallback={<BoxHeaderSkeleton label={boxPage.checking} />}>
+            <BoxSection params={params} locale={locale} labels={boxPage} />
           </Suspense>
-          <a
-            href={boxPage.help.href}
-            className="text-zinc-600 underline underline-offset-4 hover:text-zinc-900"
-          >
-            {boxPage.help.linkLabel}
-          </a>
-        </footer>
+
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-6 text-sm text-zinc-600 print:hidden">
+            <Suspense fallback={<span className="h-9" />}>
+              <BoxFootMeta params={params} labels={boxPage} />
+            </Suspense>
+            <a
+              href={boxPage.help.href}
+              className="text-zinc-600 underline underline-offset-4 hover:text-zinc-900"
+            >
+              {boxPage.help.linkLabel}
+            </a>
+          </footer>
+        </BoxDeletedGate>
       </main>
       <Suspense>
         <SiteFooter />
@@ -101,9 +107,11 @@ export default async function ResidentBoxPage({
 
 async function BoxSection({
   params,
+  locale,
   labels,
 }: {
   params: Promise<{ token: string }>;
+  locale: string;
   labels: Content["boxPage"];
 }) {
   const { token } = await params;
@@ -142,19 +150,18 @@ async function BoxSection({
         : "bg-red-500 shadow-[0_0_0_5px_rgb(239_68_68/0.16)]";
 
   const heading = labels.states[meta.status].heading;
+  const formattedTime = formatShortTime(meta.last_seen_at, locale);
   const subtitleParts = [
     meta.development,
     formatIsp(meta.isp),
-    meta.last_seen_at
-      ? `${labels.updatedPrefix} ${formatShortTime(meta.last_seen_at)}`
-      : null,
+    formattedTime ? labels.updated(formattedTime) : null,
   ].filter(Boolean);
 
   return (
     <div className="space-y-10">
-      <section aria-live="polite" className="space-y-3">
+      <section className="space-y-3">
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+          <div aria-live="polite" className="flex items-center gap-3.5">
             <span
               className={`size-3 shrink-0 rounded-full ${dotColor}`}
               aria-hidden="true"
@@ -173,7 +180,7 @@ async function BoxSection({
         </div>
 
         {subtitleParts.length > 0 ? (
-          <p className="text-sm text-zinc-500">{subtitleParts.join(" · ")}</p>
+          <p className="text-sm text-zinc-600">{subtitleParts.join(" · ")}</p>
         ) : null}
 
         {meta.status === "offline" ? (
@@ -196,11 +203,16 @@ async function BoxSection({
               </li>
             ))}
           </ol>
-          <p className="text-sm text-zinc-500">{labels.states.waiting.note}</p>
+          <p className="text-sm text-zinc-600">{labels.states.waiting.note}</p>
         </section>
       ) : (
         <Suspense fallback={<MeasurementsSkeleton />}>
-          <BoxMeasurementsSection token={token} meta={meta} labels={labels} />
+          <BoxMeasurementsSection
+            token={token}
+            locale={locale}
+            meta={meta}
+            labels={labels}
+          />
         </Suspense>
       )}
     </div>
@@ -209,24 +221,56 @@ async function BoxSection({
 
 async function BoxMeasurementsSection({
   token,
+  locale,
   meta,
   labels,
 }: {
   token: string;
+  locale: string;
   meta: BoxMeta;
   labels: Content["boxPage"];
 }) {
   const store = getMeasurementsStore();
   if (!store) return null;
-  const measurements = await store.getBoxMeasurements(
-    meta.box_id,
-    DEFAULT_WINDOW_DAYS,
-  );
+  let measurements = null;
+  try {
+    measurements = await store.getBoxMeasurements(
+      meta.box_id,
+      DEFAULT_WINDOW_DAYS,
+    );
+  } catch {
+    measurements = null;
+  }
+
+  if (!measurements) {
+    return (
+      <p
+        role="status"
+        className="rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-4 text-sm text-zinc-600"
+      >
+        {labels.measurementsUnavailable}
+      </p>
+    );
+  }
+
   return (
     <MeasurementsPanel
       token={token}
+      locale={locale}
       initial={{ ...meta, ...measurements }}
-      labels={labels}
+      labels={{
+        boxIdLabel: labels.boxIdLabel,
+        windowLabel: labels.windowLabel,
+        windowError: labels.windowError,
+        days7: labels.days7,
+        days14: labels.days14,
+        days30: labels.days30,
+        metrics: labels.metrics,
+        units: labels.units,
+        actions: labels.actions,
+        outages: labels.outages,
+        scans: labels.scans,
+      }}
     />
   );
 }
@@ -244,14 +288,10 @@ async function BoxFootMeta({
 
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <span className="font-mono text-xs text-zinc-400">
+      <span className="font-mono text-xs text-zinc-600">
         {labels.boxIdLabel} {result.meta.box_id}
       </span>
-      <DeleteBoxControl
-        token={token}
-        labels={labels.privacy}
-        deletedLabels={labels.states.deleted}
-      />
+      <DeleteBoxControl token={token} labels={labels.privacy} />
     </div>
   );
 }
@@ -268,7 +308,7 @@ function BoxHeaderSkeleton({ label }: { label: string }) {
 function MeasurementsSkeleton() {
   return (
     <div className="space-y-8" aria-hidden="true">
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div
             key={i}

@@ -12,6 +12,7 @@ import {
 } from "../lib/measurements/postgres-store.ts";
 
 const DEFAULT_DB_URL = "postgres://localhost:5432/big_apple_connect_dev";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 interface DemoBoxSpec {
   box_id: string;
@@ -60,47 +61,46 @@ function makeRound(opts: {
       clock_synchronized: true,
       boot_id: opts.bootId,
       uptime: opts.uptime,
-      version: "0.2.2",
+      version: "0.2.3",
       target: "router",
       received: opts.router === "ok",
       rtt_ms: opts.router === "ok" ? 0.45 : null,
-      output: opts.router === "ok" ? null : "no reply",
+      ran: true,
     },
     {
       at,
       clock_synchronized: true,
       boot_id: opts.bootId,
       uptime: opts.uptime,
-      version: "0.2.2",
+      version: "0.2.3",
       target: "1.1.1.1",
       received: opts.internet === "ok",
       rtt_ms: opts.internet === "ok" ? 9.4 : null,
-      output: opts.internet === "ok" ? null : "no reply",
+      ran: true,
     },
     {
       at,
       clock_synchronized: true,
       boot_id: opts.bootId,
       uptime: opts.uptime,
-      version: "0.2.2",
+      version: "0.2.3",
       target: "8.8.8.8",
       received: opts.internet === "ok",
       rtt_ms: opts.internet === "ok" ? 10.8 : null,
-      output: opts.internet === "ok" ? null : "no reply",
+      ran: true,
     },
   ];
 
-  const dns: DnsLookupRecord[] = ["cloudflare.com", "google.com"].map(
+  const dns: DnsLookupRecord[] = (["cloudflare.com", "google.com"] as const).map(
     (name, idx) => ({
       at,
       clock_synchronized: true,
       boot_id: opts.bootId,
       uptime: opts.uptime,
-      version: "0.2.2",
+      version: "0.2.3",
       name,
       resolved: opts.internet === "ok" && opts.dnsOk,
       rtt_ms: opts.internet === "ok" && opts.dnsOk ? 13.5 + idx * 1.4 : null,
-      error: opts.internet === "ok" && opts.dnsOk ? null : "i/o timeout",
     }),
   );
 
@@ -109,29 +109,28 @@ function makeRound(opts: {
 
 function buildOnlineBatch(now: Date): IngestBatch {
   const scans: ScanRecord[] = [];
-  // 24 scans (~every 6 hours over 6 days), with an evening congestion dip and 1 failed test
   for (let i = 23; i >= 0; i -= 1) {
     const startedMs = now.getTime() - (i * 6 + 0.5) * 3600 * 1000;
     const completedMs = startedMs + 22_400;
     const isFailed = i === 11;
     const isCongested = i === 3 || i === 7 || i === 15;
-    const dl = isFailed ? null : isCongested ? 48.2 + (i % 7) : 272.5 + (i % 5) * 8.4;
+    const dl = isFailed
+      ? null
+      : isCongested
+        ? 48.2 + (i % 7)
+        : 272.5 + (i % 5) * 8.4;
     const ul = isFailed ? null : isCongested ? 11.4 : 33.8 + (i % 4) * 1.2;
 
     scans.push({
       started_at: new Date(startedMs).toISOString(),
       completed_at: new Date(completedMs).toISOString(),
-      version: "0.2.2",
+      version: "0.2.3",
       passed: !isFailed,
-      error: isFailed ? "download: context deadline exceeded" : null,
-      server_fqdn: "ndt-mlab1-lga0t.mlab-oti.measurement-lab.org",
-      server_ip: "203.0.113.10",
       download_throughput: dl,
       download_latency: isFailed ? null : isCongested ? 41.2 : 12.1 + (i % 3),
       download_retransmission: isFailed ? null : isCongested ? 3.8 : 0.25,
       upload_throughput: ul,
       upload_latency: isFailed ? null : isCongested ? 54.0 : 17.5,
-      interface: "eth0",
       link_type: "ethernet",
       link_speed_mbps: 1000,
     });
@@ -140,14 +139,10 @@ function buildOnlineBatch(now: Date): IngestBatch {
   const pings: PingRecord[] = [];
   const dns_lookups: DnsLookupRecord[] = [];
   const bootId = "demo-boot-online-01";
-  // 120 minute-by-minute rounds ending 2 minutes ago
   const bootStartMs = now.getTime() - 122 * 60 * 1000;
 
   for (let m = 0; m < 120; m += 1) {
     const uptime = (m + 1) * 60;
-    // Rounds 30..43: 14-min ISP outage
-    // Rounds 70..72: 3-min DNS outage
-    // Rounds 90..91: 2-min router unreachable
     const isIspOutage = m >= 30 && m < 44;
     const isDnsOutage = m >= 70 && m < 73;
     const isRouterDown = m >= 90 && m < 92;
@@ -164,7 +159,7 @@ function buildOnlineBatch(now: Date): IngestBatch {
     dns_lookups.push(...r.dns);
   }
 
-  return { app_version: "0.2.2", scans, pings, dns_lookups };
+  return { app_version: "0.2.3", scans, pings, dns_lookups };
 }
 
 function buildOfflineBatch(now: Date): IngestBatch {
@@ -175,17 +170,13 @@ function buildOfflineBatch(now: Date): IngestBatch {
     scans.push({
       started_at: new Date(startedMs).toISOString(),
       completed_at: new Date(startedMs + 21_800).toISOString(),
-      version: "0.2.1",
+      version: "0.2.3",
       passed: true,
-      error: null,
-      server_fqdn: "ndt-mlab2-lga0t.mlab-oti.measurement-lab.org",
-      server_ip: "203.0.113.11",
       download_throughput: 192.4 + (i % 4) * 9.1,
       download_latency: 15.2,
       download_retransmission: 0.4,
       upload_throughput: 11.2,
       upload_latency: 24.1,
-      interface: "eth0",
       link_type: "ethernet",
       link_speed_mbps: 1000,
     });
@@ -210,17 +201,34 @@ function buildOfflineBatch(now: Date): IngestBatch {
     dns_lookups.push(...r.dns);
   }
 
-  return { app_version: "0.2.1", scans, pings, dns_lookups };
+  return { app_version: "0.2.3", scans, pings, dns_lookups };
+}
+
+function describeDatabaseTarget(connectionString: string): {
+  host: string;
+  label: string;
+} {
+  const parsed = new URL(connectionString);
+  const host = parsed.hostname || "localhost";
+  const dbName = parsed.pathname.replace(/^\//, "") || "postgres";
+  return { host, label: `${host}:${parsed.port || "5432"}/${dbName}` };
 }
 
 async function main() {
   const connectionString = process.env.DATABASE_URL ?? DEFAULT_DB_URL;
+  const { host, label } = describeDatabaseTarget(connectionString);
+  const force = process.argv.includes("--force");
+  if (!LOCAL_HOSTS.has(host) && !force) {
+    throw new Error(
+      `Refusing to seed non-local database (${label}). Pass --force to override.`,
+    );
+  }
+
   const pool = new Pool({ connectionString });
   try {
     await applySchema(pool);
     const store = new PostgresMeasurementsStore(pool);
 
-    // Clear prior demo boxes for a clean idempotent re-seed
     await pool.query("DELETE FROM boxes WHERE box_id = ANY($1::text[])", [
       DEMO_BOXES.map((b) => b.box_id),
     ]);
@@ -250,7 +258,7 @@ async function main() {
       new Date(now.getTime() - 4 * 3600 * 1000),
     );
 
-    console.log(`Seeded ${connectionString}`);
+    console.log(`Seeded ${label}`);
     console.log("  bac_demo_online :", onlineRes?.accepted);
     console.log("  bac_demo_offline:", offlineRes?.accepted);
     console.log("  bac_demo_waiting: waiting (0 rows)");

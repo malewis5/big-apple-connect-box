@@ -65,6 +65,10 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     return { ...record };
   }
 
+  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
+    return this.byIngestHash.has(ingestTokenHash);
+  }
+
   async ingestByTokenHash(
     ingestTokenHash: string,
     batch: IngestBatch,
@@ -101,7 +105,10 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       }
     }
 
-    entry.record.last_seen_at = now.toISOString();
+    const nowIso = now.toISOString();
+    if (!entry.record.last_seen_at || nowIso > entry.record.last_seen_at) {
+      entry.record.last_seen_at = nowIso;
+    }
     if (batch.app_version !== null) {
       entry.record.app_version = batch.app_version;
     }
@@ -157,8 +164,9 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       .slice(0, 500)
       .map((s) => ({ ...s }));
 
-    // Include any boot session that had at least one ping inside the window so
-    // pre-NTP rounds from that same boot can still be reconstructed accurately.
+    // Include in-window rows plus only unsynchronized rows from boots active
+    // in the window (so pre-NTP rounds can be reconstructed without pulling
+    // months of historical synchronized rows).
     const recentBoots = new Set<string>();
     for (const p of entry.pings.values()) {
       if (Date.parse(p.at) >= cutoffMs) {
@@ -167,17 +175,25 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     }
 
     const pings = [...entry.pings.values()]
-      .filter((p) => Date.parse(p.at) >= cutoffMs || recentBoots.has(p.boot_id))
+      .filter(
+        (p) =>
+          Date.parse(p.at) >= cutoffMs ||
+          (!p.clock_synchronized && recentBoots.has(p.boot_id)),
+      )
       .map((p) => ({ ...p }));
 
     const dnsLookups = [...entry.dnsLookups.values()]
-      .filter((d) => Date.parse(d.at) >= cutoffMs || recentBoots.has(d.boot_id))
+      .filter(
+        (d) =>
+          Date.parse(d.at) >= cutoffMs ||
+          (!d.clock_synchronized && recentBoots.has(d.boot_id)),
+      )
       .map((d) => ({ ...d }));
 
     return {
       window_days: days,
       scans,
-      reachability: summarizeReachability(pings, dnsLookups),
+      reachability: summarizeReachability(pings, dnsLookups, cutoffMs),
     };
   }
 

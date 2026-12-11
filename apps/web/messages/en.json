@@ -424,12 +424,14 @@
   "BoxPage": {
     "title": "Your box",
     "description": "Home internet speeds and outages from your Big Apple Connect Box.",
-    "checking": "Checking...",
+    "checking": "Checking…",
     "boxIdLabel": "Box",
-    "updatedPrefix": "Updated",
+    "updated": "Updated {time}",
     "refresh": "Refresh",
-    "refreshing": "Checking...",
+    "refreshing": "Checking…",
     "windowLabel": "Time range",
+    "windowError": "Could not load that range. Try again.",
+    "measurementsUnavailable": "Could not load measurements right now.",
     "days7": "7 days",
     "days14": "14 days",
     "days30": "30 days",
@@ -471,7 +473,13 @@
       "outages": "Outages",
       "mbps": "Mbps",
       "noData": "—",
+      "noDataSpoken": "No data yet",
       "noOutages": "None"
+    },
+    "units": {
+      "sec": "s",
+      "min": "min",
+      "hr": "hr"
     },
     "actions": {
       "downloadCsv": "Save proof (CSV)",
@@ -487,7 +495,7 @@
       "pingError": "Check skipped"
     },
     "scans": {
-      "toggle": "Speed tests",
+      "toggle": "Speed tests ({count})",
       "when": "When",
       "download": "Download",
       "upload": "Upload",
@@ -499,7 +507,7 @@
       "confirmPrompt": "This removes all saved results and turns off this link.",
       "confirmButton": "Delete",
       "cancelButton": "Cancel",
-      "deleting": "Deleting...",
+      "deleting": "Deleting…",
       "deleteError": "Could not delete. Try again."
     },
     "help": {

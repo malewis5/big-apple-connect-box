@@ -26,25 +26,49 @@ class PayloadTooLargeError extends Error {
   }
 }
 
+class UnsupportedMediaTypeError extends Error {
+  constructor() {
+    super("Content-Type must be application/json");
+    this.name = "UnsupportedMediaTypeError";
+  }
+}
+
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
 };
 
-function jsonResponse(body: unknown, status: number): Response {
-  return Response.json(body, { status, headers: NO_STORE_HEADERS });
+function jsonResponse(
+  body: unknown,
+  status: number,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return Response.json(body, {
+    status,
+    headers: { ...NO_STORE_HEADERS, ...extraHeaders },
+  });
 }
 
-function errorResponse(message: string, status: number): Response {
-  return jsonResponse({ error: message }, status);
+function errorResponse(
+  message: string,
+  status: number,
+  extraHeaders?: Record<string, string>,
+): Response {
+  return jsonResponse({ error: message }, status, extraHeaders);
+}
+
+function unauthorizedResponse(): Response {
+  return errorResponse("Unauthorized", 401, { "WWW-Authenticate": "Bearer" });
+}
+
+function isJsonMediaType(header: string | null): boolean {
+  if (!header) return false;
+  const mediaType = header.split(";")[0]?.trim().toLowerCase();
+  return mediaType === "application/json";
 }
 
 async function readJsonBody(request: Request): Promise<unknown> {
-  const contentType = request.headers.get("content-type") ?? "";
-  if (
-    contentType &&
-    !contentType.toLowerCase().startsWith("application/json")
-  ) {
-    throw new ValidationError("Content-Type must be application/json");
+  if (!isJsonMediaType(request.headers.get("content-type"))) {
+    throw new UnsupportedMediaTypeError();
   }
 
   const contentLength = request.headers.get("content-length");
@@ -98,16 +122,17 @@ export async function handleProvisionBox(
   request: Request,
   ctx: HandlerContext,
 ): Promise<Response> {
-  if (!ctx.store) {
-    return errorResponse("Measurements database is not configured", 503);
-  }
   if (!ctx.provisionApiKey) {
     return errorResponse("Provisioning API is not configured", 503);
   }
 
   const bearer = extractBearerToken(request.headers.get("authorization"));
   if (!bearer || !constantTimeEquals(bearer, ctx.provisionApiKey)) {
-    return errorResponse("Unauthorized", 401);
+    return unauthorizedResponse();
+  }
+
+  if (!ctx.store) {
+    return errorResponse("Measurements database is not configured", 503);
   }
 
   try {
@@ -124,6 +149,9 @@ export async function handleProvisionBox(
       201,
     );
   } catch (err) {
+    if (err instanceof UnsupportedMediaTypeError) {
+      return errorResponse(err.message, 415);
+    }
     if (err instanceof PayloadTooLargeError) {
       return errorResponse(err.message, 413);
     }
@@ -133,7 +161,8 @@ export async function handleProvisionBox(
     if (err instanceof ConflictError) {
       return errorResponse(err.message, 409);
     }
-    throw err;
+    console.error("handleProvisionBox error:", err);
+    return errorResponse("Internal server error", 500);
   }
 }
 
@@ -147,7 +176,19 @@ export async function handleIngest(
 
   const bearer = extractBearerToken(request.headers.get("authorization"));
   if (!bearer) {
-    return errorResponse("Unauthorized", 401);
+    return unauthorizedResponse();
+  }
+
+  // Authenticate before reading or validating up to 512 KiB of request body.
+  const tokenHash = hashToken(bearer);
+  try {
+    const known = await ctx.store.hasIngestTokenHash(tokenHash);
+    if (!known) {
+      return unauthorizedResponse();
+    }
+  } catch (err) {
+    console.error("handleIngest auth lookup error:", err);
+    return errorResponse("Internal server error", 500);
   }
 
   let batch;
@@ -155,26 +196,33 @@ export async function handleIngest(
     const body = await readJsonBody(request);
     batch = parseIngestBatch(body);
   } catch (err) {
+    if (err instanceof UnsupportedMediaTypeError) {
+      return errorResponse(err.message, 415);
+    }
     if (err instanceof PayloadTooLargeError) {
       return errorResponse(err.message, 413);
     }
     if (err instanceof ValidationError) {
       return errorResponse(err.message, 400);
     }
-    throw err;
+    console.error("handleIngest parse error:", err);
+    return errorResponse("Internal server error", 500);
   }
 
-  const tokenHash = hashToken(bearer);
-  const result = await ctx.store.ingestByTokenHash(
-    tokenHash,
-    batch,
-    ctx.now?.(),
-  );
-  if (!result) {
-    return errorResponse("Unauthorized", 401);
+  try {
+    const result = await ctx.store.ingestByTokenHash(
+      tokenHash,
+      batch,
+      ctx.now?.(),
+    );
+    if (!result) {
+      return unauthorizedResponse();
+    }
+    return jsonResponse(result, 200);
+  } catch (err) {
+    console.error("handleIngest write error:", err);
+    return errorResponse("Internal server error", 500);
   }
-
-  return jsonResponse(result, 200);
 }
 
 export async function handleGetBoxView(
@@ -198,19 +246,24 @@ export async function handleGetBoxView(
     if (err instanceof ValidationError) {
       return errorResponse(err.message, 400);
     }
-    throw err;
+    console.error("handleGetBoxView parse error:", err);
+    return errorResponse("Internal server error", 500);
   }
 
-  const data = await ctx.store.getBoxViewByTokenHash(
-    hashToken(viewToken),
-    days,
-    ctx.now?.(),
-  );
-  if (!data) {
-    return errorResponse("Box not found", 404);
+  try {
+    const data = await ctx.store.getBoxViewByTokenHash(
+      hashToken(viewToken),
+      days,
+      ctx.now?.(),
+    );
+    if (!data) {
+      return errorResponse("Box not found", 404);
+    }
+    return jsonResponse(data, 200);
+  } catch (err) {
+    console.error("handleGetBoxView error:", err);
+    return errorResponse("Internal server error", 500);
   }
-
-  return jsonResponse(data, 200);
 }
 
 export async function handleDeleteBoxView(
@@ -225,12 +278,16 @@ export async function handleDeleteBoxView(
     return errorResponse("Box not found", 404);
   }
 
-  const deleted = await ctx.store.deleteBoxByViewTokenHash(
-    hashToken(viewToken),
-  );
-  if (!deleted) {
-    return errorResponse("Box not found", 404);
+  try {
+    const deleted = await ctx.store.deleteBoxByViewTokenHash(
+      hashToken(viewToken),
+    );
+    if (!deleted) {
+      return errorResponse("Box not found", 404);
+    }
+    return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
+  } catch (err) {
+    console.error("handleDeleteBoxView error:", err);
+    return errorResponse("Internal server error", 500);
   }
-
-  return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
 }

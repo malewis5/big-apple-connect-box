@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { hashToken } from "./model.ts";
 import {
   isValidViewToken,
+  MAX_LINK_SPEED_MBPS,
   MAX_SCANS_PER_BATCH,
   parseDaysParam,
   parseIngestBatch,
@@ -41,9 +42,17 @@ describe("parseProvisionBox", () => {
     );
   });
 
-  it("rejects invalid box_id characters", () => {
+  it("rejects invalid box_id, invalid isp, and NUL bytes", () => {
     assert.throws(
       () => parseProvisionBox({ ...valid, box_id: "aa:bb:cc:dd:ee:ff" }),
+      ValidationError,
+    );
+    assert.throws(
+      () => parseProvisionBox({ ...valid, isp: "Optimum Apt 4B" }),
+      ValidationError,
+    );
+    assert.throws(
+      () => parseProvisionBox({ ...valid, development: "Queens\0bridge" }),
       ValidationError,
     );
   });
@@ -53,17 +62,13 @@ describe("parseIngestBatch", () => {
   const validScan = {
     started_at: "2026-12-10T14:00:00.000Z",
     completed_at: "2026-12-10T14:00:22.410Z",
-    version: "0.2.2",
+    version: "0.2.3",
     passed: true,
-    error: null,
-    server_fqdn: "ndt-mlab1-lga0t.mlab-oti.measurement-lab.org",
-    server_ip: "203.0.113.10",
     download_throughput: 285.4,
     download_latency: 12.8,
     download_retransmission: 0.14,
     upload_throughput: 34.2,
     upload_latency: 18.1,
-    interface: "eth0",
     link_type: "ethernet",
     link_speed_mbps: 1000,
   };
@@ -73,11 +78,11 @@ describe("parseIngestBatch", () => {
     clock_synchronized: true,
     boot_id: "550e8400-e29b-41d4-a716-446655440000",
     uptime: 3600.5,
-    version: "0.2.2",
+    version: "0.2.3",
     target: "router",
     received: true,
     rtt_ms: 0.42,
-    output: null,
+    ran: true,
   };
 
   const validDns = {
@@ -85,17 +90,16 @@ describe("parseIngestBatch", () => {
     clock_synchronized: true,
     boot_id: "550e8400-e29b-41d4-a716-446655440000",
     uptime: 3600.5,
-    version: "0.2.2",
+    version: "0.2.3",
     name: "cloudflare.com",
     resolved: true,
     rtt_ms: 14.2,
-    error: null,
   };
 
   it("accepts an empty heartbeat batch", () => {
-    const parsed = parseIngestBatch({ app_version: "0.2.2" });
+    const parsed = parseIngestBatch({ app_version: "0.2.3" });
     assert.deepEqual(parsed, {
-      app_version: "0.2.2",
+      app_version: "0.2.3",
       scans: [],
       pings: [],
       dns_lookups: [],
@@ -104,7 +108,7 @@ describe("parseIngestBatch", () => {
 
   it("accepts a full valid batch", () => {
     const parsed = parseIngestBatch({
-      app_version: "0.2.2",
+      app_version: "0.2.3",
       scans: [validScan],
       pings: [validPing],
       dns_lookups: [validDns],
@@ -114,7 +118,7 @@ describe("parseIngestBatch", () => {
     assert.equal(parsed.dns_lookups.length, 1);
   });
 
-  it("rejects forbidden PII / M-Lab IP-linked fields", () => {
+  it("rejects all local-only / free-text / PII fields", () => {
     for (const forbidden of [
       { client_ip: "198.51.100.2" },
       { ClientIP: "198.51.100.2" },
@@ -122,6 +126,10 @@ describe("parseIngestBatch", () => {
       { DownloadUUID: "ndt-abc" },
       { upload_uuid: "ndt-def" },
       { UploadUUID: "ndt-def" },
+      { server_ip: "203.0.113.10" },
+      { server_fqdn: "ndt-mlab1.example.org" },
+      { interface: "enxb827eb123456" },
+      { error: "lookup failed on 192.168.1.1:53" },
     ]) {
       assert.throws(
         () => parseIngestBatch({ scans: [{ ...validScan, ...forbidden }] }),
@@ -133,18 +141,61 @@ describe("parseIngestBatch", () => {
     assert.throws(
       () =>
         parseIngestBatch({
-          dns_lookups: [{ ...validDns, nameservers: "192.168.1.1" }],
+          pings: [{ ...validPing, output: "ping not run: 192.168.1.1" }],
         }),
       (err) =>
         err instanceof ValidationError && err.message.includes("forbidden"),
     );
+
+    for (const forbidden of [
+      { nameservers: "192.168.1.1" },
+      { error: "lookup cloudflare.com on 192.168.1.1:53: i/o timeout" },
+    ]) {
+      assert.throws(
+        () => parseIngestBatch({ dns_lookups: [{ ...validDns, ...forbidden }] }),
+        (err) =>
+          err instanceof ValidationError && err.message.includes("forbidden"),
+      );
+    }
   });
 
-  it("rejects raw LAN IP addresses in ping targets", () => {
+  it("rejects non-enum ping targets, DNS names, and link types", () => {
+    assert.throws(
+      () => parseIngestBatch({ pings: [{ ...validPing, target: "192.168.1.1" }] }),
+      ValidationError,
+    );
+    assert.throws(
+      () => parseIngestBatch({ dns_lookups: [{ ...validDns, name: "example.com" }] }),
+      ValidationError,
+    );
+    assert.throws(
+      () => parseIngestBatch({ scans: [{ ...validScan, link_type: "enx123" }] }),
+      ValidationError,
+    );
+  });
+
+  it("rejects non-ISO timestamps, out-of-range years, NUL bytes, and overflowing ints", () => {
+    for (const badTs of [
+      "2026",
+      "Dec 10, 2026",
+      "2026-12-10T14:00:00",
+      "275000-01-01T00:00:00Z",
+    ]) {
+      assert.throws(
+        () => parseIngestBatch({ pings: [{ ...validPing, at: badTs }] }),
+        ValidationError,
+      );
+    }
+
+    assert.throws(
+      () => parseIngestBatch({ pings: [{ ...validPing, boot_id: "b\0id" }] }),
+      ValidationError,
+    );
+
     assert.throws(
       () =>
         parseIngestBatch({
-          pings: [{ ...validPing, target: "192.168.1.1" }],
+          scans: [{ ...validScan, link_speed_mbps: MAX_LINK_SPEED_MBPS + 1 }],
         }),
       ValidationError,
     );

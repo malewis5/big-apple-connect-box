@@ -1,22 +1,19 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { Content } from "../../content";
+import { useBoxDeleted } from "./box-deleted-gate";
 
 export default function DeleteBoxControl({
   token,
   labels,
-  deletedLabels,
 }: {
   token: string;
   labels: Content["boxPage"]["privacy"];
-  deletedLabels: Content["boxPage"]["states"]["deleted"];
 }) {
-  const router = useRouter();
+  const { markDeleted } = useBoxDeleted();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleted, setDeleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const openDialog = () => {
@@ -38,9 +35,8 @@ export default function DeleteBoxControl({
         cache: "no-store",
       });
       if (res.status === 204 || res.status === 404) {
-        setDeleted(true);
         dialogRef.current?.close();
-        router.refresh();
+        markDeleted();
         return;
       }
       setError(labels.deleteError);
@@ -51,20 +47,12 @@ export default function DeleteBoxControl({
     }
   };
 
-  if (deleted) {
-    return (
-      <span className="text-sm text-zinc-600">
-        {deletedLabels.heading}. {deletedLabels.body}
-      </span>
-    );
-  }
-
   return (
     <>
       <button
         type="button"
         onClick={openDialog}
-        className="inline-flex min-h-9 items-center rounded-full border border-red-200 bg-white px-3.5 py-1 text-sm font-medium text-red-700 transition hover:bg-red-50"
+        className="inline-flex min-h-11 items-center rounded-full border border-red-200 bg-white px-4 py-1.5 text-sm font-medium text-red-700 transition hover:bg-red-50"
       >
         {labels.deleteButton}
       </button>
@@ -90,14 +78,16 @@ export default function DeleteBoxControl({
           {labels.confirmPrompt}
         </p>
         {error ? (
-          <p className="mt-3 text-sm font-medium text-red-700">{error}</p>
+          <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+            {error}
+          </p>
         ) : null}
         <div className="mt-6 flex items-center justify-end gap-2">
           <button
             type="button"
             disabled={deleting}
             onClick={closeDialog}
-            className="inline-flex min-h-10 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-50"
           >
             {labels.cancelButton}
           </button>
@@ -105,7 +95,7 @@ export default function DeleteBoxControl({
             type="button"
             disabled={deleting}
             onClick={() => void handleDelete()}
-            className="inline-flex min-h-10 items-center rounded-full bg-red-600 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center rounded-full bg-red-600 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
           >
             {deleting ? labels.deleting : labels.confirmButton}
           </button>
