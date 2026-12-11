@@ -3,11 +3,15 @@ import { Pool, type PoolClient } from "pg";
 import {
   deriveBoxStatus,
   summarizeReachability,
+  type BoxMeasurements,
+  type BoxMeta,
   type BoxRecord,
   type BoxViewData,
   type DnsLookupRecord,
+  type DnsTarget,
   type IngestBatch,
   type IngestResult,
+  type LinkType,
   type PingRecord,
   type PingTarget,
   type ProvisionBoxInput,
@@ -16,22 +20,26 @@ import {
 import { ConflictError, type MeasurementsStore } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_PING_ROWS = 135_000; // 30 days * 1440 min * 3 targets = 129,600
+const MAX_DNS_ROWS = 90_000; // 30 days * 1440 min * 2 targets = 86,400
+const MAX_UNSYNCED_ROWS = 10_000;
 
 function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+  return value instanceof Date
+    ? value.toISOString()
+    : new Date(value).toISOString();
 }
 
 function toOptIso(value: Date | string | null): string | null {
   return value === null ? null : toIso(value);
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: unknown }).code === "23505"
-  );
+function pgErrorCode(err: unknown): string | null {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    return typeof code === "string" ? code : null;
+  }
+  return null;
 }
 
 export async function applySchema(pool: Pool): Promise<void> {
@@ -88,11 +96,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         last_seen_at: toOptIso(row.last_seen_at),
       };
     } catch (err) {
-      if (isUniqueViolation(err)) {
+      if (pgErrorCode(err) === "23505") {
         throw new ConflictError("box_id or token hash is already registered");
       }
       throw err;
     }
+  }
+
+  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
+    const res = await this.pool.query<{ ok: number }>(
+      "SELECT 1 AS ok FROM boxes WHERE ingest_token_hash = $1",
+      [ingestTokenHash],
+    );
+    return res.rows.length > 0;
   }
 
   async ingestByTokenHash(
@@ -100,12 +116,36 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     batch: IngestBatch,
     now: Date = new Date(),
   ): Promise<IngestResult | null> {
+    const hasRows =
+      batch.scans.length > 0 ||
+      batch.pings.length > 0 ||
+      batch.dns_lookups.length > 0;
+
+    // Fast path for heartbeat-only requests: single UPDATE, no transaction needed.
+    if (!hasRows) {
+      const res = await this.pool.query<{ box_id: string }>(
+        `UPDATE boxes
+            SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
+                app_version = COALESCE($3, app_version)
+          WHERE ingest_token_hash = $1
+          RETURNING box_id`,
+        [ingestTokenHash, now.toISOString(), batch.app_version],
+      );
+      if (res.rows.length === 0) return null;
+      return {
+        box_id: res.rows[0].box_id,
+        accepted: { scans: 0, pings: 0, dns_lookups: 0 },
+      };
+    }
+
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
 
+      // FOR KEY SHARE locks the box row against concurrent DELETE while
+      // allowing concurrent reads and ingests.
       const boxRes = await client.query<{ box_id: string }>(
-        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1",
+        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1 FOR KEY SHARE",
         [ingestTokenHash],
       );
       if (boxRes.rows.length === 0) {
@@ -124,7 +164,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
 
       await client.query(
         `UPDATE boxes
-            SET last_seen_at = $2,
+            SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
                 app_version = COALESCE($3, app_version)
           WHERE box_id = $1`,
         [boxId, now.toISOString(), batch.app_version],
@@ -141,25 +181,29 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       };
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});
+      // If a concurrent DELETE raced right before the lock, treat as unauthorized.
+      if (pgErrorCode(err) === "23503") {
+        return null;
+      }
       throw err;
     } finally {
       client.release();
     }
   }
 
-  async getBoxViewByTokenHash(
+  async getBoxMetaByTokenHash(
     viewTokenHash: string,
-    days: number,
-    now: Date = new Date(),
-  ): Promise<BoxViewData | null> {
+    now?: Date,
+  ): Promise<BoxMeta | null> {
     const boxRes = await this.pool.query<{
       box_id: string;
       development: string | null;
       isp: string | null;
       app_version: string | null;
       last_seen_at: Date | string | null;
+      server_now: Date | string;
     }>(
-      `SELECT box_id, development, isp, app_version, last_seen_at
+      `SELECT box_id, development, isp, app_version, last_seen_at, now() AS server_now
          FROM boxes
         WHERE view_token_hash = $1`,
       [viewTokenHash],
@@ -167,38 +211,78 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     if (boxRes.rows.length === 0) return null;
 
     const box = boxRes.rows[0];
-    const cutoffIso = new Date(now.getTime() - days * DAY_MS).toISOString();
+    const lastSeenAt = toOptIso(box.last_seen_at);
+    const effectiveNow =
+      now ??
+      (box.server_now instanceof Date
+        ? box.server_now
+        : new Date(box.server_now));
 
-    const [scansRes, pingsRes, dnsRes] = await Promise.all([
-      this.pool.query<{
+    return {
+      box_id: box.box_id,
+      status: deriveBoxStatus(lastSeenAt, effectiveNow),
+      development: box.development,
+      isp: box.isp,
+      app_version: box.app_version,
+      last_seen_at: lastSeenAt,
+    };
+  }
+
+  async getBoxMeasurements(
+    boxId: string,
+    days: number,
+    now?: Date,
+  ): Promise<BoxMeasurements> {
+    // Use one connection for all three reads to avoid consuming multiple pool
+    // slots per request, and take one consistent database timestamp when `now`
+    // is omitted.
+    const client = await this.pool.connect();
+    try {
+      let cutoffIso: string;
+      let cutoffMs: number;
+      if (now) {
+        cutoffMs = now.getTime() - days * DAY_MS;
+        cutoffIso = new Date(cutoffMs).toISOString();
+      } else {
+        const tsRes = await client.query<{ cutoff: Date | string }>(
+          "SELECT (now() - make_interval(days => $1)) AS cutoff",
+          [days],
+        );
+        const cutoffDate =
+          tsRes.rows[0].cutoff instanceof Date
+            ? tsRes.rows[0].cutoff
+            : new Date(tsRes.rows[0].cutoff);
+        cutoffMs = cutoffDate.getTime();
+        cutoffIso = cutoffDate.toISOString();
+      }
+
+      const scansRes = await client.query<{
         started_at: Date | string;
         completed_at: Date | string;
         version: string;
         passed: boolean;
-        error: string | null;
-        server_fqdn: string | null;
-        server_ip: string | null;
         download_throughput: number | null;
         download_latency: number | null;
         download_retransmission: number | null;
         upload_throughput: number | null;
         upload_latency: number | null;
-        interface: string | null;
-        link_type: string | null;
+        link_type: LinkType | null;
         link_speed_mbps: number | null;
       }>(
-        `SELECT started_at, completed_at, version, passed, error,
-                server_fqdn, server_ip,
+        `SELECT started_at, completed_at, version, passed,
                 download_throughput, download_latency, download_retransmission,
                 upload_throughput, upload_latency,
-                interface, link_type, link_speed_mbps
+                link_type, link_speed_mbps
            FROM scans
-          WHERE box_id = $1 AND started_at >= $2
+          WHERE box_id = $1 AND started_at >= $2::timestamptz
           ORDER BY started_at DESC
           LIMIT 500`,
-        [box.box_id, cutoffIso],
-      ),
-      this.pool.query<{
+        [boxId, cutoffIso],
+      );
+
+      // Index-backed UNION: all in-window pings plus ONLY unsynchronized pings
+      // from boots that overlap the window (for pre-NTP timestamp reconstruction).
+      const pingsRes = await client.query<{
         at: Date | string;
         clock_synchronized: boolean;
         boot_id: string;
@@ -207,98 +291,112 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         target: PingTarget;
         received: boolean;
         rtt_ms: number | null;
-        output: string | null;
+        ran: boolean;
       }>(
-        `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output
-           FROM pings
-          WHERE box_id = $1
-            AND (
-              at >= $2
-              OR boot_id IN (
-                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= $2
-              )
-            )`,
-        [box.box_id, cutoffIso],
-      ),
-      this.pool.query<{
+        `WITH recent_boots AS (
+           SELECT DISTINCT boot_id
+             FROM pings
+            WHERE box_id = $1 AND at >= $2::timestamptz
+         )
+         (SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, ran
+            FROM pings
+           WHERE box_id = $1 AND at >= $2::timestamptz
+           ORDER BY at DESC
+           LIMIT $3)
+         UNION ALL
+         (SELECT p.at, p.clock_synchronized, p.boot_id, p.uptime, p.version, p.target, p.received, p.rtt_ms, p.ran
+            FROM pings p
+            JOIN recent_boots b ON b.boot_id = p.boot_id
+           WHERE p.box_id = $1 AND NOT p.clock_synchronized AND p.at < $2::timestamptz
+           LIMIT $4)`,
+        [boxId, cutoffIso, MAX_PING_ROWS, MAX_UNSYNCED_ROWS],
+      );
+
+      const dnsRes = await client.query<{
         at: Date | string;
         clock_synchronized: boolean;
         boot_id: string;
         uptime: number;
         version: string;
-        name: string;
+        name: DnsTarget;
         resolved: boolean;
         rtt_ms: number | null;
-        error: string | null;
       }>(
-        `SELECT at, clock_synchronized, boot_id, uptime, version, name, resolved, rtt_ms, error
-           FROM dns_lookups
-          WHERE box_id = $1
-            AND (
-              at >= $2
-              OR boot_id IN (
-                SELECT DISTINCT boot_id FROM pings WHERE box_id = $1 AND at >= $2
-              )
-            )`,
-        [box.box_id, cutoffIso],
-      ),
-    ]);
+        `WITH recent_boots AS (
+           SELECT DISTINCT boot_id
+             FROM pings
+            WHERE box_id = $1 AND at >= $2::timestamptz
+         )
+         (SELECT at, clock_synchronized, boot_id, uptime, version, name, resolved, rtt_ms
+            FROM dns_lookups
+           WHERE box_id = $1 AND at >= $2::timestamptz
+           ORDER BY at DESC
+           LIMIT $3)
+         UNION ALL
+         (SELECT d.at, d.clock_synchronized, d.boot_id, d.uptime, d.version, d.name, d.resolved, d.rtt_ms
+            FROM dns_lookups d
+            JOIN recent_boots b ON b.boot_id = d.boot_id
+           WHERE d.box_id = $1 AND NOT d.clock_synchronized AND d.at < $2::timestamptz
+           LIMIT $4)`,
+        [boxId, cutoffIso, MAX_DNS_ROWS, MAX_UNSYNCED_ROWS],
+      );
 
-    const scans: ScanRecord[] = scansRes.rows.map((r) => ({
-      started_at: toIso(r.started_at),
-      completed_at: toIso(r.completed_at),
-      version: r.version,
-      passed: r.passed,
-      error: r.error,
-      server_fqdn: r.server_fqdn,
-      server_ip: r.server_ip,
-      download_throughput: r.download_throughput,
-      download_latency: r.download_latency,
-      download_retransmission: r.download_retransmission,
-      upload_throughput: r.upload_throughput,
-      upload_latency: r.upload_latency,
-      interface: r.interface,
-      link_type: r.link_type,
-      link_speed_mbps: r.link_speed_mbps,
-    }));
+      const scans: ScanRecord[] = scansRes.rows.map((r) => ({
+        started_at: toIso(r.started_at),
+        completed_at: toIso(r.completed_at),
+        version: r.version,
+        passed: r.passed,
+        download_throughput: r.download_throughput,
+        download_latency: r.download_latency,
+        download_retransmission: r.download_retransmission,
+        upload_throughput: r.upload_throughput,
+        upload_latency: r.upload_latency,
+        link_type: r.link_type,
+        link_speed_mbps: r.link_speed_mbps,
+      }));
 
-    const pings: PingRecord[] = pingsRes.rows.map((r) => ({
-      at: toIso(r.at),
-      clock_synchronized: r.clock_synchronized,
-      boot_id: r.boot_id,
-      uptime: r.uptime,
-      version: r.version,
-      target: r.target,
-      received: r.received,
-      rtt_ms: r.rtt_ms,
-      output: r.output,
-    }));
+      const pings: PingRecord[] = pingsRes.rows.map((r) => ({
+        at: toIso(r.at),
+        clock_synchronized: r.clock_synchronized,
+        boot_id: r.boot_id,
+        uptime: r.uptime,
+        version: r.version,
+        target: r.target,
+        received: r.received,
+        rtt_ms: r.rtt_ms,
+        ran: r.ran,
+      }));
 
-    const dnsLookups: DnsLookupRecord[] = dnsRes.rows.map((r) => ({
-      at: toIso(r.at),
-      clock_synchronized: r.clock_synchronized,
-      boot_id: r.boot_id,
-      uptime: r.uptime,
-      version: r.version,
-      name: r.name,
-      resolved: r.resolved,
-      rtt_ms: r.rtt_ms,
-      error: r.error,
-    }));
+      const dnsLookups: DnsLookupRecord[] = dnsRes.rows.map((r) => ({
+        at: toIso(r.at),
+        clock_synchronized: r.clock_synchronized,
+        boot_id: r.boot_id,
+        uptime: r.uptime,
+        version: r.version,
+        name: r.name,
+        resolved: r.resolved,
+        rtt_ms: r.rtt_ms,
+      }));
 
-    const lastSeenAt = toOptIso(box.last_seen_at);
+      return {
+        window_days: days,
+        scans,
+        reachability: summarizeReachability(pings, dnsLookups, cutoffMs),
+      };
+    } finally {
+      client.release();
+    }
+  }
 
-    return {
-      box_id: box.box_id,
-      status: deriveBoxStatus(lastSeenAt, now),
-      development: box.development,
-      isp: box.isp,
-      app_version: box.app_version,
-      last_seen_at: lastSeenAt,
-      window_days: days,
-      scans,
-      reachability: summarizeReachability(pings, dnsLookups),
-    };
+  async getBoxViewByTokenHash(
+    viewTokenHash: string,
+    days: number,
+    now?: Date,
+  ): Promise<BoxViewData | null> {
+    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
+    if (!meta) return null;
+    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
+    return { ...meta, ...measurements };
   }
 
   async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
@@ -318,29 +416,24 @@ async function insertScans(
   if (scans.length === 0) return 0;
   const res = await client.query(
     `INSERT INTO scans (
-       box_id, started_at, completed_at, version, passed, error,
-       server_fqdn, server_ip,
+       box_id, started_at, completed_at, version, passed,
        download_throughput, download_latency, download_retransmission,
        upload_throughput, upload_latency,
-       interface, link_type, link_speed_mbps
+       link_type, link_speed_mbps
      )
-     SELECT $1, *
+     SELECT $1::text, *
        FROM UNNEST(
          $2::timestamptz[],
          $3::timestamptz[],
          $4::text[],
          $5::boolean[],
-         $6::text[],
-         $7::text[],
-         $8::text[],
+         $6::double precision[],
+         $7::double precision[],
+         $8::double precision[],
          $9::double precision[],
          $10::double precision[],
-         $11::double precision[],
-         $12::double precision[],
-         $13::double precision[],
-         $14::text[],
-         $15::text[],
-         $16::integer[]
+         $11::text[],
+         $12::integer[]
        )
      ON CONFLICT (box_id, started_at) DO NOTHING`,
     [
@@ -349,15 +442,11 @@ async function insertScans(
       scans.map((s) => s.completed_at),
       scans.map((s) => s.version),
       scans.map((s) => s.passed),
-      scans.map((s) => s.error),
-      scans.map((s) => s.server_fqdn),
-      scans.map((s) => s.server_ip),
       scans.map((s) => s.download_throughput),
       scans.map((s) => s.download_latency),
       scans.map((s) => s.download_retransmission),
       scans.map((s) => s.upload_throughput),
       scans.map((s) => s.upload_latency),
-      scans.map((s) => s.interface),
       scans.map((s) => s.link_type),
       scans.map((s) => s.link_speed_mbps),
     ],
@@ -374,9 +463,9 @@ async function insertPings(
   const res = await client.query(
     `INSERT INTO pings (
        box_id, at, clock_synchronized, boot_id, uptime, version,
-       target, received, rtt_ms, output
+       target, received, rtt_ms, ran
      )
-     SELECT $1, *
+     SELECT $1::text, *
        FROM UNNEST(
          $2::timestamptz[],
          $3::boolean[],
@@ -386,7 +475,7 @@ async function insertPings(
          $7::text[],
          $8::boolean[],
          $9::double precision[],
-         $10::text[]
+         $10::boolean[]
        )
      ON CONFLICT (box_id, boot_id, uptime, target) DO NOTHING`,
     [
@@ -399,7 +488,7 @@ async function insertPings(
       pings.map((p) => p.target),
       pings.map((p) => p.received),
       pings.map((p) => p.rtt_ms),
-      pings.map((p) => p.output),
+      pings.map((p) => p.ran),
     ],
   );
   return res.rowCount ?? 0;
@@ -414,9 +503,9 @@ async function insertDnsLookups(
   const res = await client.query(
     `INSERT INTO dns_lookups (
        box_id, at, clock_synchronized, boot_id, uptime, version,
-       name, resolved, rtt_ms, error
+       name, resolved, rtt_ms
      )
-     SELECT $1, *
+     SELECT $1::text, *
        FROM UNNEST(
          $2::timestamptz[],
          $3::boolean[],
@@ -425,8 +514,7 @@ async function insertDnsLookups(
          $6::text[],
          $7::text[],
          $8::boolean[],
-         $9::double precision[],
-         $10::text[]
+         $9::double precision[]
        )
      ON CONFLICT (box_id, boot_id, uptime, name) DO NOTHING`,
     [
@@ -439,7 +527,6 @@ async function insertDnsLookups(
       lookups.map((d) => d.name),
       lookups.map((d) => d.resolved),
       lookups.map((d) => d.rtt_ms),
-      lookups.map((d) => d.error),
     ],
   );
   return res.rowCount ?? 0;
@@ -447,20 +534,23 @@ async function insertDnsLookups(
 
 const globalForDb = globalThis as unknown as {
   __bacMeasurementsPool?: Pool;
-  __bacMeasurementsStore?: PostgresMeasurementsStore;
 };
 
 export function getMeasurementsStore(): MeasurementsStore | null {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return null;
-  if (!globalForDb.__bacMeasurementsStore) {
-    globalForDb.__bacMeasurementsPool = new Pool({
+  if (!globalForDb.__bacMeasurementsPool) {
+    const pool = new Pool({
       connectionString,
       max: 10,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 10_000,
     });
-    globalForDb.__bacMeasurementsStore = new PostgresMeasurementsStore(
-      globalForDb.__bacMeasurementsPool,
-    );
+    // Prevent unhandled error events on idle clients from crashing the process.
+    pool.on("error", (err) => {
+      console.error("Postgres pool idle client error:", err.message);
+    });
+    globalForDb.__bacMeasurementsPool = pool;
   }
-  return globalForDb.__bacMeasurementsStore;
+  return new PostgresMeasurementsStore(globalForDb.__bacMeasurementsPool);
 }

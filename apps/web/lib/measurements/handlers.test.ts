@@ -36,12 +36,13 @@ describe("Measurements HTTP handlers", () => {
     const now = () => new Date("2026-12-10T15:00:00.000Z");
     const ctx = { store, provisionApiKey: PROVISION_KEY, now };
 
-    // 1. Provision without auth -> 401
+    // 1. Provision without auth -> 401 with WWW-Authenticate
     const unauth = await handleProvisionBox(
       jsonReq("http://localhost/api/v1/boxes", "POST", { box_id: "bac_1" }),
       ctx,
     );
     assert.equal(unauth.status, 401);
+    assert.equal(unauth.headers.get("www-authenticate"), "Bearer");
     assert.equal(unauth.headers.get("cache-control"), "no-store");
 
     // 2. Provision with auth -> 201
@@ -79,7 +80,35 @@ describe("Measurements HTTP handlers", () => {
     );
     assert.equal(dup.status, 409);
 
-    // 4. Ingest with forbidden client_ip -> 400
+    // 4. Ingest with wrong token + invalid body -> 401 (auth happens before body parse!)
+    const badTokenBadBody = await handleIngest(
+      new Request("http://localhost/api/v1/ingest", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer wrong-token",
+        },
+        body: "{not valid json",
+      }),
+      ctx,
+    );
+    assert.equal(badTokenBadBody.status, 401);
+
+    // 5. Ingest with wrong content-type (application/jsonx) -> 415
+    const badType = await handleIngest(
+      new Request("http://localhost/api/v1/ingest", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/jsonx",
+          Authorization: `Bearer ${INGEST_TOKEN}`,
+        },
+        body: "{}",
+      }),
+      ctx,
+    );
+    assert.equal(badType.status, 415);
+
+    // 6. Ingest with forbidden local-only / free-text field -> 400
     const piiAttempt = await handleIngest(
       jsonReq(
         "http://localhost/api/v1/ingest",
@@ -89,9 +118,9 @@ describe("Measurements HTTP handlers", () => {
             {
               started_at: "2026-12-10T14:55:00.000Z",
               completed_at: "2026-12-10T14:55:20.000Z",
-              version: "0.2.2",
-              passed: true,
-              client_ip: "198.51.100.1",
+              version: "0.2.3",
+              passed: false,
+              error: "lookup failed on 192.168.1.1:53",
             },
           ],
         },
@@ -101,24 +130,12 @@ describe("Measurements HTTP handlers", () => {
     );
     assert.equal(piiAttempt.status, 400);
 
-    // 5. Ingest with wrong token -> 401
-    const badToken = await handleIngest(
-      jsonReq(
-        "http://localhost/api/v1/ingest",
-        "POST",
-        { app_version: "0.2.2" },
-        { Authorization: "Bearer wrong-token" },
-      ),
-      ctx,
-    );
-    assert.equal(badToken.status, 401);
-
-    // 6. Valid heartbeat ingest -> 200
+    // 7. Valid heartbeat ingest -> 200
     const okIngest = await handleIngest(
       jsonReq(
         "http://localhost/api/v1/ingest",
         "POST",
-        { app_version: "0.2.2" },
+        { app_version: "0.2.3" },
         { Authorization: `Bearer ${INGEST_TOKEN}` },
       ),
       ctx,
@@ -129,7 +146,7 @@ describe("Measurements HTTP handlers", () => {
       accepted: { scans: 0, pings: 0, dns_lookups: 0 },
     });
 
-    // 7. Resident view -> 200 with no-store
+    // 8. Resident view -> 200 with no-store
     const view = await handleGetBoxView(
       new Request(`http://localhost/api/v1/boxes/${VIEW_TOKEN}?days=14`),
       VIEW_TOKEN,
@@ -142,7 +159,7 @@ describe("Measurements HTTP handlers", () => {
     assert.equal(viewBody.window_days, 14);
     assert.equal(viewBody.development, "Queensbridge Houses");
 
-    // 8. Invalid days query -> 400
+    // 9. Invalid days query -> 400
     const badDays = await handleGetBoxView(
       new Request(`http://localhost/api/v1/boxes/${VIEW_TOKEN}?days=999`),
       VIEW_TOKEN,
@@ -150,7 +167,7 @@ describe("Measurements HTTP handlers", () => {
     );
     assert.equal(badDays.status, 400);
 
-    // 9. Unknown view token -> 404
+    // 10. Unknown view token -> 404
     const missing = await handleGetBoxView(
       new Request("http://localhost/api/v1/boxes/unknown_view_token_123456"),
       "unknown_view_token_123456",
@@ -158,22 +175,29 @@ describe("Measurements HTTP handlers", () => {
     );
     assert.equal(missing.status, 404);
 
-    // 10. Delete box -> 204, then 404
+    // 11. Delete box -> 204, then 404
     const del1 = await handleDeleteBoxView(VIEW_TOKEN, ctx);
     assert.equal(del1.status, 204);
     const del2 = await handleDeleteBoxView(VIEW_TOKEN, ctx);
     assert.equal(del2.status, 404);
   });
 
-  it("rejects oversized request bodies with 413 and malformed JSON with 400", async () => {
+  it("rejects oversized request bodies with 413 and malformed JSON with 400 for authenticated boxes", async () => {
     const store = new MemoryMeasurementsStore();
+    await store.provisionBox({
+      box_id: "bac_size_test",
+      ingest_token_hash: hashToken(INGEST_TOKEN),
+      view_token_hash: hashToken(VIEW_TOKEN),
+      development: null,
+      isp: null,
+    });
     const ctx = { store };
 
     const huge = new Request("http://localhost/api/v1/ingest", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer some-token",
+        Authorization: `Bearer ${INGEST_TOKEN}`,
       },
       body: "x".repeat(MAX_BODY_BYTES + 10),
     });
@@ -184,7 +208,7 @@ describe("Measurements HTTP handlers", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer some-token",
+        Authorization: `Bearer ${INGEST_TOKEN}`,
       },
       body: "{not json",
     });
