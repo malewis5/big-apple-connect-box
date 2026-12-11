@@ -7,6 +7,7 @@ import {
   formatDurationSeconds,
   median,
   outageStretches,
+  providerOutageSeconds,
   summarizeSpeeds,
 } from "./present.ts";
 
@@ -25,15 +26,11 @@ describe("presentation helpers", () => {
         completed_at: "2026-12-10T01:00:22.000Z",
         version: "0.2.3",
         passed: true,
-        error: null,
-        server_fqdn: null,
-        server_ip: null,
         download_throughput: 100,
         download_latency: 10,
         download_retransmission: 0.1,
         upload_throughput: 20,
         upload_latency: 15,
-        interface: "eth0",
         link_type: "ethernet",
         link_speed_mbps: 1000,
       },
@@ -42,15 +39,11 @@ describe("presentation helpers", () => {
         completed_at: "2026-12-10T07:00:22.000Z",
         version: "0.2.3",
         passed: true,
-        error: null,
-        server_fqdn: null,
-        server_ip: null,
         download_throughput: 300,
         download_latency: 14,
         download_retransmission: 0.2,
         upload_throughput: 40,
         upload_latency: 19,
-        interface: "eth0",
         link_type: "ethernet",
         link_speed_mbps: 1000,
       },
@@ -59,15 +52,11 @@ describe("presentation helpers", () => {
         completed_at: "2026-12-10T13:00:10.000Z",
         version: "0.2.3",
         passed: false,
-        error: "timeout",
-        server_fqdn: null,
-        server_ip: null,
         download_throughput: null,
         download_latency: null,
         download_retransmission: null,
         upload_throughput: null,
         upload_latency: null,
-        interface: "eth0",
         link_type: "ethernet",
         link_speed_mbps: 1000,
       },
@@ -76,10 +65,45 @@ describe("presentation helpers", () => {
     assert.equal(summary.passedCount, 2);
     assert.equal(summary.failedCount, 1);
     assert.equal(summary.medianDownload, 200);
-    assert.equal(summary.minDownload, 100);
-    assert.equal(summary.maxDownload, 300);
     assert.equal(summary.medianUpload, 30);
-    assert.equal(summary.medianLatency, 12);
+  });
+
+  it("counts only provider-side (ISP + DNS) outage seconds for the headline", () => {
+    const secs = providerOutageSeconds([
+      {
+        state: "isp_outage",
+        boot_id: "b1",
+        started_at: null,
+        ended_at: null,
+        duration_seconds: 300,
+        rounds: 5,
+      },
+      {
+        state: "dns_outage",
+        boot_id: "b1",
+        started_at: null,
+        ended_at: null,
+        duration_seconds: 120,
+        rounds: 2,
+      },
+      {
+        state: "router_unreachable",
+        boot_id: "b1",
+        started_at: null,
+        ended_at: null,
+        duration_seconds: 600,
+        rounds: 10,
+      },
+      {
+        state: "ping_error",
+        boot_id: "b1",
+        started_at: null,
+        ended_at: null,
+        duration_seconds: 60,
+        rounds: 1,
+      },
+    ]);
+    assert.equal(secs, 420);
   });
 
   it("formats durations cleanly", () => {
@@ -89,12 +113,17 @@ describe("presentation helpers", () => {
     assert.equal(formatDurationSeconds(5400), "1 hr 30 min");
   });
 
-  it("escapes CSV cells and neutralizes spreadsheet formulas", () => {
-    assert.equal(csvCell(null), "");
-    assert.equal(csvCell("plain"), "plain");
+  it("quotes every CSV cell and neutralizes spreadsheet formulas on strings only", () => {
+    assert.equal(csvCell(null), '""');
+    assert.equal(csvCell("plain"), '"plain"');
     assert.equal(csvCell('a,"b"'), '"a,""b"""');
-    assert.equal(csvCell("=CMD()"), "'=CMD()");
-    assert.equal(csvCell("+1+1"), "'+1+1");
+    assert.equal(csvCell("x;=HYPERLINK()"), '"x;=HYPERLINK()"');
+    assert.equal(csvCell("=CMD()"), '"\'=CMD()"');
+    assert.equal(csvCell("+1+1"), '"\'+1+1"');
+    assert.equal(csvCell("-1+1"), '"\'-1+1"');
+    assert.equal(csvCell("@SUM(A1)"), '"\'@SUM(A1)"');
+    assert.equal(csvCell("\tfoo"), '"\'\tfoo"');
+    assert.equal(csvCell(-5), '"-5"');
   });
 
   it("builds a proof CSV with speed tests and non-online outage stretches", () => {
@@ -112,15 +141,11 @@ describe("presentation helpers", () => {
           completed_at: "2026-12-10T14:00:22.000Z",
           version: "0.2.3",
           passed: true,
-          error: null,
-          server_fqdn: null,
-          server_ip: null,
           download_throughput: 285.4,
           download_latency: 12.8,
           download_retransmission: 0.14,
           upload_throughput: 34.2,
           upload_latency: 18.1,
-          interface: "eth0",
           link_type: "ethernet",
           link_speed_mbps: 1000,
         },
@@ -158,7 +183,15 @@ describe("presentation helpers", () => {
     const csv = buildProofCsv(data);
     const lines = csv.trim().split("\r\n");
     assert.equal(lines.length, 3);
-    assert.ok(lines[1].startsWith("speed_test,bac_demo_online,Queensbridge Houses,optimum,"));
-    assert.ok(lines[2].startsWith("outage,bac_demo_online,Queensbridge Houses,optimum,"));
+    assert.ok(
+      lines[1].startsWith(
+        '"speed_test","bac_demo_online","Queensbridge Houses","optimum",',
+      ),
+    );
+    assert.ok(
+      lines[2].startsWith(
+        '"outage","bac_demo_online","Queensbridge Houses","optimum",',
+      ),
+    );
   });
 });

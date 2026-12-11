@@ -399,17 +399,6 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     return { ...meta, ...measurements };
   }
 
-  async getBoxViewByTokenHash(
-    viewTokenHash: string,
-    days: number,
-    now?: Date,
-  ): Promise<BoxViewData | null> {
-    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
-    if (!meta) return null;
-    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
-    return { ...meta, ...measurements };
-  }
-
   async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
     const res = await this.pool.query(
       "DELETE FROM boxes WHERE view_token_hash = $1",
