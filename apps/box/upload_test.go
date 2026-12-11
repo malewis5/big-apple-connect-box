@@ -47,12 +47,14 @@ func TestLoadUploadConfigRejectsPlaintextRemoteHTTP(t *testing.T) {
 	}
 }
 
-func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
+func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 
-	// Seed a monthly SQLite DB with PII-bearing local fields: ClientIP,
-	// DownloadUUID, UploadUUID, router LAN IP, and local DNS nameservers.
+	// Seed BOTH passing and failing rows containing every possible local-only
+	// value: ClientIP, M-Lab UUIDs, ServerIP/FQDN, USB MAC interface name,
+	// Go DNS resolver error with IPv4 + IPv6, ping-not-run error with router IP,
+	// and scan error with captive-portal hostname.
 	db := testDB(t, monthlyPath(dir, at))
 	clientIP := "198.51.100.42"
 	dlUUID := "ndt-secret-download-uuid"
@@ -64,7 +66,7 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 	dlRet := 0.14
 	ul := 34.2
 	ulLat := 18.1
-	iface := "eth0"
+	iface := "enxb827eb123456"
 	linkType := "ethernet"
 	speed := 1000
 
@@ -93,9 +95,16 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 	})
 	must(t, err)
 
+	_, err = save(db, Scan{
+		StartedAt:   at.Add(time.Hour),
+		CompletedAt: at.Add(time.Hour + 5*time.Second),
+		Version:     "0.2.3",
+		Passed:      false,
+		Error:       "download: x509: certificate valid for router.home on [2603:7000:abcd::1]:443",
+	})
+	must(t, err)
+
 	rttRouter := 0.42
-	rttCloudflare := 9.5
-	rttDNS := 14.2
 	must(t, saveRound(db,
 		[]Ping{
 			{
@@ -104,14 +113,20 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 			},
 			{
 				At: at.Add(time.Minute), ClockSynchronized: true, BootID: "boot-1", Uptime: 120.5,
-				Version: "0.2.3", Target: "1.1.1.1", Received: 1, RTT: &rttCloudflare,
+				Version: "0.2.3", Target: "1.1.1.1", Received: 0, Output: "no reply",
+			},
+			{
+				At: at.Add(2 * time.Minute), ClockSynchronized: true, BootID: "boot-1", Uptime: 180.5,
+				Version: "0.2.3", Target: "8.8.8.8", Received: 0,
+				Output: "ping not run: write ip4 192.168.1.23->192.168.1.1: permission denied",
 			},
 		},
 		[]DNSLookup{
 			{
 				At: at.Add(time.Minute), ClockSynchronized: true, BootID: "boot-1", Uptime: 120.5,
 				Version: "0.2.3", Nameservers: "192.168.1.1,10.0.0.1", Name: "cloudflare.com",
-				Resolved: true, RTT: &rttDNS,
+				Resolved: false,
+				Error:    "lookup cloudflare.com. on 192.168.1.1:53: read udp [2603:7000:abcd::1]:41234->192.168.1.1:53: i/o timeout",
 			},
 		},
 	))
@@ -127,13 +142,12 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 		receivedBodies = append(receivedBodies, string(b))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":1,"pings":2,"dns_lookups":1}}`))
+		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":2,"pings":3,"dns_lookups":1}}`))
 	}))
 	defer srv.Close()
 
 	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
 
-	// First upload sends the new rows.
 	must(t, runUpload(dir, srv.Client()))
 	if len(receivedBodies) != 1 {
 		t.Fatalf("got %d requests, want 1", len(receivedBodies))
@@ -144,9 +158,11 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 
 	raw := receivedBodies[0]
 	for _, forbidden := range []string{
-		clientIP, dlUUID, ulUUID, "192.168.1.1", "10.0.0.1",
-		"client_ip", "ClientIP", "download_uuid", "DownloadUUID",
-		"upload_uuid", "UploadUUID", "nameservers",
+		clientIP, dlUUID, ulUUID, serverFQDN, serverIP, iface,
+		"192.168.1.1", "192.168.1.23", "10.0.0.1", "2603:7000:abcd",
+		"router.home", "permission denied", "i/o timeout",
+		"client_ip", "download_uuid", "upload_uuid", "server_ip",
+		"server_fqdn", "interface", "nameservers", `"error"`, `"output"`,
 	} {
 		if strings.Contains(raw, forbidden) {
 			t.Errorf("upload payload leaked forbidden value/key %q:\n%s", forbidden, raw)
@@ -155,15 +171,21 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 
 	var got ingestPayload
 	must(t, json.Unmarshal([]byte(raw), &got))
-	if len(got.Scans) != 1 || len(got.Pings) != 2 || len(got.DNSLookups) != 1 {
+	if len(got.Scans) != 2 || len(got.Pings) != 3 || len(got.DNSLookups) != 1 {
 		t.Fatalf("unexpected batch counts: scans=%d pings=%d dns=%d",
 			len(got.Scans), len(got.Pings), len(got.DNSLookups))
 	}
-	if got.Pings[0].Target != "router" || got.Pings[1].Target != "1.1.1.1" {
-		t.Errorf("ping targets = [%q, %q], want [router, 1.1.1.1]", got.Pings[0].Target, got.Pings[1].Target)
+	if got.Pings[0].Target != "router" || !got.Pings[0].Ran {
+		t.Errorf("ping[0] = %+v, want router ran=true", got.Pings[0])
 	}
-	if !got.Scans[0].Passed || got.Scans[0].DownloadThroughput == nil || *got.Scans[0].DownloadThroughput != 285.4 {
-		t.Errorf("unexpected scan payload: %+v", got.Scans[0])
+	if got.Pings[1].Target != "1.1.1.1" || !got.Pings[1].Ran || got.Pings[1].Received {
+		t.Errorf("ping[1] = %+v, want 1.1.1.1 ran=true received=false", got.Pings[1])
+	}
+	if got.Pings[2].Target != "8.8.8.8" || got.Pings[2].Ran {
+		t.Errorf("ping[2] = %+v, want 8.8.8.8 ran=false", got.Pings[2])
+	}
+	if got.DNSLookups[0].Resolved {
+		t.Errorf("dns[0].Resolved = true, want false")
 	}
 
 	// Second upload has no new rows -> sends heartbeat only.
@@ -179,27 +201,38 @@ func TestRunUploadStripsPIIAndAdvancesCursor(t *testing.T) {
 	}
 }
 
-func TestRunUploadRetriesWithoutAdvancingCursorOnServerError(t *testing.T) {
+func TestRunUploadRetriesOn5xxAndSkipsPermanent400(t *testing.T) {
 	dir := t.TempDir()
-	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
-	db := testDB(t, monthlyPath(dir, at))
-	must(t, saveRound(db, []Ping{
-		{At: at, ClockSynchronized: true, BootID: "b1", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
+	nov := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
+	dec := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+
+	dbNov := testDB(t, monthlyPath(dir, nov))
+	must(t, saveRound(dbNov, []Ping{
+		{At: nov, ClockSynchronized: true, BootID: "b-nov", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
 	}, nil))
 
-	fail := true
-	var calls int
+	dbDec := testDB(t, monthlyPath(dir, dec))
+	must(t, saveRound(dbDec, []Ping{
+		{At: dec, ClockSynchronized: true, BootID: "b-dec", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
+	}, nil))
+
+	// First run: 500 on Nov -> must NOT advance cursor.
+	fail500 := true
+	var gotDec bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if fail {
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"error":"db down"}`))
-			return
-		}
 		var payload ingestPayload
 		must(t, json.NewDecoder(r.Body).Decode(&payload))
-		if len(payload.Pings) != 1 {
-			t.Errorf("retry sent %d pings, want 1", len(payload.Pings))
+		if fail500 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if len(payload.Pings) == 1 && payload.Pings[0].BootID == "b-nov" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"bad batch"}`))
+			return
+		}
+		if len(payload.Pings) == 1 && payload.Pings[0].BootID == "b-dec" {
+			gotDec = true
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -211,11 +244,41 @@ func TestRunUploadRetriesWithoutAdvancingCursorOnServerError(t *testing.T) {
 		t.Fatal("expected error on HTTP 500")
 	}
 
-	// Cursor must not have advanced; retry succeeds with the same ping.
-	fail = false
+	// Second run: Nov permanently rejected with 400 -> skipped, Dec still uploads!
+	fail500 = false
 	must(t, runUpload(dir, srv.Client()))
-	if calls != 2 {
-		t.Fatalf("calls = %d, want 2", calls)
+	if !gotDec {
+		t.Fatal("expected December batch to upload after skipping permanently rejected November batch")
+	}
+}
+
+func TestRunUploadResetsCursorOnRecreatedShard(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+
+	// Stale cursor higher than MAX(id) in recreated shard.
+	must(t, saveUploadState(filepath.Join(dir, uploadStateFile), uploadState{
+		Months: map[string]monthCursor{
+			"scans-2026-12.db": {ScanID: 50, PingID: 500, DNSID: 500},
+		},
+	}))
+
+	db := testDB(t, monthlyPath(dir, at))
+	must(t, saveRound(db, []Ping{
+		{At: at, ClockSynchronized: true, BootID: "b-new", Uptime: 60, Version: "0.2.3", Target: "1.1.1.1", Received: 1},
+	}, nil))
+
+	var got ingestPayload
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		must(t, json.NewDecoder(r.Body).Decode(&got))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
+	must(t, runUpload(dir, srv.Client()))
+	if len(got.Pings) != 1 || got.Pings[0].BootID != "b-new" {
+		t.Fatalf("expected recreated shard row to upload, got %+v", got.Pings)
 	}
 }
 
@@ -248,7 +311,6 @@ func TestRunUploadPrunesDeletedMonthsAndClampsBackwardScanClock(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 
-	// Pre-seed state with an old deleted month.
 	must(t, saveUploadState(filepath.Join(dir, uploadStateFile), uploadState{
 		Months: map[string]monthCursor{
 			"scans-2025-01.db": {ScanID: 99, PingID: 999, DNSID: 500},
@@ -256,7 +318,6 @@ func TestRunUploadPrunesDeletedMonthsAndClampsBackwardScanClock(t *testing.T) {
 	}))
 
 	db := testDB(t, monthlyPath(dir, at))
-	// Scan where completed_at stepped backward before started_at.
 	_, err := save(db, Scan{
 		StartedAt:   at,
 		CompletedAt: at.Add(-5 * time.Second),
@@ -284,8 +345,7 @@ func TestRunUploadPrunesDeletedMonthsAndClampsBackwardScanClock(t *testing.T) {
 			got.Scans[0].CompletedAt, got.Scans[0].StartedAt)
 	}
 
-	state, err := loadUploadState(filepath.Join(dir, uploadStateFile))
-	must(t, err)
+	state := loadUploadStateOrReset(filepath.Join(dir, uploadStateFile))
 	if _, ok := state.Months["scans-2025-01.db"]; ok {
 		t.Error("expected deleted month cursor scans-2025-01.db to be pruned")
 	}

@@ -46,9 +46,11 @@ sudo sh install.sh
 - `big-apple-connect-box-upload.timer` runs 45 seconds after boot and then
   every 5 minutes. When `/data/big-apple-connect-box/upload.json` is present
   (`{"endpoint":"https://.../api/v1/ingest","ingest_token":"..."}`), it
-  uploads new rows in batches while stripping `ClientIP`, M-Lab UUIDs,
-  local DNS `nameservers`, and router LAN IPs (normalized to `"router"`), and
-  tracks progress in `/data/big-apple-connect-box/upload-state.json`. When
+  uploads only structured measurements (timestamps, numbers, booleans,
+  ephemeral `boot_id`, build `version`, and closed enums) — omitting
+  `ClientIP`, M-Lab UUIDs, `ServerIP`, `ServerFQDN`, `interface`,
+  `nameservers`, and all free-text `error`/`output` fields — and tracks
+  progress in `/data/big-apple-connect-box/upload-state.json`. When
   `upload.json` is absent, it exits cleanly without making network calls.
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
