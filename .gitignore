@@ -10,6 +10,7 @@ provisioned/
 .vercel/
 *.key
 *.pem
+!apps/box/scripts/mender/artifact-verify-key.pem
 .DS_Store
 
 # Dependencies and build output
