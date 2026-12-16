@@ -19,6 +19,14 @@ export function createAuth(options: {
     account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
     advanced: { database: { generateId: "uuid" } },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      modelName: "auth_rate_limit",
+      customRules: {
+        "/sign-in/magic-link": { window: 10 * 60, max: 10 },
+      },
+    },
     plugins: [
       magicLink({
         expiresIn: LINK_MINUTES * 60,

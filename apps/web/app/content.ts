@@ -89,6 +89,7 @@ async function load(locale: string) {
       },
       signIn: t("Header.signIn"),
       signOut: t("Header.signOut"),
+      signOutError: t("Header.signOutError"),
       account: t("Header.account"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),

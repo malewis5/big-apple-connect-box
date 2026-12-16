@@ -37,6 +37,11 @@ This does not subscribe the user to updates or change box access.
    `https://www.bigappleconnect.com` in production. Use separate databases and
    secrets for development, previews and production.
 
+The React client uses Better Auth's `/api/auth/[...all]` handler. Better Auth
+shares per-IP limits through `auth_rate_limit` in PostgreSQL. If you already
+applied an earlier revision of `db/auth.sql`, rerun it to add that table.
+The Resend callback also caps deliveries to one inbox per server instance.
+
 Unlike newsletter confirmation, account links are never printed in development.
 Use a test inbox. Disable email click tracking for these one-time links.
 Run `pnpm --filter web test` with `DATABASE_URL` pointing to a disposable test

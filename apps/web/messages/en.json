@@ -15,6 +15,7 @@
     "notify": "Get updates",
     "signIn": "Sign in",
     "signOut": "Sign out",
+    "signOutError": "Couldn’t sign out. Please try again.",
     "account": "My account",
     "partners": "For partners"
   },

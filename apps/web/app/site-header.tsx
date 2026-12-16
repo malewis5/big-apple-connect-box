@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { currentUserId } from "@/lib/auth/server";
-import { signOut } from "./sign-in/actions";
+import { SignOutButton } from "./sign-in/sign-out-button";
 import { BoxMark } from "./box-mark";
 import { getContent } from "./content";
 import { CITY_PROGRAM_URL, SITE_NAME } from "./site";
@@ -41,9 +41,7 @@ async function AccountLinks() {
   return (
     <>
       <Link href={`/${id}`} className={ACCOUNT_LINK}>{header.account}</Link>
-      <form action={signOut}>
-        <button className={ACCOUNT_LINK} type="submit">{header.signOut}</button>
-      </form>
+      <SignOutButton label={header.signOut} error={header.signOutError} className={ACCOUNT_LINK} />
     </>
   );
 }

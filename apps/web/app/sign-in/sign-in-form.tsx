@@ -3,7 +3,26 @@
 import { useActionState, useState } from "react";
 import type { Content } from "../content";
 import { TEXT_LINK } from "../ui";
-import { requestLink } from "./actions";
+import { authClient } from "@/lib/auth/client";
+
+type SignInState = "idle" | "sent" | "invalid" | "limited" | "failed";
+
+async function requestLink(_: SignInState, form: FormData): Promise<SignInState> {
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  try {
+    const { error } = await authClient.signIn.magicLink({
+      email,
+      callbackURL: "/sign-in",
+      errorCallbackURL: "/sign-in",
+    });
+    if (!error) return "sent";
+    if (error.status === 429) return "limited";
+    if (error.status === 400) return "invalid";
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
 
 export default function SignInForm({ labels, linkError }: {
   labels: Content["signIn"]["form"];
