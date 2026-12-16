@@ -158,7 +158,7 @@
     "invalid": "Enter a valid email address.",
     "limited": "Too many requests. Please try again in 10 minutes.",
     "failed": "We couldn’t send your sign-in link. Please try again later.",
-    "expired": "This sign-in link didn’t work. It may have expired or already been used. Request a new one below.",
+    "expired": "This link may have expired or already been used. Request a new one below.",
     "notice": "This account is for the box project. It doesn’t sign you up for internet service or email updates.",
     "privacy": "Privacy",
     "email": {

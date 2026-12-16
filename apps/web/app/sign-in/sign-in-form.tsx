@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import type { Content } from "../content";
 import { TEXT_LINK } from "../ui";
 import { authClient } from "@/lib/auth/client";
@@ -24,50 +24,62 @@ async function requestLink(_: SignInState, form: FormData): Promise<SignInState>
   }
 }
 
-export default function SignInForm({ labels, linkError }: {
+export default function SignInForm({ labels, children }: {
   labels: Content["signIn"]["form"];
-  linkError: boolean;
+  children: ReactNode;
 }) {
   const [state, action, pending] = useActionState(requestLink, "idle");
   const [email, setEmail] = useState("");
-  if (state === "sent") {
-    return (
-      <div className="mt-6 rounded-2xl bg-mint p-5" role="status">
-        <h2 className="text-xl font-semibold">{labels.sent}</h2>
-        <p className="mt-2 leading-relaxed">{labels.sentBody}</p>
-        <button
-          className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center`}
-          type="button"
-          onClick={() => window.location.replace("/sign-in")}
-        >
-          {labels.retry}
-        </button>
-      </div>
-    );
-  }
-  const error = state === "idle" ? (linkError && labels.expired) : labels[state];
+  const sent = state === "sent";
+  const error = state !== "idle" && !sent ? labels[state] : null;
+
   return (
-    <form action={action} className="mt-6 space-y-3">
-      {error && <p id="sign-in-error" role="alert" className="font-medium text-red-800">{error}</p>}
-      <label htmlFor="sign-in-email" className="block font-semibold">{labels.emailLabel}</label>
-      <input
-        id="sign-in-email"
-        name="email"
-        type="email"
-        required
-        autoComplete="email"
-        autoCapitalize="none"
-        spellCheck={false}
-        maxLength={254}
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-        aria-invalid={state === "invalid" || undefined}
-        aria-describedby={error ? "sign-in-error" : undefined}
-        className="min-h-12 w-full rounded-xl border border-emerald-900/60 px-3 py-2"
-      />
-      <button disabled={pending} type="submit" className="min-h-12 w-full rounded-full bg-ink px-4 py-3 font-semibold text-white hover:bg-emerald-950 disabled:cursor-wait disabled:opacity-80">
-        {pending ? labels.sending : labels.submit}
-      </button>
-    </form>
+    <>
+      <div className="group mt-4 grid leading-relaxed text-copy">
+        <p className="col-start-1 row-start-1 group-has-[[role=alert]]:invisible">{labels.body}</p>
+        <div className="col-start-1 row-start-1">
+          {error ? (
+            <p id="sign-in-error" role="alert" className="text-red-800">{error}</p>
+          ) : state === "idle" ? children : null}
+        </div>
+      </div>
+      {/* One grid cell takes the taller state at any text size. Only the
+          visible one is interactive or exposed to assistive technology. */}
+      <div className="mt-6 grid">
+        <form action={action} inert={sent} className="col-start-1 row-start-1 self-center space-y-3 inert:invisible">
+          <label htmlFor="sign-in-email" className="block font-semibold">{labels.emailLabel}</label>
+          <input
+            id="sign-in-email"
+            name="email"
+            type="email"
+            required
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            aria-invalid={state === "invalid" || undefined}
+            aria-describedby={error ? "sign-in-error" : undefined}
+            className="min-h-12 w-full rounded-xl border border-emerald-900/60 px-3 py-2"
+          />
+          <button disabled={pending} type="submit" className="grid min-h-12 w-full items-center rounded-full bg-ink px-4 py-3 font-semibold text-white hover:bg-emerald-950 disabled:cursor-wait disabled:opacity-80">
+            <span className="col-start-1 row-start-1 aria-hidden:invisible" aria-hidden={pending}>{labels.submit}</span>
+            {pending && <span className="col-start-1 row-start-1">{labels.sending}</span>}
+          </button>
+        </form>
+        <div role="status" inert={!sent} className="col-start-1 row-start-1 self-center rounded-2xl bg-mint p-3 inert:invisible">
+          <h2 className="text-xl font-semibold">{labels.sent}</h2>
+          <p className="mt-1 leading-relaxed">{labels.sentBody}</p>
+          <button
+            className={`${TEXT_LINK} inline-flex min-h-11 items-center`}
+            type="button"
+            onClick={() => window.location.replace("/sign-in")}
+          >
+            {labels.retry}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }

@@ -33,6 +33,7 @@ function Neighborhood() {
   );
 }
 
+const ACCOUNT_ROW = "col-start-1 row-start-1 flex flex-wrap items-center justify-end gap-x-3 text-sm font-medium min-[30rem]:gap-x-6";
 const ACCOUNT_LINK = "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-ink hover:underline";
 
 async function AccountLinks() {
@@ -91,7 +92,19 @@ export async function SiteHeader() {
             {SITE_NAME}
           </Link>
         </div>
-        <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+        <nav className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 max-[30rem]:w-full min-[30rem]:gap-x-6">
+          {/* Size the slot from the longer signed-in row before the session streams in. */}
+          <div className="grid min-w-0">
+            <div aria-hidden="true" className={`${ACCOUNT_ROW} invisible`}>
+              <span className="inline-flex min-h-11 items-center">{header.account}</span>
+              <span className="inline-flex min-h-11 items-center">{header.signOut}</span>
+            </div>
+            <div className={`${ACCOUNT_ROW} max-[30rem]:justify-start`}>
+              <Suspense fallback={null}>
+                <AccountLinks />
+              </Suspense>
+            </div>
+          </div>
           <TrackedLink
             href="/#partners"
             event="Partner clicked"
@@ -100,9 +113,6 @@ export async function SiteHeader() {
           >
             {header.partners}
           </TrackedLink>
-          <Suspense fallback={null}>
-            <AccountLinks />
-          </Suspense>
           <TrackedLink
             href="/#updates"
             event="Get updates clicked"

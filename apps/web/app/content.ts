@@ -172,7 +172,7 @@ async function load(locale: string) {
     },
     signIn: {
       title: t("SignIn.title"),
-      body: t("SignIn.body"),
+      expired: t("SignIn.expired"),
       notice: t("SignIn.notice"),
       privacy: t("SignIn.privacy"),
       form: {
@@ -185,7 +185,7 @@ async function load(locale: string) {
         invalid: t("SignIn.invalid"),
         limited: t("SignIn.limited"),
         failed: t("SignIn.failed"),
-        expired: t("SignIn.expired"),
+        body: t("SignIn.body"),
       },
     },
     signInEmail: {
