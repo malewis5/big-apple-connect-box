@@ -62,7 +62,7 @@ ${pages.map((page) => `- [${page.title}](${SITE_URL}/${page.slug}.md): ${page.de
 - [Source code and downloads](${REPO}): the measuring program, how to run it, and how it measures
 - [Latest release](${REPO}/releases/latest): downloads for Raspberry Pi and Linux
 - [Big Apple Connect](${CITY_PROGRAM_URL}): the New York City program the box was built to measure
-- [Netrics](https://github.com/internet-innovation/netrics): the University of Chicago measurement software it follows
+- [Netrics](https://github.com/internet-innovation/netrics): the software used in the Chicago study, not the software running on this box
 `;
   return new Response(body, {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
