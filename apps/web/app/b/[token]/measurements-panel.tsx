@@ -178,6 +178,7 @@ export default function MeasurementsPanel({
     d === 7 ? labels.days7 : d === 14 ? labels.days14 : labels.days30;
 
   const hasReachability = data.reachability.total_rounds > 0;
+  const noData = <span className="text-lg font-medium">{labels.metrics.noDataSpoken}</span>;
 
   return (
     <div
@@ -203,11 +204,7 @@ export default function MeasurementsPanel({
                   {labels.metrics.mbps}
                 </span>
               </>
-            ) : (
-              <span aria-label={labels.metrics.noDataSpoken}>
-                {labels.metrics.noData}
-              </span>
-            )}
+            ) : noData}
           </p>
         </div>
 
@@ -223,11 +220,7 @@ export default function MeasurementsPanel({
                   {labels.metrics.mbps}
                 </span>
               </>
-            ) : (
-              <span aria-label={labels.metrics.noDataSpoken}>
-                {labels.metrics.noData}
-              </span>
-            )}
+            ) : noData}
           </p>
         </div>
 
@@ -237,9 +230,7 @@ export default function MeasurementsPanel({
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
             {!hasReachability ? (
-              <span aria-label={labels.metrics.noDataSpoken}>
-                {labels.metrics.noData}
-              </span>
+              noData
             ) : ispOutageSecs === 0 ? (
               labels.metrics.noOutages
             ) : (
@@ -247,15 +238,18 @@ export default function MeasurementsPanel({
             )}
           </p>
         </div>
+        <p className="text-sm leading-relaxed text-zinc-600 sm:col-span-3">
+          {labels.metrics.note}
+        </p>
       </section>
 
-      {/* Time range + save proof */}
-      <div className="space-y-2 print:hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Time range and exports */}
+      <div className="space-y-4 print:hidden">
+        <div>
           <div
             role="group"
             aria-label={labels.windowLabel}
-            className="inline-flex rounded-full bg-zinc-100 p-1"
+            className="inline-flex max-w-full flex-wrap rounded-3xl bg-zinc-100 p-1"
           >
             {WINDOW_OPTIONS.map((option) => {
               const active = days === option;
@@ -277,16 +271,30 @@ export default function MeasurementsPanel({
             })}
           </div>
 
-          <div className="flex items-center gap-2">
+          {windowError ? (
+            <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+              {windowError}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="grid gap-4 text-sm leading-relaxed text-zinc-600 sm:grid-cols-2">
+          <div className="flex flex-col items-start justify-between gap-2">
+            <p id="csv-contents">{labels.actions.csvContents}</p>
             <button
               type="button"
+              aria-describedby="csv-contents"
               onClick={handleDownloadCsv}
               className="inline-flex min-h-11 items-center rounded-full bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-zinc-700"
             >
               {labels.actions.downloadCsv}
             </button>
+          </div>
+          <div className="flex flex-col items-start justify-between gap-2">
+            <p id="print-warning">{labels.actions.printWarning}</p>
             <button
               type="button"
+              aria-describedby="print-warning"
               onClick={() => window.print()}
               className="inline-flex min-h-11 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50"
             >
@@ -294,19 +302,14 @@ export default function MeasurementsPanel({
             </button>
           </div>
         </div>
-
-        {windowError ? (
-          <p role="alert" className="text-sm font-medium text-red-700">
-            {windowError}
-          </p>
-        ) : null}
       </div>
 
-      {/* Outages */}
+      {/* Connection check log */}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">
           {labels.outages.title}
         </h2>
+        <p className="text-sm leading-relaxed text-zinc-600">{labels.outages.note}</p>
 
         {!hasReachability ? (
           <p className="text-sm text-zinc-600">{labels.metrics.noDataSpoken}</p>
@@ -334,7 +337,8 @@ export default function MeasurementsPanel({
                     <span className="font-medium text-zinc-900">
                       {formatDurationSeconds(st.duration_seconds, labels.units)}
                     </span>
-                    <span className="ml-2 text-zinc-600">
+                    {" · "}
+                    <span className="text-zinc-600">
                       {formatTimestamp(
                         st.started_at,
                         labels.outages.unsyncedTime,
@@ -353,7 +357,7 @@ export default function MeasurementsPanel({
       {data.scans.length > 0 ? (
         <details ref={detailsRef} className="group rounded-2xl border border-zinc-200">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium text-zinc-900">
-            <span>
+            <span id="speed-tests-title">
               {labels.scans.toggleTemplate.replace(
                 "{count}",
                 String(data.scans.length),
@@ -366,7 +370,12 @@ export default function MeasurementsPanel({
               ▾
             </span>
           </summary>
-          <div className="overflow-x-auto border-t border-zinc-200">
+          <div
+            role="region"
+            aria-labelledby="speed-tests-title"
+            tabIndex={0}
+            className="overflow-x-auto border-t border-zinc-200"
+          >
             <table className="w-full text-left text-sm">
               <thead className="bg-zinc-50 text-xs font-medium text-zinc-600">
                 <tr>

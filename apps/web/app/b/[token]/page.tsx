@@ -161,7 +161,7 @@ async function BoxSection({
   return (
     <div className="space-y-10">
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div aria-live="polite" className="flex items-center gap-3.5">
             <span
               className={`size-3 shrink-0 rounded-full ${dotColor}`}
@@ -187,6 +187,9 @@ async function BoxSection({
         {meta.status === "offline" ? (
           <p className="text-base text-zinc-700">{labels.states.offline.note}</p>
         ) : null}
+        <p className="text-sm leading-relaxed text-zinc-700 print:hidden">
+          {labels.privateLink}
+        </p>
       </section>
 
       {meta.status === "waiting" ? (
