@@ -101,13 +101,10 @@ async function load(locale: string) {
     chicago: {
       title: t("Home.chicago.title"),
       body: t("Home.chicago.body"),
-      // The paper the Chicago team asks people to cite for the study.
       report: {
-        intro: t("Home.chicago.report.intro"),
         label: t("Home.chicago.report.label"),
         href: t("Home.chicago.report.href"),
       },
-      source: t("Home.chicago.source"),
       note: t("Home.chicago.note"),
       stats: list("Home.chicago.stats", (key, s) => ({
         key,

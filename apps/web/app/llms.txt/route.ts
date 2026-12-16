@@ -37,9 +37,9 @@ ${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
 
 ${chicago.body}
 
-${list(chicago.stats.map((stat) => `${stat.title}. ${stat.figure}: ${stat.body} Source: ${stat.href}`))}
+[${chicago.report.label}](${chicago.report.href})
 
-${chicago.report.intro}: [${chicago.report.label}](${chicago.report.href})
+${chicago.stats.map((stat) => `- **${stat.figure} ${stat.title}.** ${stat.body} [${stat.sourceLabel}](${stat.href})`).join("\n")}
 
 ${chicago.note}
 

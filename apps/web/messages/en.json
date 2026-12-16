@@ -48,29 +48,27 @@
       }
     },
     "chicago": {
-      "title": "What researchers found in Chicago",
-      "body": "A single speed test can miss problems that come and go. University of Chicago researchers studied home internet in Chicago, not in NYCHA homes.",
+      "title": "Same plan. Different speeds.",
+      "body": "Two Chicago households paid for the same plan from the same provider. On some tests, the South Shore home was faster. But over two months, the Hyde Park home was faster most of the time.",
       "report": {
-        "intro": "Read the researchers' report",
-        "label": "Benchmarks or Equity? A New Approach to Measuring Internet Performance",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
+        "label": "See the two homes’ speed tests (PDF, p. 6)",
+        "href": "https://www.dallasfed.org/-/media/documents/cd/events/2023/23dirf/23di-Marwell.pdf#page=6"
       },
-      "source": "Source",
-      "note": "We follow the researchers’ published methods. The University of Chicago doesn’t run or endorse this project.",
+      "note": "We want NYCHA residents to have that same evidence about their own service. The University of Chicago doesn’t run or endorse this project.",
       "stats": {
         "neighborhoods": {
-          "figure": "2×",
-          "title": "Speeds fell further in one neighborhood",
-          "body": "Researchers tracked 56 homes for a month. In South Shore, download speeds fell about twice as far below their best as in Logan Square. These results are preliminary.",
-          "sourceLabel": "Benchmarks or Equity?",
-          "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
+          "figure": "88 homes",
+          "title": "in a Chicago study",
+          "body": "University of Chicago researchers measured internet speeds in homes across the city. They found bigger swings in download speeds in South Shore than in Logan Square.",
+          "sourceLabel": "Read the Chicago study (PDF)",
+          "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
         },
-        "missing": {
-          "figure": "7×",
-          "title": "Some neighborhoods had fewer tests",
-          "body": "People in wealthier Chicago neighborhoods ran about 7 times as many speed tests as people in historically underserved neighborhoods. Some neighborhoods had no tests at all.",
-          "sourceLabel": "University of Chicago presentation, 2023",
-          "href": "https://www.dallasfed.org/-/media/documents/cd/events/2023/23dirf/23di-Marwell.pdf"
+        "fiber": {
+          "figure": "3 weeks",
+          "title": "of testing in Marion County",
+          "body": "A local internet provider and the Illinois Office of Broadband used results from residents’ homes to make the case for a grant to bring faster fiber internet to the area.",
+          "sourceLabel": "Read the Marion County case study",
+          "href": "https://floto.cs.uchicago.edu/2023/11/01/case-study-flotos-impact-through-the-analysis-of-internet-performance-data-in-marion-county/"
         }
       }
     },

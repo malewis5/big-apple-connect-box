@@ -54,8 +54,10 @@ export default async function Home() {
           { "@id": `${SITE_URL}/#chicago` },
           { "@id": `${SITE_URL}/#faq` },
         ],
-        // The published research behind the Chicago figures on the page.
-        citation: chicago.stats.map((stat) => ({ "@type": "CreativeWork", name: stat.sourceLabel, url: stat.href })),
+        citation: [
+          { "@type": "CreativeWork", url: chicago.report.href },
+          ...chicago.stats.map((stat) => ({ "@type": "CreativeWork", url: stat.href })),
+        ],
       },
       {
         "@type": "Person",
@@ -103,7 +105,7 @@ export default async function Home() {
         itemListElement: chicago.stats.map((stat, k) => ({
           "@type": "ListItem",
           position: k + 1,
-          name: `${stat.figure}: ${stat.title}`,
+          name: `${stat.figure} ${stat.title}`,
           description: stat.body,
           url: stat.href,
         })),
@@ -191,25 +193,21 @@ export default async function Home() {
         <section id="chicago" aria-labelledby="chicago-title" className={`${SECTION} bg-mint`}>
           <div className={CONTAINER}>
             <h2 id="chicago-title" className={SECTION_TITLE}>{chicago.title}</h2>
-            <p className={`${SECTION_LEAD} text-copy`}>{chicago.body}</p>
-            <div className="mt-8 grid gap-8 sm:mt-10 md:grid-cols-2 md:gap-x-14 md:gap-y-0">
+            <p className="mt-4 max-w-[70ch] text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
+            <a href={chicago.report.href} className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
+            <div className="mt-6 grid gap-7 md:grid-cols-2 md:gap-x-14 md:gap-y-0">
               {chicago.stats.map((stat) => (
-                <figure key={stat.key} className="border-t border-ink/25 pt-5 md:row-span-4 md:grid md:grid-rows-subgrid">
-                  <p className="text-6xl font-semibold tracking-[-0.05em] text-emerald-800 tabular-nums sm:text-7xl">{stat.figure}</p>
-                  <h3 className="mt-3 text-xl font-semibold tracking-tight text-pretty sm:text-2xl">{stat.title}</h3>
+                <div key={stat.key} className="border-t border-ink/25 pt-6 md:row-span-3 md:grid md:grid-rows-subgrid">
+                  <h3 className="text-xl font-semibold tracking-tight text-pretty sm:text-2xl">
+                    <span className="mb-3 block text-5xl leading-tight tracking-[-0.045em] text-emerald-800 sm:text-6xl">{stat.figure}</span>{" "}
+                    {stat.title}
+                  </h3>
                   <p className="mt-2 text-base leading-relaxed text-pretty text-copy sm:text-lg">{stat.body}</p>
-                  <figcaption className="mt-4 text-sm leading-relaxed text-copy">
-                    {chicago.source}: <a href={stat.href} className={TEXT_LINK}>{stat.sourceLabel}</a>
-                  </figcaption>
-                </figure>
+                  <a href={stat.href} className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center justify-self-start`}>{stat.sourceLabel}</a>
+                </div>
               ))}
             </div>
-            <div className="mt-8 space-y-2 border-t border-ink/25 pt-5 text-sm leading-relaxed text-copy sm:mt-10">
-              <p>
-                {chicago.report.intro}: <a href={chicago.report.href} className={TEXT_LINK}>{chicago.report.label}</a>
-              </p>
-              <p>{chicago.note}</p>
-            </div>
+            <p className="mt-6 border-t border-ink/25 pt-5 text-sm leading-relaxed text-copy">{chicago.note}</p>
           </div>
         </section>
 
