@@ -46,6 +46,8 @@ type uploadState struct {
 	Deferred []deferredBatch `json:"deferred,omitempty"`
 
 	Months map[string]monthCursor `json:"months"`
+
+	LastDataUploadAt time.Time `json:"last_data_upload_at,omitzero"`
 }
 
 type monthCursor struct {
@@ -119,6 +121,17 @@ func (e *uploadHTTPError) Error() string {
 	return fmt.Sprintf("upload rejected (HTTP %d)", e.statusCode)
 }
 
+// A successful heartbeat must never make a stalled uploader look current.
+func (state *uploadState) postIngest(ctx context.Context, client *http.Client, cfg uploadConfig, batch ingestPayload) error {
+	if err := sendIngest(ctx, client, cfg, batch); err != nil {
+		return err
+	}
+	if len(batch.Scans)+len(batch.Pings)+len(batch.DNSLookups) > 0 {
+		state.LastDataUploadAt = time.Now().UTC()
+	}
+	return nil
+}
+
 func runUpload(dir string, client *http.Client) error {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -141,6 +154,7 @@ func runUpload(dir string, client *http.Client) error {
 
 	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
+	postIngest := state.postIngest
 
 	entries, err := os.ReadDir(absDir)
 	if err != nil {
@@ -666,7 +680,7 @@ func queryUploadDNS(db *sql.DB, afterID, throughID int64, limit int) ([]uploadDN
 	return out, maxID, rows.Err()
 }
 
-func postIngest(parent context.Context, client *http.Client, cfg uploadConfig, payload ingestPayload) error {
+func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, payload ingestPayload) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshal ingest payload: %w", err)

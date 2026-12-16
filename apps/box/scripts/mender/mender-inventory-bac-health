@@ -1,0 +1,18 @@
+#!/bin/sh
+# Opt in on managed Pis only. Never open the measurement databases as root.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+if snapshot=$(timeout 12s runuser -u big-apple-connect-box -- /bin/sh -c '
+    cd /data/big-apple-connect-box || exit 1
+    exec /usr/bin/big-apple-connect-box health
+' 2>/dev/null); then
+    printf 'bac_health_available=1\n%s\n' "$snapshot"
+else
+    printf 'bac_health_available=0\n'
+fi
+
+# Only the free space on the data filesystem, never its name or mount path.
+df -m --output=avail /data/big-apple-connect-box 2>/dev/null | awk '
+    BEGIN { free = -1 }
+    NR == 2 && NF == 1 && $1 ~ /^[0-9]+$/ { free = $1 > 1000000 ? 1000000 : $1 }
+    END { printf "bac_free_mib=%d\n", free }
+'
