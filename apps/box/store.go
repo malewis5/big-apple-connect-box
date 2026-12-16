@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS dns_lookups (
 	rtt_ms             REAL,             -- lookup duration in ms when it resolved
 	error              TEXT              -- why the lookup failed; NULL when it resolved
 ) STRICT;
+
+-- Create the table and its one random ID atomically, even if two writers
+-- open a new (or legacy) shard together. Later opens do not attempt an insert.
+CREATE TABLE IF NOT EXISTS shard_generation AS SELECT hex(randomblob(16)) AS id;
 `
 
 // A Scan is one run of the M-Lab test.
