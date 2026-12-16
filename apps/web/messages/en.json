@@ -460,11 +460,12 @@
     }
   },
   "BoxPage": {
-    "title": "Your box",
-    "description": "Home internet speeds and outages from your Big Apple Connect Box.",
+    "title": "Your internet report",
+    "description": "Speed tests and connection checks from your Big Apple Connect Box.",
     "checking": "Checking…",
-    "boxIdLabel": "Box",
-    "updated": "Updated {time}",
+    "boxIdLabel": "Box ID",
+    "updated": "Last check-in: {time} (New York time)",
+    "privateLink": "Anyone with this link or your QR code can view and delete your results. Share downloaded results instead, after checking for details that could identify you.",
     "refresh": "Refresh",
     "refreshing": "Checking…",
     "windowLabel": "Time range",
@@ -475,15 +476,15 @@
     "days30": "30 days",
     "states": {
       "online": {
-        "heading": "Connected"
+        "heading": "Recent check-in"
       },
       "waiting": {
-        "heading": "Plug in your box",
-        "note": "This page updates on its own."
+        "heading": "Waiting for your box",
+        "note": "Speed tests can take longer to appear than the first check-in."
       },
       "offline": {
-        "heading": "Offline",
-        "note": "Check power and router cable."
+        "heading": "No recent check-in",
+        "note": "Your box hasn’t checked in for over 15 minutes. That doesn’t mean your internet is down. Check the power and router cable."
       },
       "notFound": {
         "heading": "Box not found",
@@ -494,25 +495,26 @@
         "body": "We could not load your box right now."
       },
       "deleted": {
-        "heading": "Data deleted",
-        "body": "Unplug the box to stop future checks."
+        "heading": "Project records deleted",
+        "body": "This link no longer works. Deleting the records didn’t erase data on the box or at M-Lab. Unplug the box to stop checks."
       }
     },
     "setup": {
       "steps": {
-        "power": "Plug in power",
-        "ethernet": "Plug the cable into your router",
-        "wait": "Wait about a minute"
+        "power": "Plug the box into a power outlet.",
+        "ethernet": "Connect the box to your router with the cable.",
+        "wait": "Wait a few minutes, then refresh this page."
       }
     },
     "metrics": {
       "download": "Download",
       "upload": "Upload",
-      "outages": "Outages",
+      "outages": "Estimated interruption time",
+      "note": "Speeds show the median (middle value) of successful tests, not your speed right now. Gaps between checks can hide interruptions.",
       "mbps": "Mbps",
       "noData": "—",
-      "noDataSpoken": "No data yet",
-      "noOutages": "None"
+      "noDataSpoken": "No data",
+      "noOutages": "0 s"
     },
     "units": {
       "sec": "s",
@@ -520,17 +522,20 @@
       "hr": "hr"
     },
     "actions": {
-      "downloadCsv": "Save proof (CSV)",
-      "print": "Print"
+      "downloadCsv": "Download results (CSV)",
+      "csvContents": "The CSV lists your box ID, test times and speeds, plus your development and provider if known. Rows marked “outage” include router issues and missed checks.",
+      "print": "Print",
+      "printWarning": "Browser headers and footers can show your private link. Turn them off in print settings. Check the print or PDF preview for the link before sharing."
     },
     "outages": {
-      "title": "Outages",
-      "empty": "No outages.",
-      "unsyncedTime": "Earlier",
-      "ispOutage": "Internet went out",
-      "dnsOutage": "Websites would not load",
-      "routerUnreachable": "Cable or router disconnected",
-      "pingError": "Check skipped"
+      "title": "Failed and missed checks",
+      "note": "The total counts failed internet checks and website name lookups, not router issues or missed checks. Times are estimates. A missed or isolated check can show 0 s when the duration is unknown. Checks can’t confirm the cause.",
+      "empty": "No problems recorded in these checks.",
+      "unsyncedTime": "Time unknown",
+      "ispOutage": "No reply to internet checks",
+      "dnsOutage": "Website name lookup failed",
+      "routerUnreachable": "No reply from the router",
+      "pingError": "Missed check"
     },
     "scans": {
       "toggle": "Speed tests ({count})",
@@ -540,9 +545,9 @@
       "failed": "Failed"
     },
     "privacy": {
-      "deleteButton": "Delete data",
-      "confirmTitle": "Delete your data?",
-      "confirmPrompt": "This removes all saved results and turns off this link.",
+      "deleteButton": "Delete project records",
+      "confirmTitle": "Delete this box’s records?",
+      "confirmPrompt": "This removes this box’s records from the project database and disables the link and QR code. It won’t stop checks or erase data on the box or at M-Lab.",
       "confirmButton": "Delete",
       "cancelButton": "Cancel",
       "deleting": "Deleting…",

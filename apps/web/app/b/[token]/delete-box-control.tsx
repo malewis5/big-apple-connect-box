@@ -60,13 +60,14 @@ export default function DeleteBoxControl({
       <dialog
         ref={dialogRef}
         aria-labelledby="delete-box-title"
+        aria-describedby="delete-box-prompt"
         onCancel={(e) => {
           if (deleting) e.preventDefault();
         }}
         onClick={(e) => {
           if (e.target === dialogRef.current) closeDialog();
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 text-zinc-900 shadow-xl backdrop:bg-zinc-900/40"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-zinc-200 bg-white p-4 wrap-anywhere text-zinc-900 shadow-xl backdrop:bg-zinc-900/40 sm:p-6"
       >
         <h2
           id="delete-box-title"
@@ -74,7 +75,7 @@ export default function DeleteBoxControl({
         >
           {labels.confirmTitle}
         </h2>
-        <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+        <p id="delete-box-prompt" className="mt-2 text-sm leading-relaxed text-zinc-600">
           {labels.confirmPrompt}
         </p>
         {error ? (
@@ -82,7 +83,7 @@ export default function DeleteBoxControl({
             {error}
           </p>
         ) : null}
-        <div className="mt-6 flex items-center justify-end gap-2">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={deleting}
