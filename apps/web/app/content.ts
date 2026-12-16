@@ -1,3 +1,4 @@
+import { LINK_MINUTES } from "@/lib/auth/shared";
 import type { ReactNode } from "react";
 import { cache } from "react";
 import { getTranslations } from "next-intl/server";
@@ -86,6 +87,9 @@ async function load(locale: string) {
         body: t("Header.notice.body"),
         link: t("Header.notice.link"),
       },
+      signIn: t("Header.signIn"),
+      signOut: t("Header.signOut"),
+      account: t("Header.account"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
@@ -164,6 +168,32 @@ async function load(locale: string) {
         answer: t(`${f}.answer`),
         link: faqLinks[key],
       })),
+    },
+    signIn: {
+      title: t("SignIn.title"),
+      body: t("SignIn.body"),
+      notice: t("SignIn.notice"),
+      privacy: t("SignIn.privacy"),
+      form: {
+        emailLabel: t("Home.signup.emailLabel"),
+        submit: t("SignIn.submit"),
+        sending: t("SignIn.sending"),
+        sent: t("SignIn.sent"),
+        sentBody: t("SignIn.sentBody", { minutes: LINK_MINUTES }),
+        retry: t("SignIn.retry"),
+        invalid: t("SignIn.invalid"),
+        limited: t("SignIn.limited"),
+        failed: t("SignIn.failed"),
+        expired: t("SignIn.expired"),
+      },
+    },
+    signInEmail: {
+      subject: t("SignIn.email.subject"),
+      heading: t("SignIn.email.heading"),
+      body: t("SignIn.email.body"),
+      button: t("SignIn.email.button"),
+      textLink: (link: string) => t("SignIn.email.textLink", { link }),
+      expiry: t("SignIn.email.expiry", { minutes: LINK_MINUTES }),
     },
     confirm: {
       title: t("Confirm.title"),

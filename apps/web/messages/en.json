@@ -13,6 +13,9 @@
       "link": "Get free internet or help at NYC.gov"
     },
     "notify": "Get updates",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "account": "My account",
     "partners": "For partners"
   },
   "Footer": {
@@ -141,6 +144,29 @@
           "answer": "Boxes aren’t available yet. We’re looking for partners for a first trial in NYCHA homes. You can sign up for email updates about the project."
         }
       }
+    }
+  },
+  "SignIn": {
+    "title": "Sign in or create an account",
+    "body": "We’ll email you a link. If you’re new here, opening it creates your account. No password needed.",
+    "submit": "Email me a sign-in link",
+    "sending": "Sending…",
+    "sent": "Check your email",
+    "sentBody": "Open the link in your email to sign in. It works once and expires in {minutes} minutes.",
+    "retry": "Request another link",
+    "invalid": "Enter a valid email address.",
+    "limited": "Too many requests. Please try again in 10 minutes.",
+    "failed": "We couldn’t send your sign-in link. Please try again later.",
+    "expired": "This sign-in link didn’t work. It may have expired or already been used. Request a new one below.",
+    "notice": "This account is for the box project. It doesn’t sign you up for internet service or email updates.",
+    "privacy": "Privacy",
+    "email": {
+      "subject": "Your Big Apple Connect Box sign-in link",
+      "heading": "Sign in to Big Apple Connect Box",
+      "body": "Use the button below to sign in. If this is your first time, we’ll create your account.",
+      "button": "Sign in",
+      "textLink": "Or open this link to sign in: {link}",
+      "expiry": "This link works once and expires in {minutes} minutes. If you didn’t request it, ignore this email."
     }
   },
   "Confirm": {
@@ -432,8 +458,15 @@
           "title": "When you visit this site",
           "paragraphs": {
             "p1": "Our web host can see your IP address, browser details, request time and the page address you open. This includes links to box reports. We ask search engines not to list those pages.",
-            "p2": "We use Vercel Web Analytics and Speed Insights to count visits and link clicks and measure page speed. We filter out events for box report pages. The host may still log requests for those pages.",
+            "p2": "We use Vercel Web Analytics and Speed Insights to count visits and link clicks and measure page speed. We filter out events for box reports, sign-in pages and account pages. The host may still log requests for those pages.",
             "p3": "We also count requests for email updates and confirmations. These events include your optional role or “none”, not your email address."
+          }
+        },
+        "account": {
+          "title": "When you sign in",
+          "paragraphs": {
+            "p1": "We use Resend to email you a one-time sign-in link. Keep it private. When you first use it, we create an account with your email address and a random ID. This doesn’t subscribe you to email updates or link a box to your account.",
+            "p2": "We use a cookie to keep you signed in. Sign out on shared devices. We can store your IP address, browser details and sign-in times with your session. We also limit repeated requests by email address and IP address."
           }
         },
         "updates": {

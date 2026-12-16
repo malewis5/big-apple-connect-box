@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { currentUserId } from "@/lib/auth/server";
+import { signOut } from "./sign-in/actions";
 import { BoxMark } from "./box-mark";
 import { getContent } from "./content";
 import { CITY_PROGRAM_URL, SITE_NAME } from "./site";
@@ -27,6 +30,21 @@ function Neighborhood() {
         <path strokeWidth="3" d="M33 27v2m7-2v2m7-2v2m-14 6v2m7-2v2m7-2v2m-14 6v2m14-2v2m-34-6v2m8-2v2m38-4v2m7-2v2m7-2v2" />
       </g>
     </svg>
+  );
+}
+
+const ACCOUNT_LINK = "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-ink hover:underline";
+
+async function AccountLinks() {
+  const [{ header }, id] = await Promise.all([getContent(), currentUserId()]);
+  if (!id) return <Link href="/sign-in" className={ACCOUNT_LINK}>{header.signIn}</Link>;
+  return (
+    <>
+      <Link href={`/${id}`} className={ACCOUNT_LINK}>{header.account}</Link>
+      <form action={signOut}>
+        <button className={ACCOUNT_LINK} type="submit">{header.signOut}</button>
+      </form>
+    </>
   );
 }
 
@@ -84,6 +102,9 @@ export async function SiteHeader() {
           >
             {header.partners}
           </TrackedLink>
+          <Suspense fallback={null}>
+            <AccountLinks />
+          </Suspense>
           <TrackedLink
             href="/#updates"
             event="Get updates clicked"

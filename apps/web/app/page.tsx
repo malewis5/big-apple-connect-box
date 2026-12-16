@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ChicagoHomes } from "./chicago-homes";
 import { getContent } from "./content";
 import { publicMetadata } from "./metadata";
@@ -267,9 +268,9 @@ export default async function Home() {
                   submitting: signup.submitting,
                   successTitle: signup.successTitle,
                   privacy: signup.privacy((chunks) => (
-                    <a href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
+                    <Link href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
                       {chunks}
-                    </a>
+                    </Link>
                   )),
                 }}
               />

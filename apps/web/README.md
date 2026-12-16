@@ -17,9 +17,30 @@ pnpm dev      # run the website at http://localhost:3000
 
 Everything people read is in [`messages/en.json`](messages/en.json), loaded
 through [next-intl](https://next-intl.dev) by `app/content.ts`. The site has
-one language and no locale in its addresses, so every page stays static and
-no cookie is set. [`AGENTS.md`](AGENTS.md) has the rules for writing them, and
-`i18n/request.ts` explains how to add a language.
+one language and no locale in its addresses. [`AGENTS.md`](AGENTS.md) has the
+rules for writing them, and `i18n/request.ts` explains how to add a language.
+
+## Account sign-in
+
+`/sign-in` uses Better Auth and Resend. The same form creates an account on
+first verification or signs in a returning user. The single-use link expires
+in 10 minutes. The session opens `/<user-id>`; the page body is empty for now.
+This does not subscribe the user to updates or change box access.
+
+1. Apply the separate auth tables to the site's PostgreSQL database before
+   enabling sign-in: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/db/auth.sql`.
+2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET` (generate a dedicated secret with
+   `openssl rand -base64 32`) and `RESEND_API_KEY`. Reuse the verified sender
+   `SIGNUP_FROM` below. Do not reuse the newsletter's `SIGNUP_SECRET`.
+3. Set `BETTER_AUTH_URL` to the exact origin for previews or self-hosting.
+   Defaults: `http://localhost:3000` in development and
+   `https://www.bigappleconnect.com` in production. Use separate databases and
+   secrets for development, previews and production.
+
+Unlike newsletter confirmation, account links are never printed in development.
+Use a test inbox. Disable email click tracking for these one-time links.
+Run `pnpm --filter web test` with `DATABASE_URL` pointing to a disposable test
+DB to exercise sign-up, link reuse, sign-out and return sign-in without sending mail.
 
 ## Email updates
 
