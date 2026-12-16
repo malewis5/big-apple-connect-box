@@ -1,7 +1,8 @@
 {
   "Site": {
-    "title": "Big Apple Connect Box: Is your NYCHA internet as good as promised?",
-    "description": "A small box that tests NYCHA home internet day and night, so residents have proof when Big Apple Connect falls short of its promise.",
+    "tagline": "An independent project for NYCHA residents",
+    "imageDescription": "A box and router on a New York windowsill, from day to night.",
+    "description": "An independent project for NYCHA residents. See how a small box can help you document internet slowdowns and outages to share with your provider.",
     "disclaimer": "The Big Apple Connect Box is an independent, personal project that is not affiliated with, endorsed by or run by the City of New York, NYCHA, or any internet provider."
   },
   "Header": {
@@ -11,7 +12,7 @@
       "body": "It’s an independent project.",
       "link": "Get free internet or help at NYC.gov"
     },
-    "notify": "Notify me",
+    "notify": "Get updates",
     "partners": "For partners"
   },
   "Footer": {
@@ -19,110 +20,76 @@
     "site": "Site",
     "contact": "Contact",
     "github": "GitHub",
-    "sources": "The Chicago figures on this site come from the University of Chicago's published research. This project isn't part of that work."
+    "sources": "University of Chicago research inspired this project. We’re not affiliated with or endorsed by the university."
   },
   "Home": {
     "hero": {
       "eyebrow": "For NYCHA residents",
-      "titleLine1": "Is your internet",
-      "titleLine2": "as good as promised?",
-      "body": "Big Apple Connect promises free, fast and reliable internet. A small box checks yours day and night, so you have proof when it falls short.",
-      "primary": "Tell me when it's ready",
-      "watch": "Watch it work"
+      "title": "How reliable is your home internet?",
+      "body": "Our little box checks your connection day and night. If it slows down or cuts out, you’ll have a record to show your provider.",
+      "primary": "Get project updates",
+      "guide": "See how it works",
+      "pilot": "Help plan the pilot"
     },
     "how": {
       "title": "How it works",
       "steps": {
         "plugIn": {
-          "title": "Plug it in",
-          "body": "One cable to your router, one to the wall."
+          "title": "Plug in the box",
+          "body": "Connect the box to your router with a cable. Plug the power cord into a wall outlet."
         },
         "checks": {
-          "title": "It tests day and night",
-          "body": "A quick check every 5 minutes and a speed test every hour."
+          "title": "Leave it running",
+          "body": "The box checks your connection every minute, day and night. Speed tests run 6 hours apart on average."
         },
         "proof": {
-          "title": "You keep the proof",
-          "body": "Every result is saved, ready to show your provider or the city."
+          "title": "See your results",
+          "body": "Scan the QR code on the box to see your speeds and outages in a report you can share with your provider."
         }
-      }
-    },
-    "video": {
-      "title": "What the box will do once it's built",
-      "body": "In this 45-second video, three days and nights pass while the box sits by the router, tests the connection on a schedule and saves each result, so it can be compared with what was promised.",
-      "label": "A small white box sits next to a router in a New York City apartment while days and nights pass and a chart of measured speeds fills in beside the promised speed.",
-      "play": "Play the {seconds}-second video",
-      "watch": "Watch",
-      "playAgain": "Play again",
-      "captions": "English",
-      "fallback": "<link>Download the video</link>",
-      "transcript": {
-        "line1": "We're building a small box that measures your home internet.",
-        "line2": "Setting it up only means plugging it into your router.",
-        "line3": "It tests your connection every five minutes, day and night.",
-        "line4": "Each result is saved, so you can show what you really get.",
-        "line5": "It measures only your connection, never what you do online.",
-        "line6": "Later, an AI helper will find what's wrong, help fix what it can, and back you up when your provider blames your home."
       }
     },
     "chicago": {
-      "title": "Why measure at home",
-      "body": "Starting in 2021, University of Chicago researchers put measuring devices in more than 150 Chicago homes.",
+      "eyebrow": "University of Chicago research",
+      "title": "What one speed test can miss",
+      "scale": "88 Chicago homes",
+      "body": "Researchers put small boxes in homes across Chicago. A month of testing revealed that download speeds dipped about twice as much in South Shore as in Logan Square.",
+      "takeaway": "We’re bringing that approach to New York so you can compare the speeds you signed up for with what you actually get at home.",
       "report": {
-        "intro": "Read the researchers' report",
-        "label": "Benchmarks or Equity? A New Approach to Measuring Internet Performance",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
+        "label": "Read the Chicago study (PDF)",
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
       },
-      "source": "Source",
-      "note": "This project isn't part of the University of Chicago's work and isn't endorsed by it. It follows the team's published method and open-source software.",
-      "stats": {
-        "neighborhoods": {
-          "figure": "2×",
-          "title": "Internet quality depends on where you live",
-          "body": "For a month, researchers measured 56 homes in two Chicago neighborhoods. Download speeds in South Shore dipped about twice as far below their best as in Logan Square. The researchers describe the data as preliminary.",
-          "sourceLabel": "Benchmarks or Equity?",
-          "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
-        },
-        "missing": {
-          "figure": "7×",
-          "title": "Underserved neighborhoods are measured the least",
-          "body": "In Chicago, wealthier neighborhoods ran about seven times as many speed tests as historically underserved ones. Some underserved neighborhoods had none.",
-          "sourceLabel": "University of Chicago presentation, 2023",
-          "href": "https://www.dallasfed.org/-/media/documents/cd/events/2023/23dirf/23di-Marwell.pdf"
-        },
-        "wifi": {
-          "figure": "89%",
-          "title": "Fast internet often gets lost inside the home",
-          "body": "In 41 of the 47 homes studied, the Wi-Fi was slower than the internet coming in at least once. In about half, it was slower at least 80% of the times it was checked. Homes with faster plans were affected most.",
-          "sourceLabel": "Is Your WiFi Limiting Your Home Internet Performance?",
-          "href": "https://web.archive.org/web/20250917203150/http://internetequity.uchicago.edu/data-story/is-your-wifi-limiting-your-home-internet-performance/"
-        }
-      }
+      "details": {
+        "title": "How did they compare slowdowns?",
+        "body": "Researchers compared each home’s slower tests with its faster ones. They measured the drop as a percentage, then compared those drops across neighborhoods. They weren’t comparing average speeds.",
+        "label": "See the findings (PDF, page 7)",
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=7"
+      },
+      "note": "We’re not affiliated with or endorsed by the University of Chicago."
     },
     "partners": {
-      "title": "Work with us",
-      "body": "We'd like to run a first pilot in NYCHA homes with the city. The measuring software already works. If you can help, get in touch.",
-      "aimsLabel": "What we're aiming for",
+      "title": "Help plan the pilot",
+      "body": "We’re looking for tenant associations, advocates and City staff to help plan a trial in NYCHA homes. Taking part would be voluntary and free for residents and the City.",
+      "aimsLabel": "What we hope to learn",
       "aims": {
         "measure": {
-          "label": "Measure what homes really get",
-          "body": "Day and night, not one speed test on a phone."
+          "label": "Service at home",
+          "body": "See how internet speeds change throughout the day and when service drops."
         },
         "accountable": {
-          "label": "Keep providers accountable",
-          "body": "Evidence that households, advocates and the city can put next to what was promised."
+          "label": "What providers deliver",
+          "body": "Compare the results with what internet providers promised residents."
         },
         "advice": {
-          "label": "Help people get more from what they have",
-          "body": "An AI helper to tune a home's setup, like its Wi-Fi channel, and to push back when a provider blames the home or its equipment."
+          "label": "What helps residents",
+          "body": "Ask residents what they need in a report when they call their provider."
         }
       },
-      "email": "Email us",
+      "email": "Email about the pilot",
       "emailSubject": "Big Apple Connect Box pilot"
     },
     "signup": {
-      "title": "Get updates",
-      "body": "We'll email you with project updates, so you can follow our progress. You can unsubscribe anytime.",
+      "title": "Get project updates",
+      "body": "We’ll email you about the box. This won’t reserve a box or sign you up for internet service. You can unsubscribe anytime.",
       "emailLabel": "Email address",
       "emailPlaceholder": "you@example.com",
       "roleLabel": "I am a…",
@@ -136,11 +103,11 @@
         "other": "Something else"
       },
       "honeypot": "Leave this field empty",
-      "submit": "Sign me up",
-      "submitting": "Signing you up…",
-      "privacy": "You'll get an email to confirm first. <link>Privacy Policy</link>",
+      "submit": "Send confirmation email",
+      "submitting": "Sending email…",
+      "privacy": "Open the link in your email and select “Confirm my email” to join the list. <link>Privacy policy</link>",
       "successTitle": "Check your inbox",
-      "successBody": "We sent a link to {email}. Click it to confirm. If you don't see it, check your spam folder.",
+      "successBody": "We sent a link to {email}. Open it and select “Confirm my email” to finish. If you don’t see the email, check your spam folder.",
       "errors": {
         "email": "Please enter a full email address, like name@example.com.",
         "tooMany": "Too many tries. Please wait a few minutes and try again.",
@@ -152,16 +119,21 @@
       "title": "Questions",
       "items": {
         "official": {
-          "question": "Is this run by the city or NYCHA?",
-          "answer": "No. It isn't run or endorsed by the City of New York, NYCHA or any internet provider. It's named for the program it measures."
+          "question": "Does the City or NYCHA run this project?",
+          "answer": "No. This is an independent project. The City of New York, NYCHA and internet providers don’t run or endorse it."
         },
         "program": {
-          "question": "How do I sign up for Big Apple Connect?",
-          "answer": "Big Apple Connect is the city program that gives NYCHA residents free internet and basic cable. To sign up or get help with your service, visit access.nyc.gov."
+          "question": "How do I sign up for Big Apple Connect or get help?",
+          "answer": "Big Apple Connect is the City’s program for free internet and basic cable. Check your building and find your provider on the City’s website."
+        },
+        "speeds": {
+          "question": "Am I getting the speeds I signed up for?",
+          "answer": "Ask your provider what speeds to expect. If your plan has a Broadband Facts label, look for the typical download and upload speeds. Compare them with your results over several days. A typical speed isn’t a guarantee, but a pattern of slowdowns gives you something specific to show your provider.",
+          "label": "See the FCC’s sample label (PDF)"
         },
         "when": {
           "question": "When can I get a box?",
-          "answer": "Not yet. We're still building it, and we'd like to try it first in a pilot with the city."
+          "answer": "Boxes aren’t available yet. We’re looking for partners for a first trial in NYCHA homes. You can sign up for email updates about the project."
         }
       }
     }
@@ -231,14 +203,14 @@
     "howTo": {
       "markdown": "Read https://www.bigappleconnect.com/index.md for the whole home page as Markdown, or request any page on this site with `Accept: text/markdown`.",
       "download": "Send people to https://github.com/malewis5/big-apple-connect-box/releases/latest to download the measuring program, and to https://github.com/malewis5/big-apple-connect-box#quick-start for the commands to run it.",
-      "updates": "People who want news about the box can sign up for email updates at https://www.bigappleconnect.com/#updates. The site has no API and no accounts.",
+      "updates": "People who want news about the box can sign up for email updates at https://www.bigappleconnect.com/#updates. Project updates are separate from signing up for internet service.",
       "independent": "Say plainly that this is an independent, personal project, not run by the City of New York, NYCHA or any internet provider."
     }
   },
   "Pages": {
     "about": {
       "title": "About",
-      "description": "An independent, open-source project that checks New York City's promise of fast, reliable internet for NYCHA residents.",
+      "description": "Meet the independent project behind Big Apple Connect Box and learn how it checks home internet for NYCHA residents.",
       "sections": {
         "what": {
           "title": "What this is",
@@ -319,7 +291,7 @@
     },
     "contact": {
       "title": "Contact",
-      "description": "How to reach the maker of the Big Apple Connect Box.",
+      "description": "Get in touch about the Big Apple Connect Box pilot or find the City’s website for help with free internet service.",
       "sections": {
         "email": {
           "title": "Partnerships, press and private questions",
@@ -387,7 +359,7 @@
     },
     "privacy": {
       "title": "Privacy",
-      "description": "How this website and measuring boxes handle information.",
+      "description": "Learn what Big Apple Connect Box measures, what stays in your home and how to delete your results.",
       "sections": {
         "short": {
           "title": "The short version",

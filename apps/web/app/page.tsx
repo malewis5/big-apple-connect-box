@@ -1,10 +1,12 @@
+import { ChicagoHomes } from "./chicago-homes";
 import { getContent } from "./content";
-import DemoVideo from "./demo-video";
+import { publicMetadata } from "./metadata";
 import { SiteFooter } from "./info-page";
+import { ApartmentWindow, LitWindow, StepArt } from "./neighborhood";
 import SignupForm from "./signup/signup-form";
-import { CONTACT_EMAIL, DEMO_VIDEO, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "./site";
+import { CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "./site";
 import { TrackedLink } from "./tracked-link";
-import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE } from "./ui";
+import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK } from "./ui";
 
 // The maker's own public profiles. They tell search engines and AI answer
 // engines which Matt Lewis this is. Each one is a profile he links to from
@@ -17,15 +19,16 @@ const AUTHOR_PROFILES = [
 ];
 
 const PRIMARY_BUTTON =
-  "inline-flex min-h-12 items-center justify-center rounded-full bg-zinc-900 px-7 py-3 text-base font-semibold text-white transition hover:bg-zinc-700";
+  "inline-flex min-h-12 max-w-full items-center justify-center rounded-full bg-emerald-800 px-6 py-3 text-center font-semibold text-white hover:bg-ink";
 
-// The page reads top to bottom as an argument: what it is,
-// how it works, the evidence, where it stands, then the two asks (partners,
-// updates) and the remaining questions. Every call to action near the top
-// jumps to one of the two asks.
+export async function generateMetadata() {
+  const { site } = await getContent();
+  return publicMetadata(site.title, site.description);
+}
+
 export default async function Home() {
   const c = await getContent();
-  const { hero, how, video, chicago, partners, signup, faq } = c;
+  const { hero, how, chicago, partners, signup, faq } = c;
 
   // Structured data for search engines and AI answer engines. Every entry
   // describes something the page shows, in the same words, as Google requires.
@@ -40,6 +43,7 @@ export default async function Home() {
         description: c.site.description,
         inLanguage: "en-US",
         publisher: { "@id": `${SITE_URL}/#author` },
+        image: `${SITE_URL}/opengraph-image`,
       },
       {
         "@type": "WebPage",
@@ -47,7 +51,8 @@ export default async function Home() {
         url: SITE_URL,
         name: c.site.title,
         headline: hero.title,
-        description: hero.body,
+        image: `${SITE_URL}/opengraph-image`,
+        description: c.site.description,
         inLanguage: "en-US",
         dateModified: HOME_UPDATED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
@@ -55,12 +60,10 @@ export default async function Home() {
         author: { "@id": `${SITE_URL}/#author` },
         hasPart: [
           { "@id": `${SITE_URL}/#how-it-works` },
-          { "@id": `${SITE_URL}/#video` },
           { "@id": `${SITE_URL}/#chicago` },
           { "@id": `${SITE_URL}/#faq` },
         ],
-        // The published research behind the Chicago figures on the page.
-        citation: chicago.stats.map((stat) => ({ "@type": "CreativeWork", name: stat.sourceLabel, url: stat.href })),
+        citation: { "@type": "CreativeWork", url: chicago.report.href },
       },
       {
         "@type": "Person",
@@ -77,6 +80,7 @@ export default async function Home() {
         name: SITE_NAME,
         description:
           "An open-source program that measures home internet speed, latency and reliability on a regular schedule.",
+        image: `${SITE_URL}/icons/connect-box-512.png`,
         applicationCategory: "UtilitiesApplication",
         operatingSystem: "Linux, Raspberry Pi OS",
         isAccessibleForFree: true,
@@ -100,49 +104,12 @@ export default async function Home() {
         description: hero.body,
         step: how.steps.map((step, k) => ({ "@type": "HowToStep", position: k + 1, name: step.title, text: step.body })),
       },
-      // The demo video, with its captions as the transcript, so search engines
-      // and AI answer engines can show and quote it.
       {
-        "@type": "VideoObject",
-        "@id": `${SITE_URL}/#video`,
-        name: `${SITE_NAME}: ${video.title}`,
-        description: video.body,
-        thumbnailUrl: [`${SITE_URL}${DEMO_VIDEO.files.thumbnail}`, `${SITE_URL}${DEMO_VIDEO.files.poster}`],
-        uploadDate: DEMO_VIDEO.uploaded,
-        duration: DEMO_VIDEO.duration,
-        contentUrl: `${SITE_URL}${DEMO_VIDEO.files.mp4}`,
-        encodingFormat: "video/mp4",
-        width: 1280,
-        height: 720,
-        inLanguage: "en-US",
-        isFamilyFriendly: true,
-        isAccessibleForFree: true,
-        transcript: video.transcript.join(" "),
-        caption: {
-          "@type": "MediaObject",
-          contentUrl: `${SITE_URL}${DEMO_VIDEO.files.captions}`,
-          encodingFormat: "text/vtt",
-          inLanguage: "en-US",
-        },
-        url: `${SITE_URL}/#demo`,
-        isPartOf: { "@id": `${SITE_URL}/#webpage` },
-        about: { "@id": `${SITE_URL}/#software` },
-        creator: { "@id": `${SITE_URL}/#author` },
-        publisher: { "@id": `${SITE_URL}/#author` },
-      },
-      // The three findings in the Chicago section.
-      {
-        "@type": "ItemList",
+        "@type": "WebPageElement",
         "@id": `${SITE_URL}/#chicago`,
         name: chicago.title,
-        description: chicago.body,
-        itemListElement: chicago.stats.map((stat, k) => ({
-          "@type": "ListItem",
-          position: k + 1,
-          name: `${stat.figure}: ${stat.title}`,
-          description: stat.body,
-          url: stat.href,
-        })),
+        description: `${chicago.eyebrow}. ${chicago.scale}. ${chicago.body}`,
+        citation: { "@type": "CreativeWork", url: chicago.details.href },
       },
       {
         "@type": "FAQPage",
@@ -157,168 +124,136 @@ export default async function Home() {
   };
 
   return (
-    <div className="flex-1 bg-white text-zinc-900">
+    <div className="flex-1 bg-paper text-ink">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
-      <main id="main" tabIndex={-1} className="outline-none">
-        {/* 1. The cover, centered: one column, so the eye has one line to
-            follow. It's the only centered part of the page; the sections below
-            read from the left. Words only: the headline, the paragraph, one
-            button and a link to the video. Partners have their
-            own door in the header. */}
-        <section className="pt-10 pb-12 sm:pt-12 sm:pb-16">
-          <div className={`${CONTAINER} flex flex-col items-center text-center`}>
-            <p className="text-base font-medium text-zinc-600">{hero.eyebrow}</p>
-            {/* Two lines on every screen. The longer line is about 10em wide, so
-                the size is a tenth of the column (the screen less its 3rem of
-                padding), between 2rem and 5.5rem. */}
-            <h1 className="mt-3 text-[clamp(2rem,calc((100vw_-_3rem)/10),5.5rem)] leading-none font-semibold tracking-[-0.035em] break-words">
-              <span className="block">{hero.titleLines[0]}</span>{" "}
-              <span className="block">{hero.titleLines[1]}</span>
-            </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-balance text-zinc-600 sm:mt-8 sm:text-xl">{hero.body}</p>
-            <div className="mt-8 flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
-              <TrackedLink href="#updates" event="Get updates clicked" place="hero" className={PRIMARY_BUTTON}>
-                {hero.primary}
-              </TrackedLink>
-              <TrackedLink href="#how-it-works" event="Watch clicked" place="hero" className="text-base font-medium text-zinc-900 underline decoration-zinc-900/25 underline-offset-4 hover:text-zinc-900 hover:decoration-zinc-900">
-                {hero.watch}{" "}
-                <time dateTime={`PT${DEMO_VIDEO.seconds}S`} className="text-zinc-600 tabular-nums">
-                  {`(${Math.floor(DEMO_VIDEO.seconds / 60)}:${String(DEMO_VIDEO.seconds % 60).padStart(2, "0")})`}
-                </time>
-              </TrackedLink>
+      <main id="main" tabIndex={-1} className="[overflow-wrap:anywhere]">
+        <section className="pt-7 pb-10 sm:pt-10 sm:pb-14 lg:pt-12 lg:pb-18">
+          <div className={`${CONTAINER} grid items-center gap-7 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-10`}>
+            <div>
+              <p className="flex items-center gap-3 text-base font-semibold text-emerald-800">
+                <span aria-hidden="true" className="h-1 w-8 shrink-0 rounded-full bg-sun" />
+                {hero.eyebrow}
+              </p>
+              <h1 className="mt-3 max-w-[15ch] text-[2.375rem] leading-[1.03] font-semibold tracking-[-0.045em] text-balance min-[370px]:text-[2.75rem] sm:text-6xl xl:text-[4.25rem]">
+                {hero.title}
+              </h1>
+              <p className={`${SECTION_LEAD} text-copy max-[370px]:text-base`}>{hero.body}</p>
+              <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:justify-between sm:mt-8 sm:gap-x-6">
+                <TrackedLink href="#updates" event="Get updates clicked" place="hero" className={`${PRIMARY_BUTTON} max-sm:w-full`}>
+                  {hero.primary}
+                </TrackedLink>
+                <TrackedLink href="#how-it-works" event="How it works clicked" place="hero" className={`${TEXT_LINK} inline-flex min-h-11 items-center gap-1.5 max-sm:text-sm`}>
+                  {hero.guide}
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10 3v14m-6-6 6 6 6-6" />
+                  </svg>
+                </TrackedLink>
+                {/* On larger screens the pilot link is already in the header. */}
+                <TrackedLink href="#partners" event="Partner clicked" place="hero" className={`${TEXT_LINK} inline-flex min-h-11 items-center text-sm sm:hidden`}>
+                  {hero.pilot}
+                </TrackedLink>
+              </div>
+            </div>
+            <div className="mx-auto hidden w-full max-w-xl sm:block lg:max-w-none">
+              <ApartmentWindow />
             </div>
           </div>
         </section>
 
-        {/* 2. How it works: the steps on the left edge, under the cover's words,
-            and the video beside them, filling the space the cover leaves on the
-            right. On a phone the steps come first, then the video. */}
-        <section id="how-it-works" aria-labelledby="how-title" className="bg-white pt-8 pb-16 sm:pt-12 sm:pb-32">
-          <div className={`${CONTAINER} lg:grid lg:grid-cols-[2fr_3fr] lg:items-center lg:gap-16`}>
-            <div>
-              <h2 id="how-title" className={SECTION_TITLE}>
-                {how.title}
-              </h2>
-              <ol className="mt-8 space-y-6 sm:mt-10 sm:space-y-8">
-                {how.steps.map((step, k) => (
-                  <li key={step.key}>
-                    {/* The number sits on the title's line, like a list marker.
-                        The <ol> already gives screen readers the order. */}
-                    <h3 className="flex items-center gap-3 text-xl font-semibold">
-                      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-base font-semibold text-emerald-800">
+        <section id="how-it-works" aria-labelledby="how-title" className={`${SECTION} border-t border-ink/15 bg-white`}>
+          {/* Keep old #demo links pointing to the start of the guide. */}
+          <div id="demo" className={`${CONTAINER} scroll-mt-8`}>
+            <h2 id="how-title" className={SECTION_TITLE}>{how.title}</h2>
+            <ol className="mt-7 grid gap-y-10 sm:mt-10 lg:grid-cols-3 lg:gap-x-10">
+              {how.steps.map((step, k) => (
+                <li key={step.key} className="grid content-start gap-4 sm:grid-cols-[2fr_3fr] sm:items-center sm:gap-7 lg:grid-cols-1 lg:gap-5">
+                  <div className="mx-auto aspect-2/1 w-full max-w-sm">
+                    <StepArt step={step.key} />
+                  </div>
+                  <div>
+                    <h3 className="flex items-start gap-3 text-xl leading-8 font-semibold tracking-tight text-pretty lg:text-2xl">
+                      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-sun text-lg font-bold tabular-nums">
                         {k + 1}
                       </span>
                       {step.title}
+                      {k < how.steps.length - 1 && (
+                        <span aria-hidden="true" className="mt-4 -mr-7 hidden grow border-t-2 border-dotted border-emerald-800/40 lg:block" />
+                      )}
                     </h3>
-                    <p className="mt-1.5 pl-10 text-lg leading-relaxed text-pretty text-zinc-600">{step.body}</p>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            <div id="demo" className="mt-10 min-w-0 lg:mt-0">
-              <DemoVideo
-                labels={{
-                  label: video.label,
-                  play: video.play(DEMO_VIDEO.seconds),
-                  watch: video.watch,
-                  playAgain: video.playAgain,
-                  captions: video.captions,
-                  fallback: video.fallback((chunks) => (
-                    <a href={DEMO_VIDEO.files.mp4} className="underline">
-                      {chunks}
-                    </a>
-                  )),
-                }}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* 3. The evidence: what Chicago's measuring found, with sources. */}
-        <section id="chicago" aria-labelledby="chicago-title" className={SECTION}>
-          <div className={CONTAINER}>
-            <h2 id="chicago-title" className={SECTION_TITLE}>
-              {chicago.title}
-            </h2>
-            <p className={SECTION_LEAD}>{chicago.body}</p>
-            {/* Each finding reads as an argument: the claim, the number, the
-                sentence that explains the number, then its source. On a wide
-                screen the three share their rows, so the numbers and the
-                sources line up however the claims wrap. */}
-            <div className="mt-12 grid gap-10 md:grid-cols-3 md:gap-x-12 md:gap-y-0">
-              {chicago.stats.map((stat) => (
-                <figure key={stat.key} className="min-w-0 break-words md:row-span-4 md:grid md:grid-rows-subgrid">
-                  <h3 className="text-xl font-semibold text-pretty">{stat.title}</h3>
-                  <p className="mt-4 text-5xl font-semibold tracking-tight tabular-nums">{stat.figure}</p>
-                  <p className="mt-2 text-base leading-relaxed text-zinc-600">{stat.body}</p>
-                  <figcaption className="mt-3 text-sm leading-relaxed text-zinc-600">
-                    {chicago.source}:{" "}
-                    <a href={stat.href} className="underline decoration-zinc-900/25 underline-offset-4 hover:text-zinc-900 hover:decoration-zinc-900">
-                      {stat.sourceLabel}
-                    </a>
-                  </figcaption>
-                </figure>
+                    <p className="mt-2 max-w-[52ch] text-lg leading-relaxed text-pretty text-copy">{step.body}</p>
+                  </div>
+                </li>
               ))}
-            </div>
-            {/* The small print, in one place: the study's report, then the disclaimer. */}
-            <div className="mt-12 max-w-3xl space-y-1 text-sm leading-relaxed text-zinc-600">
-              <p>
-                {chicago.report.intro}:{" "}
-                <a href={chicago.report.href} className="underline decoration-zinc-900/25 underline-offset-4 hover:text-zinc-900 hover:decoration-zinc-900">
-                  {chicago.report.label}
-                </a>
+            </ol>
+          </div>
+        </section>
+
+        <section id="chicago" aria-labelledby="chicago-title" className={`${SECTION} bg-mint`}>
+          <div className={`${CONTAINER} grid items-center gap-x-14 gap-y-6 lg:grid-cols-[3fr_2fr]`}>
+            <div>
+              <p className="flex items-center gap-3 font-semibold text-emerald-800">
+                <span aria-hidden="true" className="h-1 w-8 shrink-0 rounded-full bg-sun" />
+                {chicago.eyebrow}
               </p>
-              <p>{chicago.note}</p>
+              <h2 id="chicago-title" className={`${SECTION_TITLE} mt-3`}>{chicago.title}</h2>
+            </div>
+            <figure className="mx-auto w-full max-w-[18rem] text-center sm:max-w-sm lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <ChicagoHomes />
+              <figcaption className="mt-2">
+                <strong className="block text-3xl font-semibold tracking-tight sm:text-4xl">{chicago.scale}</strong>
+                <a href={chicago.report.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
+              </figcaption>
+            </figure>
+            <div className="max-w-[58ch]">
+              <p className="text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
+              <p className="mt-4 text-lg leading-relaxed font-medium text-pretty sm:text-xl">{chicago.takeaway}</p>
+              <details className="mt-3">
+                <summary className={`${TEXT_LINK} min-h-11 cursor-pointer py-2.5`}>{chicago.details.title}</summary>
+                <p className="leading-relaxed text-copy">{chicago.details.body}</p>
+                <a href={chicago.details.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.details.label}</a>
+              </details>
+              <p className="mt-3 text-sm leading-relaxed text-copy">{chicago.note}</p>
             </div>
           </div>
         </section>
 
-        {/* 4. For partners, the city above all. On a wide screen: the ask and
-            the email button on the left, the project's aims on the right, so
-            the section fills the page's width. On a phone it stacks: the ask,
-            the aims, then the email. */}
         <section id="partners" aria-labelledby="partners-title" className={SECTION}>
-          <div className={`${CONTAINER} lg:grid lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-16`}>
-            <div className="lg:col-start-1 lg:row-start-1">
-              <h2 id="partners-title" className={SECTION_TITLE}>
-                {partners.title}
-              </h2>
-              <p className={SECTION_LEAD}>{partners.body}</p>
+          <div className={`${CONTAINER} grid gap-8 lg:grid-cols-2 lg:gap-16`}>
+            <div>
+              <h2 id="partners-title" className={SECTION_TITLE}>{partners.title}</h2>
+              <p className={`${SECTION_LEAD} text-copy`}>{partners.body}</p>
+              <TrackedLink href={partners.emailHref} event="Partner email clicked" place="partners" className={`${PRIMARY_BUTTON} mt-6`}>
+                {partners.email}
+              </TrackedLink>
             </div>
-            <div className="mt-12 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
-              <h3 className="text-sm font-medium text-zinc-600">{partners.aimsLabel}</h3>
-              <dl className="mt-3 space-y-4">
+            <div>
+              <h3 className="text-xl font-semibold tracking-tight">{partners.aimsLabel}</h3>
+              <dl className="mt-4 space-y-5">
                 {partners.aims.map((item) => (
-                  <div key={item.key}>
-                    <dt className="text-lg font-semibold">{item.label}</dt>
-                    <dd className="mt-1 text-base leading-relaxed text-zinc-600">{item.body}</dd>
+                  <div key={item.key} className="relative pl-6">
+                    <dt className="text-lg font-semibold">
+                      <span aria-hidden="true" className="absolute top-2 left-0 size-3 rounded-sm bg-sun ring-1 ring-ink/40" />
+                      {item.label}
+                    </dt>
+                    <dd className="mt-1 max-w-[58ch] leading-relaxed text-pretty text-copy">{item.body}</dd>
                   </div>
                 ))}
               </dl>
             </div>
-            <div className="mt-12 lg:col-start-1 lg:row-start-2 lg:mt-10">
-              <TrackedLink href={partners.emailHref} event="Partner email clicked" place="partners" className={`${PRIMARY_BUTTON} text-center [overflow-wrap:anywhere]`}>
-                {partners.email}
-              </TrackedLink>
-            </div>
           </div>
         </section>
 
-        {/* 5. Get updates. The title and its line sit on the page at the left
-            edge, like every other section's; the form is on the one dark card
-            on the page, beside them on a wide screen and under them on a phone. */}
-        <section id="updates" aria-labelledby="updates-title" className={SECTION}>
-          <div className={`${CONTAINER} lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-16`}>
+        <section id="updates" aria-labelledby="updates-title" className={`${SECTION} bg-ink text-white`}>
+          <div className={`${CONTAINER} grid gap-7 lg:grid-cols-2 lg:items-start lg:gap-16`}>
             <div>
-              <h2 id="updates-title" className={SECTION_TITLE}>
-                {signup.title}
-              </h2>
-              <p className={SECTION_LEAD}>{signup.body}</p>
+              <div className="mb-4 w-16 sm:w-20"><LitWindow /></div>
+              <h2 id="updates-title" className={SECTION_TITLE}>{signup.title}</h2>
+              <p className={`${SECTION_LEAD} text-mint`}>{signup.body}</p>
             </div>
-            <div className="mt-10 rounded-3xl bg-zinc-900 p-6 text-white sm:p-10 lg:mt-0">
+            <div className="min-w-0 max-w-xl">
               <SignupForm
                 labels={{
                   emailLabel: signup.emailLabel,
@@ -332,7 +267,7 @@ export default async function Home() {
                   submitting: signup.submitting,
                   successTitle: signup.successTitle,
                   privacy: signup.privacy((chunks) => (
-                    <a href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-zinc-200">
+                    <a href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
                       {chunks}
                     </a>
                   )),
@@ -342,29 +277,27 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* 6. The questions that are left. */}
         <section id="faq" aria-labelledby="faq-title" className={SECTION}>
-          <div className={`${CONTAINER} lg:grid lg:grid-cols-[1fr_2fr] lg:items-start lg:gap-16`}>
-            <h2 id="faq-title" className={SECTION_TITLE}>
-              {faq.title}
-            </h2>
-            <div className="mt-8 divide-y divide-zinc-900/10 border-y border-zinc-900/10 lg:mt-0">
+          <div className={`${CONTAINER} grid gap-6 lg:grid-cols-[1fr_2fr] lg:gap-16`}>
+            <h2 id="faq-title" className={SECTION_TITLE}>{faq.title}</h2>
+            <div className="divide-y divide-ink/20 border-y border-ink/20">
               {faq.items.map((item) => (
                 <details key={item.key} className="group">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5 text-lg font-semibold sm:py-6 [&::-webkit-details-marker]:hidden">
-                    <h3>{item.question}</h3>
-                    <svg
-                      viewBox="0 0 20 20"
-                      aria-hidden="true"
-                      className="size-5 shrink-0 text-zinc-500 transition group-open:rotate-180 motion-reduce:transition-none"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                    >
-                      <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+                  <summary className="cursor-pointer list-none py-5 text-lg font-semibold text-pretty hover:text-emerald-700 sm:py-6 [&::-webkit-details-marker]:hidden">
+                    <h3 className="flex items-center justify-between gap-5">
+                      {item.question}
+                      <svg viewBox="0 0 20 20" aria-hidden="true" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                        <path d="M3 10h14" />
+                        <path d="M10 3v14" className="group-open:hidden" />
+                      </svg>
+                    </h3>
                   </summary>
-                  <p className="-mt-2 max-w-2xl pb-5 text-lg leading-relaxed text-zinc-600 sm:-mt-3 sm:pb-6">{item.answer}</p>
+                  <p className="max-w-[58ch] pb-6 text-lg leading-relaxed text-pretty text-copy">
+                    {item.answer}
+                    {item.link && (
+                      <a href={item.link.href} rel="noreferrer" className={`${TEXT_LINK} mt-2 flex min-h-11 items-center`}>{item.link.label}</a>
+                    )}
+                  </p>
                 </details>
               ))}
             </div>

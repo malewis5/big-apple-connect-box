@@ -1,9 +1,9 @@
 # The website
 
 The site at [bigappleconnect.com](https://www.bigappleconnect.com), in
-[Next.js](https://nextjs.org). The home page makes the case for checking
-NYCHA internet at home, shows the University of Chicago precedent, and asks
-partners to get in touch and residents to sign up for updates.
+[Next.js](https://nextjs.org). The home page shows NYCHA residents how the
+box works in three illustrated steps. It links to the City’s internet program,
+invites partners to help plan a pilot and offers project updates by email.
 For the project as a whole, start with the [main README](../../README.md).
 
 From the repository root:
@@ -60,6 +60,6 @@ Send updates as Resend Broadcasts; they add the unsubscribe link themselves.
 
 Besides page views, the site records these custom events in Vercel Web
 Analytics (Pro or Enterprise plans only; on Hobby they record nothing):
-`Get updates clicked`, `Watch clicked`, `Partner clicked`, `Partner email clicked` and
-`GitHub clicked` (each with a `place`), `Video played`, and from the server,
-`Signup requested` and `Signup confirmed` (each with a `role`).
+`Get updates clicked`, `How it works clicked`, `Partner clicked`, `Partner email clicked` and
+`GitHub clicked` (each with a `place`). The server records `Signup requested`
+and `Signup confirmed` (each with a `role`).

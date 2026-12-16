@@ -1,21 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BoxMark } from "./box-mark";
 import { getContent, getInfoPage } from "./content";
+import { publicMetadata } from "./metadata";
 import { NavLink } from "./nav-link";
 import { CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 import { TrackedLink } from "./tracked-link";
+import { CONTAINER } from "./ui";
 
 export async function infoMetadata(slug: InfoSlug): Promise<Metadata> {
   const page = await getInfoPage(slug);
-  return {
-    title: page.title,
-    description: page.description,
-    alternates: { canonical: `/${slug}`, types: { "text/markdown": `/${slug}.md` } },
-    openGraph: { url: `/${slug}`, title: `${page.title} | ${SITE_NAME}`, description: page.description },
-  };
+  return publicMetadata(page.title, page.description, slug);
 }
 
-const FOOTER_LINK = "text-zinc-600 underline-offset-4 hover:text-zinc-900 hover:underline";
+const FOOTER_LINK =
+  "inline-flex min-h-11 max-w-full items-center rounded-sm py-2 text-emerald-900 underline decoration-emerald-700/50 underline-offset-4 hover:text-emerald-950 hover:decoration-current";
 
 // The foot of every page, in plain columns: the home page's sections, the
 // site's other pages and how to reach the project. Then the small print:
@@ -27,12 +26,14 @@ export async function SiteFooter() {
       id: "footer-project",
       title: footer.project,
       links: [
-        <Link key="how" href="/#how-it-works" className={FOOTER_LINK}>
+        /* eslint-disable @next/next/no-html-link-for-pages -- Next Link scrolls to these fragments but leaves the next Tab in the footer. */
+        <a key="how" href="/#how-it-works" className={FOOTER_LINK}>
           {how.title}
-        </Link>,
-        <Link key="chicago" href="/#chicago" className={FOOTER_LINK}>
+        </a>,
+        <a key="chicago" href="/#chicago" className={FOOTER_LINK}>
           {chicago.title}
-        </Link>,
+        </a>,
+        /* eslint-enable @next/next/no-html-link-for-pages */
         <TrackedLink key="pilot" href="/#partners" event="Partner clicked" place="footer" className={FOOTER_LINK}>
           {partners.title}
         </TrackedLink>,
@@ -45,7 +46,7 @@ export async function SiteFooter() {
       id: "footer-site",
       title: footer.site,
       links: pages.map((page) => (
-        <NavLink key={page.slug} href={`/${page.slug}`} className={`${FOOTER_LINK} aria-[current=page]:text-zinc-900`}>
+        <NavLink key={page.slug} href={`/${page.slug}`} className={`${FOOTER_LINK} aria-[current=page]:font-semibold aria-[current=page]:decoration-2`}>
           {page.title}
         </NavLink>
       )),
@@ -66,19 +67,19 @@ export async function SiteFooter() {
     },
   ];
   return (
-    <footer className="border-t border-zinc-200 text-sm">
-      <div className="mx-auto w-full max-w-6xl px-6 py-12 sm:py-16">
-        <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4">
-          <Link href="/" className="col-span-2 flex items-center gap-2.5 self-start font-semibold tracking-tight text-zinc-900 sm:col-span-1">
-            <span className="size-2.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_0_4px_rgb(16_185_129/0.15)]" />
+    <footer className="border-t border-ink/15 bg-mint/50 text-sm wrap-anywhere text-ink">
+      <div className={`${CONTAINER} py-9 sm:py-14`}>
+        <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-8">
+          <Link href="/" className="col-span-full inline-flex min-h-11 items-center gap-2.5 place-self-start rounded-sm text-base font-semibold tracking-tight hover:text-emerald-800 lg:col-span-1">
+            <BoxMark />
             {SITE_NAME}
           </Link>
           {columns.map((column) => (
-            <nav key={column.id} aria-labelledby={column.id} className={`min-w-0 ${"wide" in column ? "col-span-2 sm:col-span-1" : ""}`}>
-              <h2 id={column.id} className="font-medium text-zinc-900">
+            <nav key={column.id} aria-labelledby={column.id} className={`min-w-0 ${"wide" in column ? "col-span-full md:col-span-1" : ""}`}>
+              <h2 id={column.id} className="font-semibold">
                 {column.title}
               </h2>
-              <ul className="mt-4 space-y-3">
+              <ul className="mt-2">
                 {column.links.map((link) => (
                   <li key={link.key}>{link}</li>
                 ))}
@@ -86,7 +87,7 @@ export async function SiteFooter() {
             </nav>
           ))}
         </div>
-        <div className="mt-12 space-y-2 border-t border-zinc-200 pt-6 text-xs leading-relaxed text-zinc-600">
+        <div className="mt-8 space-y-2 border-t border-ink/15 pt-6 leading-relaxed text-copy">
           <p className="max-w-3xl">{site.disclaimer}</p>
           <p className="max-w-3xl">{footer.sources}</p>
         </div>
@@ -110,6 +111,7 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
         "@id": `${SITE_URL}/${slug}#page`,
         url: `${SITE_URL}/${slug}`,
         name: `${page.title} | ${SITE_NAME}`,
+        image: `${SITE_URL}/${slug}/opengraph-image`,
         description: page.description,
         inLanguage: "en-US",
         dateModified: page.updated,
@@ -134,7 +136,7 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-6 pt-9 pb-24 outline-none">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-6 pt-9 pb-24 wrap-anywhere outline-none">
         <nav aria-label="Breadcrumb">
           <ol className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
             <li>
@@ -160,7 +162,7 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
               <ul className="mt-3 text-lg">
                 {section.links.map((link) => (
                   <li key={link.href}>
-                    <a href={link.href} className="inline-flex min-h-11 items-center font-medium text-emerald-800 underline underline-offset-4 hover:text-emerald-900">
+                    <a href={link.href} className="inline-flex min-h-11 max-w-full items-center font-medium text-emerald-800 underline underline-offset-4 hover:text-emerald-900">
                       {link.label}
                     </a>
                   </li>

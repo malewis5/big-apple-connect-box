@@ -1,39 +1,19 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-/* Inline video captions are drawn by the page; fullscreen uses native cues. */
-video.demo-inline-captions::cue {
-  visibility: hidden;
-}
-
-/* The 404 page's check rows appear one after another. The demo video's play
-   button sends out two soft rings, then rests (under five seconds of motion). */
 @theme {
-  --animate-play-halo: play-halo 2s ease-out 0.6s 2 both;
+  /* The window's ink, daylight and sunset. Opt in with Tailwind utilities. */
+  --color-ink: #073f35;
+  --color-copy: #34564f;
+  --color-paper: #fffdf7;
+  --color-mint: #e5f6ed;
+  --color-sun: #ffd583;
 
-  @keyframes play-halo {
-    from {
-      opacity: 0.6;
-      transform: scale(1);
-    }
-    to {
-      opacity: 0;
-      transform: scale(1.6);
-    }
-  }
-
-
+  /* The 404 page's check rows appear one after another. */
   --animate-check-in: check-in 0.5s ease-out both;
 
   @keyframes check-in {
@@ -49,17 +29,22 @@ video.demo-inline-captions::cue {
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: #ffffff;
+  color: #171717;
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
-/* One clear focus ring for keyboard users, the same on every link and
-   question. Two rings, dark inside white, so it shows on any background. */
 @layer base {
+  /* White inside and ink outside: one ring stays visible on either surface. */
   :focus-visible {
-    outline: 2px solid #18181b;
+    outline: 2px solid var(--color-ink);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px #ffffff;
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline-color: Highlight;
+    }
   }
 }

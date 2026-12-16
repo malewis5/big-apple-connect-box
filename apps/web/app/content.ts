@@ -2,17 +2,20 @@ import type { ReactNode } from "react";
 import { cache } from "react";
 import { getTranslations } from "next-intl/server";
 import {
+  CITY_PROGRAM_URL,
   CONTACT_EMAIL,
   DEFAULT_LOCALE,
+  FCC_LABEL_URL,
   INFO_PAGES,
   PAGE_UPDATED,
   SIGNUP_ROLES,
+  SITE_NAME,
   type InfoSlug,
 } from "./site";
 
 // The site's words, read from messages/<locale>.json through next-intl and
-// shaped for the pages, the Markdown versions, llms.txt, the sitemap and the
-// structured data, so they all say the same thing.
+// shaped for the pages, the Markdown versions, llms.txt and the structured
+// data, so they all say the same thing.
 //
 // Lists (steps, questions, page sections) are objects in the catalog, keyed
 // by a stable name. Their order in the file is the order on the page, and
@@ -62,10 +65,16 @@ async function load(locale: string) {
     };
   };
 
+  const faqLinks: Record<string, { href: string; label: string } | undefined> = {
+    program: { href: CITY_PROGRAM_URL, label: t("Header.notice.link") },
+    speeds: { href: FCC_LABEL_URL, label: t("Home.faq.items.speeds.label") },
+  };
+
   return {
     locale,
     site: {
-      title: t("Site.title"),
+      title: `${SITE_NAME}: ${t("Home.hero.title")}`,
+      tagline: t("Site.tagline"),
       description: t("Site.description"),
       disclaimer: t("Site.disclaimer"),
     },
@@ -88,48 +97,33 @@ async function load(locale: string) {
     },
     hero: {
       eyebrow: t("Home.hero.eyebrow"),
-      titleLines: [t("Home.hero.titleLine1"), t("Home.hero.titleLine2")] as const,
-      title: `${t("Home.hero.titleLine1")} ${t("Home.hero.titleLine2")}`,
+      title: t("Home.hero.title"),
       body: t("Home.hero.body"),
       primary: t("Home.hero.primary"),
-      watch: t("Home.hero.watch"),
+      guide: t("Home.hero.guide"),
+      pilot: t("Home.hero.pilot"),
     },
     how: {
       title: t("Home.how.title"),
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
     },
-    video: {
-      title: t("Home.video.title"),
-      // Not shown on the page; they describe the video to search engines
-      // and AI agents (structured data, sitemap, Markdown).
-      body: t("Home.video.body"),
-      label: t("Home.video.label"),
-      watch: t("Home.video.watch"),
-      playAgain: t("Home.video.playAgain"),
-      captions: t("Home.video.captions"),
-      play: (seconds: number) => t("Home.video.play", { seconds }),
-      fallback: (link: (chunks: ReactNode) => ReactNode) => t.rich("Home.video.fallback", { link }),
-      transcript: list("Home.video.transcript", (_, l) => t(l)),
-    },
     chicago: {
+      eyebrow: t("Home.chicago.eyebrow"),
       title: t("Home.chicago.title"),
+      scale: t("Home.chicago.scale"),
       body: t("Home.chicago.body"),
-      // The paper the Chicago team asks people to cite for the study.
+      takeaway: t("Home.chicago.takeaway"),
       report: {
-        intro: t("Home.chicago.report.intro"),
         label: t("Home.chicago.report.label"),
         href: t("Home.chicago.report.href"),
       },
-      source: t("Home.chicago.source"),
+      details: {
+        title: t("Home.chicago.details.title"),
+        body: t("Home.chicago.details.body"),
+        label: t("Home.chicago.details.label"),
+        href: t("Home.chicago.details.href"),
+      },
       note: t("Home.chicago.note"),
-      stats: list("Home.chicago.stats", (key, s) => ({
-        key,
-        figure: t(`${s}.figure`),
-        title: t(`${s}.title`),
-        body: t(`${s}.body`),
-        sourceLabel: t(`${s}.sourceLabel`),
-        href: t(`${s}.href`),
-      })),
     },
     partners: {
       title: t("Home.partners.title"),
@@ -163,7 +157,12 @@ async function load(locale: string) {
     },
     faq: {
       title: t("Home.faq.title"),
-      items: list("Home.faq.items", (key, f) => ({ key, question: t(`${f}.question`), answer: t(`${f}.answer`) })),
+      items: list("Home.faq.items", (key, f) => ({
+        key,
+        question: t(`${f}.question`),
+        answer: t(`${f}.answer`),
+        link: faqLinks[key],
+      })),
     },
     confirm: {
       title: t("Confirm.title"),

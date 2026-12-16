@@ -1,12 +1,12 @@
 import { getContent } from "../content";
-import { CITY_PROGRAM_URL, CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL } from "../site";
+import { CITY_PROGRAM_URL, CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL } from "../site";
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
 // /llms.txt (https://llmstxt.org): a plain summary of the project for AI
 // assistants, built from the same words as the page so the two stay in step.
 export async function GET() {
-  const { site, video, chicago, faq, pages, whenToUse } = await getContent();
+  const { site, how, chicago, faq, pages, whenToUse } = await getContent();
   const body = `# ${SITE_NAME}
 
 > ${site.description}
@@ -29,30 +29,32 @@ How to use this site:
 
 ${list(whenToUse.howTo)}
 
+## ${how.title}
+
+${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
+
 ## ${chicago.title}
+
+**${chicago.eyebrow} · ${chicago.scale}.** [${chicago.report.label}](${chicago.report.href})
 
 ${chicago.body}
 
-${list(chicago.stats.map((stat) => `${stat.title}. ${stat.figure}: ${stat.body} Source: ${stat.href}`))}
+${chicago.takeaway}
 
-${chicago.report.intro}: [${chicago.report.label}](${chicago.report.href})
+### ${chicago.details.title}
+
+${chicago.details.body} [${chicago.details.label}](${chicago.details.href})
 
 ${chicago.note}
 
-## Demo video
-
-${video.body} Its captions say:
-
-${list(video.transcript)}
-
 ## Questions and answers
 
-${faq.items.map((item) => `### ${item.question}\n\n${item.answer}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
 
 ## Links
 
 - [Website](${SITE_URL}): what the box is and why it matters
-- [Demo video](${SITE_URL}${DEMO_VIDEO.files.mp4}): ${video.title.toLowerCase()}, in ${DEMO_VIDEO.seconds} seconds, with captions at ${SITE_URL}${DEMO_VIDEO.files.captions}
+- [${how.title}](${SITE_URL}/#how-it-works)
 - [Website as Markdown](${SITE_URL}/index.md): the full home page as Markdown (or request ${SITE_URL} with \`Accept: text/markdown\`)
 ${pages.map((page) => `- [${page.title}](${SITE_URL}/${page.slug}.md): ${page.description}`).join("\n")}
 - [Email updates](${SITE_URL}/#updates): sign up for project updates by email

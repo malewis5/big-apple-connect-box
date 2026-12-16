@@ -4,18 +4,18 @@ import { SiteFooter } from "./info-page";
 import { getContent } from "./content";
 import { RequestedPath } from "./requested-path";
 
-// The layout tells search engines to index every page and points the
-// canonical at the home page. Neither fits a missing page, so override both.
+// Missing pages have no canonical or search listing.
 export async function generateMetadata(): Promise<Metadata> {
   const { notFound } = await getContent();
   return {
     title: notFound.metaTitle,
-    alternates: { canonical: null },
+    openGraph: null,
+    twitter: null,
     robots: { index: false, follow: true },
   };
 }
 
-// A green dot with a slow, soft ring: "connected". Same as the dot in the header.
+// A green dot with a slow, soft ring: "connected".
 function LiveDot({ className }: { className: string }) {
   return (
     <span aria-hidden="true" className={`relative flex ${className}`}>
