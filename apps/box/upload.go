@@ -46,9 +46,10 @@ type uploadState struct {
 }
 
 type monthCursor struct {
-	ScanID int64 `json:"scan_id"`
-	PingID int64 `json:"ping_id"`
-	DNSID  int64 `json:"dns_id"`
+	Generation string `json:"generation,omitempty"`
+	ScanID     int64  `json:"scan_id"`
+	PingID     int64  `json:"ping_id"`
+	DNSID      int64  `json:"dns_id"`
 }
 
 // Wire structs matching POST /api/v1/ingest.
@@ -359,6 +360,25 @@ func openReadOnlyDB(path string) (*sql.DB, error) {
 	return sql.Open("sqlite", u.String())
 }
 
+// Only a missing table denotes a legacy shard. Never create it on upload or
+// mistake unreadable generation metadata for a legacy database.
+func readShardGeneration(db *sql.DB) (string, error) {
+	var exists bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'shard_generation')`).Scan(&exists)
+	if err != nil || !exists {
+		return "", err
+	}
+	var count int
+	var id string
+	if err := db.QueryRow(`SELECT count(*), coalesce(min(id), '') FROM shard_generation`).Scan(&count, &id); err != nil {
+		return "", err
+	}
+	if count != 1 || len(id) != 32 {
+		return "", errors.New("invalid shard generation")
+	}
+	return id, nil
+}
+
 func clampCursorToMaxID(db *sql.DB, table string, cursor int64) (int64, error) {
 	if cursor <= 0 {
 		return 0, nil
@@ -381,7 +401,16 @@ func readUploadBatch(dbPath string, cursor monthCursor) (ingestPayload, monthCur
 	}
 	defer db.Close()
 
-	// Detect recreated shards so stale cursors never skip new rows.
+	generation, err := readShardGeneration(db)
+	if err != nil {
+		return ingestPayload{}, cursor, false, fmt.Errorf("read shard generation: %w", err)
+	}
+	// A replacement can already have reached or passed every old ID. Replay
+	// once even when only one side has a generation (upgrade or restore):
+	// the server deduplicates. Two legacy sides retain the MAX(id) fallback.
+	if cursor.Generation != generation {
+		cursor = monthCursor{Generation: generation}
+	}
 	if cursor.ScanID, err = clampCursorToMaxID(db, "scans", cursor.ScanID); err != nil {
 		return ingestPayload{}, cursor, false, err
 	}
