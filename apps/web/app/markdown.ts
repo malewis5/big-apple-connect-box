@@ -1,5 +1,11 @@
-import { getContent, getInfoPage } from "./content";
+import { getContent, getInfoPage, type Content } from "./content";
 import { CITY_PROGRAM_URL, CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
+
+// Keep the notice and its links together in both /index.md and /llms.txt.
+export function noticeMarkdown(notice: Content["how"]["notice"]) {
+  const links = notice.links.map(({ label, href }) => `[${label}](${new URL(href, SITE_URL)})`);
+  return [`**${notice.title}**`, notice.choice, notice.tests, links.join(" · ")].join("\n\n");
+}
 
 // The home page as Markdown, for AI agents. Served at /index.md and at /
 // when a request's Accept header prefers text/markdown (see proxy.ts).
@@ -25,6 +31,8 @@ ${hero.body}
 ${header.notice.title} ${header.notice.body} [${header.notice.link}](${CITY_PROGRAM_URL})
 
 ## ${how.title}
+
+${noticeMarkdown(how.notice)}
 
 ${how.steps.map((step, k) => `${k + 1}. **${step.title}** ${step.body}`).join("\n")}
 

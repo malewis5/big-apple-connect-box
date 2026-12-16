@@ -1,4 +1,5 @@
 import { getContent } from "../content";
+import { noticeMarkdown } from "../markdown";
 import { CITY_PROGRAM_URL, CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL } from "../site";
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
@@ -30,6 +31,8 @@ How to use this site:
 ${list(whenToUse.howTo)}
 
 ## ${how.title}
+
+${noticeMarkdown(how.notice)}
 
 ${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
 

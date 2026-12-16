@@ -33,6 +33,13 @@
     },
     "how": {
       "title": "How it works",
+      "notice": {
+        "title": "Before you plug in",
+        "choice": "Taking part is optional. Checks start automatically. Unplug the box to stop.",
+        "tests": "Speed tests use data and may briefly slow your connection. Measurement Lab (M-Lab) publishes your results, public IP address and test time and keeps that data indefinitely.",
+        "projectPrivacy": "Project privacy policy",
+        "labPrivacy": "M-Lab privacy policy"
+      },
       "steps": {
         "plugIn": {
           "title": "Plug in the box",
@@ -40,11 +47,11 @@
         },
         "checks": {
           "title": "Leave it running",
-          "body": "The box checks your connection every minute, day and night. Speed tests run 6 hours apart on average."
+          "body": "The box checks your connection every minute. Speed tests run at random times, 6 hours apart on average."
         },
         "proof": {
           "title": "See your results",
-          "body": "Scan the QR code on the box to see your speeds and outages in a report you can share with your provider."
+          "body": "Scan the QR code to see your speeds and possible interruptions. Download a report to share with your provider."
         }
       }
     },

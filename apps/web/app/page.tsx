@@ -101,7 +101,7 @@ export default async function Home() {
         "@type": "HowTo",
         "@id": `${SITE_URL}/#how-it-works`,
         name: `${how.title}: ${SITE_NAME}`,
-        description: hero.body,
+        description: `${how.notice.choice} ${how.notice.tests}`,
         step: how.steps.map((step, k) => ({ "@type": "HowToStep", position: k + 1, name: step.title, text: step.body })),
       },
       {
@@ -167,6 +167,20 @@ export default async function Home() {
           {/* Keep old #demo links pointing to the start of the guide. */}
           <div id="demo" className={`${CONTAINER} scroll-mt-8`}>
             <h2 id="how-title" className={SECTION_TITLE}>{how.title}</h2>
+            <div className="mt-6 border-l-4 border-sun pl-4 sm:pl-6 lg:flex lg:items-center lg:gap-12">
+              <div className="max-w-[72ch] space-y-2 leading-relaxed text-balance text-copy">
+                <h3 className="text-xl font-semibold tracking-tight text-ink">{how.notice.title}</h3>
+                <p>{how.notice.choice}</p>
+                <p>{how.notice.tests}</p>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-6 lg:mt-0 lg:min-w-44 lg:flex-col lg:items-start">
+                {how.notice.links.map((link) => (
+                  <a key={link.href} href={link.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>
+                    {link.label}
+                  </a>
+                ))}
+              </div>
+            </div>
             <ol className="mt-7 grid gap-y-10 sm:mt-10 lg:grid-cols-3 lg:gap-x-10">
               {how.steps.map((step, k) => (
                 <li key={step.key} className="grid content-start gap-4 sm:grid-cols-[2fr_3fr] sm:items-center sm:gap-7 lg:grid-cols-1 lg:gap-5">
