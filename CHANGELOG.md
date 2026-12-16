@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.6](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.5...v0.2.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **box:** include fleet health in managed installs and Mender updates ([#171](https://github.com/malewis5/big-apple-connect-box/issues/171)) ([1877a16](https://github.com/malewis5/big-apple-connect-box/commit/1877a16355fb142bcbc27ee39c7867549f171389))
+
 ## [0.2.5](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.4...v0.2.5) (2026-12-16)
 
 
