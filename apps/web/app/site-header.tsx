@@ -12,7 +12,7 @@ function Neighborhood() {
       viewBox="0 0 96 48"
       width="96"
       height="48"
-      className="hidden shrink-0 self-end min-[370px]:block max-sm:h-auto max-sm:w-16 sm:order-first sm:row-span-2"
+      className="order-first row-span-2 hidden shrink-0 self-end sm:block"
     >
       <circle cx="69" cy="18" r="12" fill="#fcd582" />
       <path fill="#a7e4ce" d="M3 48V34h9V21h12v27m27 0V24h5v-5h7v29m13 0V28h7v-5h7v25" />
@@ -43,16 +43,16 @@ export async function SiteHeader() {
         {header.skip}
       </a>
       <aside className="border-b border-emerald-900/10 bg-emerald-50 text-sm leading-5 text-emerald-950">
-        <div className={`${CONTAINER} grid items-center gap-x-2 pt-3 min-[370px]:grid-cols-[1fr_auto] sm:grid-cols-[auto_1fr] sm:gap-x-5 md:flex md:pt-0`}>
+        <div className={`${CONTAINER} grid items-center gap-x-5 pt-3 sm:grid-cols-[auto_1fr] md:flex md:pt-0`}>
           <p className="text-pretty md:py-2 lg:py-4">
             <strong className="block font-semibold lg:inline">{header.notice.title}</strong>{" "}
-            {header.notice.body}
+            <span className="hidden sm:inline">{header.notice.body}</span>
           </p>
           <Neighborhood />
           <a
             href={CITY_PROGRAM_URL}
             rel="noreferrer"
-            className="group col-span-full inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-sm font-semibold text-pretty text-emerald-800 underline decoration-emerald-700/40 underline-offset-4 hover:text-emerald-950 hover:decoration-current sm:col-span-1 md:ml-auto"
+            className="group inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-sm font-semibold text-pretty text-emerald-800 underline decoration-emerald-700/40 underline-offset-4 hover:text-emerald-950 hover:decoration-current md:ml-auto"
           >
             {header.notice.link}
             <svg

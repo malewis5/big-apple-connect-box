@@ -157,7 +157,7 @@ export default async function Home() {
                 </TrackedLink>
               </div>
             </div>
-            <div className="mx-auto w-full max-w-xl lg:max-w-none">
+            <div className="mx-auto hidden w-full max-w-xl sm:block lg:max-w-none">
               <ApartmentWindow />
             </div>
           </div>
