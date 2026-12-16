@@ -1,7 +1,7 @@
 {
   "Site": {
-    "title": "Big Apple Connect Box: Track your home internet over time",
-    "description": "An independent project for NYCHA residents. We’re building a box to record internet speeds and outages at home. Boxes aren’t available yet.",
+    "title": "Big Apple Connect Box: How reliable is your home internet?",
+    "description": "An independent project to help NYCHA residents show their internet provider when their connection slows down or cuts out.",
     "disclaimer": "The Big Apple Connect Box is an independent, personal project that is not affiliated with, endorsed by or run by the City of New York, NYCHA, or any internet provider."
   },
   "Header": {
@@ -24,8 +24,8 @@
   "Home": {
     "hero": {
       "eyebrow": "For NYCHA residents",
-      "title": "Track your home internet over time",
-      "body": "We’re building a small box that records your internet speeds and outages. The software works, but boxes aren’t available yet.",
+      "title": "How reliable is your home internet?",
+      "body": "Our little box checks your connection day and night. If it slows down or cuts out, you’ll have a record to show your provider.",
       "primary": "Get project updates",
       "guide": "See how it works",
       "pilot": "Help plan the pilot"

@@ -24,11 +24,23 @@ const box = (
   </g>
 );
 
-const ethernet = "M142 136c25 0 9 54 54 54s6-58 46-58";
+// The straight ends tuck under the boots. The bend clears the front of the sill.
+const ethernet = "M151 137H156 C176 137 165 180 192 180 S208 137 228 137 H233";
+const plug = (
+  <g {...pen}>
+    <rect x="-5" y="-10" width="10" height="20" rx="2" fill={ink} />
+    <path fill="#fff1be" d="M0-9h10l7 3v12l-7 3H0Z" />
+    <path d="M5-4v8m5-7v6" strokeWidth="2" />
+  </g>
+);
+
 const aerials = "m260 99-10-78q-1-8 6-9 6-1 7 6l11 81zm101 2 10-82q1-8 8-7 6 1 5 9l-10 81z";
 const connected = (
   <g {...pen}>
-    <path fill="#87bdac" stroke="none" d="M2 168q-2-6 39-8l111-15 42 18-63 11H23q-20 0-21-6m219-9 48-16 123-2-4 11-48 13H231Z" />
+    <g fill="#87bdac" stroke="none">
+      <ellipse cx="77" cy="165" rx="76" ry="10" />
+      <ellipse cx="312" cy="156" rx="80" ry="10" />
+    </g>
     {/* Backlight the aerials so they stay distinct against the darker roofs. */}
     <path d={aerials} stroke="#e5fae2" strokeWidth="8" />
     <path fill="#286b5e" d={aerials} />
@@ -43,8 +55,8 @@ const connected = (
     {box}
     <path d={ethernet} strokeWidth="12" />
     <path d={ethernet} stroke={sun} strokeWidth="6" />
-    <path fill="#fff1be" d="m135 131 9-7h10v20h-19zm94-8h22v18h-22z" />
-    <path d="M148 130v8m88-9v6m7-6v6" strokeWidth="2" />
+    <g transform="translate(140 137)">{plug}</g>
+    <g transform="translate(244 137) scale(-1 1)">{plug}</g>
   </g>
 );
 
@@ -146,12 +158,13 @@ export function ApartmentWindow() {
 
 // The cream lead goes to the wall. Keep the yellow lead between the two
 // devices in the same place as in the window, even when seen up close.
+const powerCord = "M74 46V52 C74 78 128 49 128 84 V105";
 const plugIn = (
   <g>
     <rect x="47" y="10" width="55" height="67" rx="8" fill="#e3f7eb" />
     <circle cx="74" cy="43" r="20" fill="white" />
-    <path d="M74 47c0 35 82-17 79 52" strokeWidth="11" />
-    <path d="M74 47c0 35 82-17 79 52" strokeWidth="5" stroke="#fff7de" />
+    <path d={powerCord} strokeWidth="11" />
+    <path d={powerCord} strokeWidth="5" stroke="#fff7de" />
     <rect x="62" y="32" width="25" height="21" rx="6" fill="white" />
     <path d="M73 38v8m6-8v8" strokeWidth="2" />
     <path d="M163 113h41m-14-13 14 13-14 13" strokeWidth="5" />
