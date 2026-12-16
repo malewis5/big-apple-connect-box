@@ -634,14 +634,14 @@ func postIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return &uploadHTTPError{
 			statusCode: resp.StatusCode,
 			body:       strings.TrimSpace(string(respBody)),
 		}
 	}
-	return nil
+	return validateIngestAck(resp.Body, payload)
 }
 
 func nullNonNegFloatPtr(v sql.NullFloat64) *float64 {
