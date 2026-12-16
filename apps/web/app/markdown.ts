@@ -1,11 +1,11 @@
 import { getContent, getInfoPage } from "./content";
-import { CITY_PROGRAM_URL, CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
+import { CITY_PROGRAM_URL, CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 
 // The home page as Markdown, for AI agents. Served at /index.md and at /
 // when a request's Accept header prefers text/markdown (see proxy.ts).
 // YAML frontmatter follows the fields Vercel uses for its own Markdown pages.
 export async function homeMarkdown() {
-  const { site, header, hero, how, video, chicago, partners, signup, faq, pages } = await getContent();
+  const { site, header, hero, how, chicago, partners, signup, faq, pages } = await getContent();
   return `---
 title: ${JSON.stringify(site.title)}
 url: /
@@ -28,13 +28,7 @@ ${header.notice.title} ${header.notice.body} [${header.notice.link}](${CITY_PROG
 
 ${how.steps.map((step, k) => `${k + 1}. **${step.title}** ${step.body}`).join("\n")}
 
-### ${video.title}
-
-${video.body} The video's captions say:
-
-${video.transcript.map((line) => `> ${line}`).join("\n>\n")}
-
-The video plays on the home page: ${SITE_URL}/#demo. The video file is at ${SITE_URL}${DEMO_VIDEO.files.mp4}, and its captions are at ${SITE_URL}${DEMO_VIDEO.files.captions}.
+${how.example}
 
 ## ${chicago.title}
 

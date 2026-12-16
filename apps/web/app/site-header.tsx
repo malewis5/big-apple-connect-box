@@ -29,10 +29,7 @@ function Neighborhood() {
   );
 }
 
-// The top of every page. It is drawn once, in layout.tsx, so it stays put
-// when you move from one page to another. It holds the site's two doors:
-// "Notify me" for residents (the main one, so it's the only button) and
-// "For partners" for the city, advocates, funders and researchers.
+// Shared by every page. The City help link comes before the project navigation.
 export async function SiteHeader() {
   const { header } = await getContent();
   return (
@@ -40,7 +37,7 @@ export async function SiteHeader() {
       {/* The first stop for the Tab key: jump past the header. Hidden until focused. */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-zinc-900 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:max-w-[calc(100%-2rem)] focus:rounded-xl focus:bg-emerald-950 focus:px-4 focus:py-3 focus:text-sm focus:font-medium focus:text-white"
       >
         {header.skip}
       </a>
@@ -69,19 +66,20 @@ export async function SiteHeader() {
           </a>
         </div>
       </aside>
-      {/* One row at every width. On a phone there's only room for the name and
-          the button; partners find their section by scrolling or in the footer. */}
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-6 py-3 text-zinc-900">
-        <Link href="/" className="flex min-h-11 min-w-0 items-center gap-2.5 text-sm font-semibold tracking-tight">
-          <span className="size-2.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_0_4px_rgb(16_185_129/0.15)]" />
-          {SITE_NAME}
-        </Link>
-        <nav className="flex shrink-0 items-center gap-2 sm:gap-6">
+      {/* Let the name wrap first, then move navigation below it at large text sizes. */}
+      <header className={`${CONTAINER} flex flex-wrap items-center gap-3 py-3 text-emerald-950 wrap-anywhere`}>
+        <div className="min-w-0 flex-[1_1_8rem]">
+          <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 rounded-sm text-sm font-semibold tracking-tight hover:text-emerald-800 sm:text-base">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-emerald-600 shadow-[0_0_0_4px_rgb(16_185_129/0.15)]" />
+            {SITE_NAME}
+          </Link>
+        </div>
+        <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
           <TrackedLink
             href="/#partners"
             event="Partner clicked"
             place="header"
-            className="hidden min-h-11 items-center text-sm font-medium text-zinc-600 transition hover:text-zinc-900 sm:flex"
+            className="hidden min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-emerald-950 hover:underline sm:flex"
           >
             {header.partners}
           </TrackedLink>
@@ -89,7 +87,7 @@ export async function SiteHeader() {
             href="/#updates"
             event="Get updates clicked"
             place="header"
-            className="flex min-h-11 items-center rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium whitespace-nowrap text-white transition hover:bg-zinc-700"
+            className="flex min-h-11 items-center rounded-full bg-ink px-4 py-2 text-center text-sm font-semibold text-white transition-colors hover:bg-emerald-950"
           >
             {header.notify}
           </TrackedLink>

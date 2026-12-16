@@ -11,8 +11,8 @@ import {
 } from "./site";
 
 // The site's words, read from messages/<locale>.json through next-intl and
-// shaped for the pages, the Markdown versions, llms.txt, the sitemap and the
-// structured data, so they all say the same thing.
+// shaped for the pages, the Markdown versions, llms.txt and the structured
+// data, so they all say the same thing.
 //
 // Lists (steps, questions, page sections) are objects in the catalog, keyed
 // by a stable name. Their order in the file is the order on the page, and
@@ -88,28 +88,16 @@ async function load(locale: string) {
     },
     hero: {
       eyebrow: t("Home.hero.eyebrow"),
-      titleLines: [t("Home.hero.titleLine1"), t("Home.hero.titleLine2")] as const,
-      title: `${t("Home.hero.titleLine1")} ${t("Home.hero.titleLine2")}`,
+      title: t("Home.hero.title"),
       body: t("Home.hero.body"),
       primary: t("Home.hero.primary"),
-      watch: t("Home.hero.watch"),
+      guide: t("Home.hero.guide"),
+      pilot: t("Home.hero.pilot"),
     },
     how: {
       title: t("Home.how.title"),
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
-    },
-    video: {
-      title: t("Home.video.title"),
-      // Not shown on the page; they describe the video to search engines
-      // and AI agents (structured data, sitemap, Markdown).
-      body: t("Home.video.body"),
-      label: t("Home.video.label"),
-      watch: t("Home.video.watch"),
-      playAgain: t("Home.video.playAgain"),
-      captions: t("Home.video.captions"),
-      play: (seconds: number) => t("Home.video.play", { seconds }),
-      fallback: (link: (chunks: ReactNode) => ReactNode) => t.rich("Home.video.fallback", { link }),
-      transcript: list("Home.video.transcript", (_, l) => t(l)),
+      example: t("Home.how.example"),
     },
     chicago: {
       title: t("Home.chicago.title"),

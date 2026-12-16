@@ -1,10 +1,10 @@
 import { ImageResponse } from "next/og";
+import messages from "../messages/en.json";
 import { getContent } from "./content";
 import { SITE_NAME } from "./site";
 
-// The alt text has to be known before the image is drawn, so it is written
-// here; keep it the same as the hero's title in messages/en.json.
-export const alt = `${SITE_NAME}: Is your internet as good as promised?`;
+// Next needs the alt text before the image renders, so read the headline synchronously.
+export const alt = `${SITE_NAME}: ${messages.Home.hero.title}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

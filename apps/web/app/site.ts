@@ -35,22 +35,3 @@ export type InfoSlug = (typeof INFO_PAGES)[number];
 // Resend as the contact's `role` property.
 export const SIGNUP_ROLES = ["resident", "advocate", "government", "press", "other"] as const;
 export type SignupRole = (typeof SIGNUP_ROLES)[number];
-
-// The demo video. Its captions are in public/demo/demo-wide.vtt; the
-// transcript in messages/en.json repeats them for the Markdown page and
-// structured data, so keep the two in step.
-export const DEMO_VIDEO = {
-  // For search engines: ISO 8601 length and upload time (with time zone).
-  duration: "PT45S",
-  seconds: 45,
-  uploaded: "2026-11-13T12:00:00-05:00",
-  // Files in public/demo. The page plays the AV1 file where it can and the
-  // H.264 file elsewhere; search engines get the H.264 file and the JPEG.
-  files: {
-    webm: "/demo/demo-wide.webm",
-    mp4: "/demo/demo-wide-720.mp4",
-    captions: "/demo/demo-wide.vtt",
-    poster: "/demo/demo-wide-poster.webp",
-    thumbnail: "/demo/demo-wide-poster.jpg",
-  },
-} as const;
