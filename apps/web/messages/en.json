@@ -45,8 +45,7 @@
           "title": "See your results",
           "body": "Scan the QR code on the box with your phone. Download or print the report to share with your provider. Keep the link private."
         }
-      },
-      "example": "Fictional example: On Tuesday, the internet went out at 7:12 p.m. and came back at 7:24 p.m."
+      }
     },
     "chicago": {
       "title": "What researchers found in Chicago",

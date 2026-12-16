@@ -97,7 +97,6 @@ async function load(locale: string) {
     how: {
       title: t("Home.how.title"),
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
-      example: t("Home.how.example"),
     },
     chicago: {
       title: t("Home.chicago.title"),

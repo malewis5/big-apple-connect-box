@@ -185,10 +185,6 @@ export default async function Home() {
                 </li>
               ))}
             </ol>
-            <p className="relative mt-8 border-l-4 border-sun bg-[#fff5db] p-5 text-lg leading-relaxed font-medium text-pretty tabular-nums sm:mt-12 sm:px-9 sm:py-7 sm:text-xl lg:text-2xl">
-              <span aria-hidden="true" className="absolute top-0 right-0 border-t-16 border-l-16 border-t-white border-l-sun sm:border-t-24 sm:border-l-24" />
-              {how.example}
-            </p>
           </div>
         </section>
 

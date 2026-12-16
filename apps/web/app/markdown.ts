@@ -28,8 +28,6 @@ ${header.notice.title} ${header.notice.body} [${header.notice.link}](${CITY_PROG
 
 ${how.steps.map((step, k) => `${k + 1}. **${step.title}** ${step.body}`).join("\n")}
 
-${how.example}
-
 ## ${chicago.title}
 
 ${chicago.body}

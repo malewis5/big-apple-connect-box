@@ -33,8 +33,6 @@ ${list(whenToUse.howTo)}
 
 ${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
 
-${how.example}
-
 ## ${chicago.title}
 
 ${chicago.body}
