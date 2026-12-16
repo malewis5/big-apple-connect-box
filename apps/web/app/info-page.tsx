@@ -172,8 +172,6 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
           </section>
         ))}
       </main>
-
-      <SiteFooter />
     </div>
   );
 }

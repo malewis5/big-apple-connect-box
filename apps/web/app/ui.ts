@@ -1,6 +1,9 @@
 // Keep the page, notice and navigation on the same left edge.
 export const CONTAINER = "mx-auto w-full max-w-6xl px-6";
 
+export const HEADER_CTA =
+  "flex min-h-11 items-center rounded-full bg-ink px-4 py-2 text-center text-sm font-semibold text-white transition-colors hover:bg-emerald-950";
+
 // The home page alternates paper, mint and dark backgrounds. Let the heading
 // and lead inherit their section's ink so the same scale works on all three.
 export const SECTION = "py-10 sm:py-14 lg:py-18";

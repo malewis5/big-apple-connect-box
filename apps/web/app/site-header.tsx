@@ -1,9 +1,10 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { BoxMark } from "./box-mark";
 import { getContent } from "./content";
 import { CITY_PROGRAM_URL, SITE_NAME } from "./site";
 import { TrackedLink } from "./tracked-link";
-import { CONTAINER } from "./ui";
+import { CONTAINER, HEADER_CTA } from "./ui";
 
 function Neighborhood() {
   return (
@@ -30,8 +31,11 @@ function Neighborhood() {
   );
 }
 
-// Shared by every page. The City help link comes before the project navigation.
-export async function SiteHeader() {
+// Public pages and the dashboard share the wordmark, spacing and skip link.
+export async function SiteHeader({ children, showNotice = true }: {
+  children?: ReactNode;
+  showNotice?: boolean;
+}) {
   const { header } = await getContent();
   return (
     <>
@@ -42,31 +46,33 @@ export async function SiteHeader() {
       >
         {header.skip}
       </a>
-      <aside className="border-b border-emerald-900/10 bg-emerald-50 text-sm leading-5 text-emerald-950">
-        <div className={`${CONTAINER} grid items-center gap-x-5 pt-3 sm:grid-cols-[auto_1fr] md:flex md:pt-0`}>
-          <p className="text-pretty md:py-2 lg:py-4">
-            <strong className="block font-semibold lg:inline">{header.notice.title}</strong>{" "}
-            <span className="hidden sm:inline">{header.notice.body}</span>
-          </p>
-          <Neighborhood />
-          <a
-            href={CITY_PROGRAM_URL}
-            rel="noreferrer"
-            className="group inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-sm font-semibold text-pretty text-emerald-800 underline decoration-emerald-700/40 underline-offset-4 hover:text-emerald-950 hover:decoration-current md:ml-auto"
-          >
-            {header.notice.link}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              width="16"
-              height="16"
-              className="shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+      {showNotice && (
+        <aside className="border-b border-emerald-900/10 bg-emerald-50 text-sm leading-5 text-emerald-950">
+          <div className={`${CONTAINER} grid items-center gap-x-5 pt-3 sm:grid-cols-[auto_1fr] md:flex md:pt-0`}>
+            <p className="text-pretty md:py-2 lg:py-4">
+              <strong className="block font-semibold lg:inline">{header.notice.title}</strong>{" "}
+              <span className="hidden sm:inline">{header.notice.body}</span>
+            </p>
+            <Neighborhood />
+            <a
+              href={CITY_PROGRAM_URL}
+              rel="noreferrer"
+              className="group inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-sm font-semibold text-pretty text-emerald-800 underline decoration-emerald-700/40 underline-offset-4 hover:text-emerald-950 hover:decoration-current md:ml-auto"
             >
-              <path d="M3.5 12.5 12.5 3.5m-8 0h8v8" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </a>
-        </div>
-      </aside>
+              {header.notice.link}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                className="shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+              >
+                <path d="M3.5 12.5 12.5 3.5m-8 0h8v8" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </a>
+          </div>
+        </aside>
+      )}
       {/* Let the name wrap first, then move navigation below it at large text sizes. */}
       <header className={`${CONTAINER} flex flex-wrap items-center gap-3 py-3 text-emerald-950 wrap-anywhere`}>
         <div className="min-w-0 flex-[1_1_8rem]">
@@ -75,25 +81,33 @@ export async function SiteHeader() {
             {SITE_NAME}
           </Link>
         </div>
-        <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
-          <TrackedLink
-            href="/#partners"
-            event="Partner clicked"
-            place="header"
-            className="hidden min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-emerald-950 hover:underline sm:flex"
-          >
-            {header.partners}
-          </TrackedLink>
-          <TrackedLink
-            href="/#updates"
-            event="Get updates clicked"
-            place="header"
-            className="flex min-h-11 items-center rounded-full bg-ink px-4 py-2 text-center text-sm font-semibold text-white transition-colors hover:bg-emerald-950"
-          >
-            {header.notify}
-          </TrackedLink>
-        </nav>
+        {children ?? <MarketingNavigation />}
       </header>
     </>
+  );
+}
+
+export async function MarketingNavigation({ children }: { children?: ReactNode }) {
+  const { header } = await getContent();
+  return (
+    <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+      {children}
+      <TrackedLink
+        href="/#partners"
+        event="Partner clicked"
+        place="header"
+        className="hidden min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-emerald-950 hover:underline sm:flex"
+      >
+        {header.partners}
+      </TrackedLink>
+      <TrackedLink
+        href="/#updates"
+        event="Get updates clicked"
+        place="header"
+        className={HEADER_CTA}
+      >
+        {header.notify}
+      </TrackedLink>
+    </nav>
   );
 }

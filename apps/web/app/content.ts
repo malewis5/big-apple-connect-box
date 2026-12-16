@@ -1,3 +1,4 @@
+import { LINK_MINUTES } from "@/lib/auth/shared";
 import type { ReactNode } from "react";
 import { cache } from "react";
 import { getTranslations } from "next-intl/server";
@@ -76,6 +77,7 @@ async function load(locale: string) {
     site: {
       title: `${SITE_NAME}: ${t("Home.hero.title")}`,
       tagline: t("Site.tagline"),
+      imageDescription: t("Site.imageDescription"),
       description: t("Site.description"),
       disclaimer: t("Site.disclaimer"),
     },
@@ -86,6 +88,7 @@ async function load(locale: string) {
         body: t("Header.notice.body"),
         link: t("Header.notice.link"),
       },
+      signIn: t("Header.signIn"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
@@ -164,6 +167,39 @@ async function load(locale: string) {
         answer: t(`${f}.answer`),
         link: faqLinks[key],
       })),
+    },
+    dashboard: {
+      title: t("Dashboard.title"),
+      comingSoon: t("Dashboard.comingSoon"),
+      description: t("Dashboard.description"),
+      signOut: t("Dashboard.signOut"),
+      signOutError: t("Dashboard.signOutError"),
+    },
+    signIn: {
+      expired: t("SignIn.expired"),
+      notice: t("SignIn.notice"),
+      privacy: t("SignIn.privacy"),
+      form: {
+        emailLabel: t("Home.signup.emailLabel"),
+        title: t("SignIn.title"),
+        submit: t("SignIn.submit"),
+        sending: t("SignIn.sending"),
+        sent: t("SignIn.sent"),
+        sentBody: t("SignIn.sentBody", { minutes: LINK_MINUTES }),
+        retry: t("SignIn.retry"),
+        invalid: t("SignIn.invalid"),
+        limited: t("SignIn.limited"),
+        failed: t("SignIn.failed"),
+        body: t("SignIn.body"),
+      },
+    },
+    signInEmail: {
+      subject: t("SignIn.email.subject"),
+      heading: t("SignIn.email.heading"),
+      body: t("SignIn.email.body"),
+      button: t("SignIn.email.button"),
+      textLink: (link: string) => t("SignIn.email.textLink", { link }),
+      expiry: t("SignIn.email.expiry", { minutes: LINK_MINUTES }),
     },
     confirm: {
       title: t("Confirm.title"),

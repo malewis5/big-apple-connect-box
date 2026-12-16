@@ -3,11 +3,12 @@
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
-function isPrivateBoxUrl(rawUrl: string): boolean {
+function isPrivateUrl(rawUrl: string): boolean {
   try {
-    return new URL(rawUrl).pathname.startsWith("/b/");
+    const path = new URL(rawUrl, window.location.origin).pathname;
+    return path.startsWith("/b/") || path === "/sign-in" || path === "/dashboard";
   } catch {
-    return rawUrl.includes("/b/");
+    return true;
   }
 }
 
@@ -15,10 +16,10 @@ export default function Telemetry() {
   return (
     <>
       <Analytics
-        beforeSend={(event) => (isPrivateBoxUrl(event.url) ? null : event)}
+        beforeSend={(event) => (isPrivateUrl(event.url) ? null : event)}
       />
       <SpeedInsights
-        beforeSend={(event) => (isPrivateBoxUrl(event.url) ? null : event)}
+        beforeSend={(event) => (isPrivateUrl(event.url) ? null : event)}
       />
     </>
   );
