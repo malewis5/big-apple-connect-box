@@ -170,16 +170,18 @@ async function load(locale: string) {
     },
     dashboard: {
       title: t("Dashboard.title"),
+      comingSoon: t("Dashboard.comingSoon"),
+      description: t("Dashboard.description"),
       signOut: t("Dashboard.signOut"),
       signOutError: t("Dashboard.signOutError"),
     },
     signIn: {
-      title: t("SignIn.title"),
       expired: t("SignIn.expired"),
       notice: t("SignIn.notice"),
       privacy: t("SignIn.privacy"),
       form: {
         emailLabel: t("Home.signup.emailLabel"),
+        title: t("SignIn.title"),
         submit: t("SignIn.submit"),
         sending: t("SignIn.sending"),
         sent: t("SignIn.sent"),

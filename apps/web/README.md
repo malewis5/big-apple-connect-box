@@ -28,8 +28,11 @@ folders in parentheses do not appear in URLs:
 - `(marketing)` wraps the homepage, information pages and newsletter confirmation
   in the public banner, navigation and footer. Only the account link streams in
   based on the presence of the session cookie. It does not query the database.
-- `(app)` contains `/sign-in` and `/dashboard` without the marketing navigation
-  or footer. The dashboard page checks the session on the server.
+  The homepage shows Dashboard for returning sessions but never a Sign in link.
+- `(dashboard)` uses UI SDK for the combined sign-in and sign-up form at
+  `/sign-in` and the Sign out button. `/dashboard` checks the session on the
+  server and shows a Coming Soon message beneath the wordmark and Sign out.
+  Neither page includes the City banner, marketing links or footer.
 
 QR reports under `/b/` keep their existing access and do not use account sign-in.
 
