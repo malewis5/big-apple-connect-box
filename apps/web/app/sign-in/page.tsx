@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { currentUserId } from "@/lib/auth/server";
 import { getContent } from "../content";
 import { SiteFooter } from "../info-page";
-import { SECTION_TITLE, TEXT_LINK } from "../ui";
+import { TEXT_LINK } from "../ui";
 import SignInForm from "./sign-in-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -27,9 +27,9 @@ export default async function SignInPage(props: PageProps<"/sign-in">) {
   const { signIn } = await getContent();
   return (
     <>
-      <main id="main" tabIndex={-1} className="flex-1 bg-paper px-6 py-12 text-ink sm:py-20">
-        <div className="mx-auto w-full max-w-lg rounded-3xl border border-emerald-900/15 bg-white p-6 sm:p-10">
-          <h1 className={SECTION_TITLE}>{signIn.title}</h1>
+      <main id="main" tabIndex={-1} className="flex-1 border-t border-ink/10 bg-white px-6 pt-10 pb-16 text-ink sm:pt-20 sm:pb-28">
+        <div className="mx-auto max-w-md">
+          <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance sm:text-[2rem]">{signIn.title}</h1>
           <SignInForm labels={signIn.form}>
             <Suspense fallback={null}><LinkNotice {...props} /></Suspense>
           </SignInForm>

@@ -35,9 +35,9 @@ export default function SignInForm({ labels, children }: {
 
   return (
     <>
-      <div className="group mt-4 grid leading-relaxed text-copy">
+      <div className="group mt-3 grid text-pretty leading-relaxed text-copy">
         <p className="col-start-1 row-start-1 group-has-[[role=alert]]:invisible">{labels.body}</p>
-        <div className="col-start-1 row-start-1">
+        <div className="col-start-1 row-start-1 self-center">
           {error ? (
             <p id="sign-in-error" role="alert" className="text-red-800">{error}</p>
           ) : state === "idle" ? children : null}
