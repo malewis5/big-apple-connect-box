@@ -71,6 +71,11 @@ async function load(locale: string) {
     },
     header: {
       skip: t("Header.skip"),
+      notice: {
+        title: t("Header.notice.title"),
+        body: t("Header.notice.body"),
+        link: t("Header.notice.link"),
+      },
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
@@ -88,7 +93,6 @@ async function load(locale: string) {
       body: t("Home.hero.body"),
       primary: t("Home.hero.primary"),
       watch: t("Home.hero.watch"),
-      note: t("Home.hero.note"),
     },
     how: {
       title: t("Home.how.title"),

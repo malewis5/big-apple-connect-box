@@ -166,7 +166,7 @@ export default async function Home() {
         {/* 1. The cover, centered: one column, so the eye has one line to
             follow. It's the only centered part of the page; the sections below
             read from the left. Words only: the headline, the paragraph, one
-            button, a link to the video and the fine print. Partners have their
+            button and a link to the video. Partners have their
             own door in the header. */}
         <section className="pt-10 pb-12 sm:pt-12 sm:pb-16">
           <div className={`${CONTAINER} flex flex-col items-center text-center`}>
@@ -190,9 +190,6 @@ export default async function Home() {
                 </time>
               </TrackedLink>
             </div>
-            {/* The fine print: the disclaimer. It stays above the fold because
-                the project's name borrows the city program's. */}
-            <p className="mt-12 text-sm leading-relaxed text-zinc-600">{hero.note}</p>
           </div>
         </section>
 
