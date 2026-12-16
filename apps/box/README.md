@@ -52,6 +52,17 @@ sudo sh install.sh
   `nameservers`, and all free-text `error`/`output` fields — and tracks
   progress in `/data/big-apple-connect-box/upload-state.json`. When
   `upload.json` is absent, it exits cleanly without making network calls.
+  If the server rejects a batch with HTTP 400, 413 or 422, the uploader
+  splits it to isolate bad rows. It saves outstanding SQLite row ranges in
+  `upload-state.json` together with the new cursors. Later runs process fresh
+  data first, then retry up to four earlier ranges in rotation. Splitting is
+  capped at 11 splits per run, so a range may contain more than one row.
+  Pending retries cause a nonzero exit even if the heartbeat succeeds. The
+  original rows stay in SQLite until normal monthly retention removes them.
+  A network, authentication or server failure stops the run without skipping
+  the affected batch. If rolling back to an uploader that predates retries,
+  keep a backup of the state file and replay from empty state to include
+  pending ranges; the ingest API ignores duplicates.
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
 

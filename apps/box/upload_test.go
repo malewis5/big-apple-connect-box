@@ -226,7 +226,7 @@ func TestRunUploadFromRelativeDotDir(t *testing.T) {
 	}
 }
 
-func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T) {
+func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 	dir := t.TempDir()
 	oct := time.Date(2026, 10, 10, 14, 0, 0, 0, time.UTC)
 	nov := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
@@ -262,7 +262,7 @@ func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T)
 
 	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
 
-	// On 400: returns error, sends best-effort heartbeat, and does NOT advance cursor.
+	// On 400: returns error, sends best-effort heartbeat, and keeps the rejected row for retry.
 	if err := runUpload(dir, srv.Client()); err == nil {
 		t.Fatal("expected error on HTTP 400")
 	}
@@ -270,7 +270,7 @@ func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T)
 		t.Fatalf("heartbeats = %d, want 1", heartbeats)
 	}
 
-	// Once server accepts the schema: November uploads (cursor wasn't lost), and
+	// Once server accepts the schema: November retries the queued row, and
 	// runUpload still reports the corrupt October shard as an error.
 	reject400 = false
 	err := runUpload(dir, srv.Client())
