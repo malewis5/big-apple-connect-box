@@ -1,11 +1,11 @@
 import { getContent, getInfoPage } from "./content";
-import { CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
+import { CITY_PROGRAM_URL, CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 
 // The home page as Markdown, for AI agents. Served at /index.md and at /
 // when a request's Accept header prefers text/markdown (see proxy.ts).
 // YAML frontmatter follows the fields Vercel uses for its own Markdown pages.
 export async function homeMarkdown() {
-  const { site, hero, how, video, chicago, partners, signup, faq, pages } = await getContent();
+  const { site, header, hero, how, video, chicago, partners, signup, faq, pages } = await getContent();
   return `---
 title: ${JSON.stringify(site.title)}
 url: /
@@ -22,7 +22,7 @@ ${hero.eyebrow}.
 
 ${hero.body}
 
-${hero.note}
+${header.notice.title} ${header.notice.body} [${header.notice.link}](${CITY_PROGRAM_URL})
 
 ## ${how.title}
 

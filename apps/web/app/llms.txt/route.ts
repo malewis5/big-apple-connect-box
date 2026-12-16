@@ -1,5 +1,5 @@
 import { getContent } from "../content";
-import { CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL } from "../site";
+import { CITY_PROGRAM_URL, CONTACT_EMAIL, DEMO_VIDEO, REPO, SITE_NAME, SITE_URL } from "../site";
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
@@ -59,7 +59,7 @@ ${pages.map((page) => `- [${page.title}](${SITE_URL}/${page.slug}.md): ${page.de
 - [Partnerships and press](mailto:${CONTACT_EMAIL}): ${CONTACT_EMAIL}
 - [Source code and downloads](${REPO}): the measuring program, how to run it, and how it measures
 - [Latest release](${REPO}/releases/latest): downloads for Raspberry Pi and Linux
-- [Big Apple Connect](https://access.nyc.gov/programs/big-apple-connect/): the New York City program the box was built to measure
+- [Big Apple Connect](${CITY_PROGRAM_URL}): the New York City program the box was built to measure
 - [Netrics](https://github.com/internet-innovation/netrics): the University of Chicago measurement software it follows
 `;
   return new Response(body, {

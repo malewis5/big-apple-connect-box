@@ -5,6 +5,7 @@
 // bigappleconnect.com redirects to the www host, so www is canonical.
 export const SITE_URL = "https://www.bigappleconnect.com";
 export const SITE_NAME = "Big Apple Connect Box";
+export const CITY_PROGRAM_URL = "https://access.nyc.gov/programs/big-apple-connect/";
 export const REPO = "https://github.com/malewis5/big-apple-connect-box";
 
 // Where partners, press and people with private questions write. Google
@@ -18,11 +19,11 @@ export const DEFAULT_LOCALE = "en";
 // The day each page's words last changed, as YYYY-MM-DD. The sitemap tells
 // search engines this date, so change it whenever that page's words in
 // messages/en.json change.
-export const HOME_UPDATED = "2026-12-09";
+export const HOME_UPDATED = "2026-12-16";
 export const PAGE_UPDATED = {
-  about: "2026-12-09",
-  contact: "2026-12-09",
-  privacy: "2026-12-11",
+  about: "2026-12-16",
+  contact: "2026-12-16",
+  privacy: "2026-12-16",
 } as const;
 
 // The About, Contact and Privacy pages, in the order the footer lists them.
