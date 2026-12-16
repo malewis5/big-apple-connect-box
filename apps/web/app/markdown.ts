@@ -60,7 +60,7 @@ ${signup.body} Sign up on the home page: ${SITE_URL}/#updates
 
 ## ${faq.title}
 
-${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${new URL(link.href, SITE_URL)})` : ""}`).join("\n\n")}
 
 ## More about the project
 

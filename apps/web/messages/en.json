@@ -40,11 +40,11 @@
         },
         "checks": {
           "title": "Leave it running",
-          "body": "The box checks your connection every minute, day and night. Speed tests run 6 hours apart on average."
+          "body": "The box checks your connection every minute. Speed tests run at random times, 6 hours apart on average."
         },
         "proof": {
           "title": "See your results",
-          "body": "Scan the QR code on the box to see your speeds and outages in a report you can share with your provider."
+          "body": "Scan the QR code to see your speeds and possible interruptions. Download a report to share with your provider."
         }
       }
     },
@@ -130,6 +130,11 @@
           "question": "Am I getting the speeds I signed up for?",
           "answer": "Ask your provider what speeds to expect. If your plan has a Broadband Facts label, look for the typical download and upload speeds. Compare them with your results over several days. A typical speed isn’t a guarantee, but a pattern of slowdowns gives you something specific to show your provider.",
           "label": "See the FCC’s sample label (PDF)"
+        },
+        "privacy": {
+          "question": "Does the box track which websites I visit?",
+          "answer": "No. The box runs its own tests without monitoring your browsing. Measurement Lab publishes speed test results for research, including your public IP address and the time of each test.",
+          "label": "Read the privacy policy"
         },
         "when": {
           "question": "When can I get a box?",

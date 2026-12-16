@@ -49,7 +49,7 @@ ${chicago.note}
 
 ## Questions and answers
 
-${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${new URL(link.href, SITE_URL)})` : ""}`).join("\n\n")}
 
 ## Links
 

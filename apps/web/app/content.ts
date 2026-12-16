@@ -67,6 +67,7 @@ async function load(locale: string) {
 
   const faqLinks: Record<string, { href: string; label: string } | undefined> = {
     program: { href: CITY_PROGRAM_URL, label: t("Header.notice.link") },
+    privacy: { href: "/privacy", label: t("Home.faq.items.privacy.label") },
     speeds: { href: FCC_LABEL_URL, label: t("Home.faq.items.speeds.label") },
   };
 
