@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -40,15 +41,20 @@ type uploadConfig struct {
 	IngestToken string `json:"ingest_token"`
 }
 
-// uploadState tracks the highest SQLite row id uploaded per monthly database.
+// Keep the high-water marks and outstanding retries in the same atomic file.
 type uploadState struct {
+	Deferred []deferredBatch `json:"deferred,omitempty"`
+
 	Months map[string]monthCursor `json:"months"`
+
+	LastDataUploadAt time.Time `json:"last_data_upload_at,omitzero"`
 }
 
 type monthCursor struct {
-	ScanID int64 `json:"scan_id"`
-	PingID int64 `json:"ping_id"`
-	DNSID  int64 `json:"dns_id"`
+	Generation string `json:"generation,omitempty"`
+	ScanID     int64  `json:"scan_id"`
+	PingID     int64  `json:"ping_id"`
+	DNSID      int64  `json:"dns_id"`
 }
 
 // Wire structs matching POST /api/v1/ingest.
@@ -64,6 +70,7 @@ type ingestPayload struct {
 }
 
 type uploadScan struct {
+	id                     int64    // local SQLite row ID; never marshaled
 	StartedAt              string   `json:"started_at"`
 	CompletedAt            string   `json:"completed_at"`
 	Version                string   `json:"version"`
@@ -78,6 +85,7 @@ type uploadScan struct {
 }
 
 type uploadPing struct {
+	id                int64    // local SQLite row ID; never marshaled
 	At                string   `json:"at"`
 	ClockSynchronized bool     `json:"clock_synchronized"`
 	BootID            string   `json:"boot_id"`
@@ -90,6 +98,7 @@ type uploadPing struct {
 }
 
 type uploadDNSLookup struct {
+	id                int64    // local SQLite row ID; never marshaled
 	At                string   `json:"at"`
 	ClockSynchronized bool     `json:"clock_synchronized"`
 	BootID            string   `json:"boot_id"`
@@ -110,6 +119,17 @@ func (e *uploadHTTPError) Error() string {
 		return fmt.Errorf("upload rejected (HTTP %d): %s", e.statusCode, e.body).Error()
 	}
 	return fmt.Sprintf("upload rejected (HTTP %d)", e.statusCode)
+}
+
+// A successful heartbeat must never make a stalled uploader look current.
+func (state *uploadState) postIngest(ctx context.Context, client *http.Client, cfg uploadConfig, batch ingestPayload) error {
+	if err := sendIngest(ctx, client, cfg, batch); err != nil {
+		return err
+	}
+	if len(batch.Scans)+len(batch.Pings)+len(batch.DNSLookups) > 0 {
+		state.LastDataUploadAt = time.Now().UTC()
+	}
+	return nil
 }
 
 func runUpload(dir string, client *http.Client) error {
@@ -134,6 +154,7 @@ func runUpload(dir string, client *http.Client) error {
 
 	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
+	postIngest := state.postIngest
 
 	entries, err := os.ReadDir(absDir)
 	if err != nil {
@@ -154,18 +175,23 @@ func runUpload(dir string, client *http.Client) error {
 		}
 	}
 
-	batchesSent := 0
-	totalScans, totalPings, totalDNS := 0, 0, 0
+	before := len(state.Deferred)
+	state.Deferred = slices.DeleteFunc(state.Deferred, func(d deferredBatch) bool { return !existing[d.Month] })
+	stateDirty = stateDirty || before != len(state.Deferred)
+	// Give new measurements priority. Only retry ranges from previous runs.
+	retries := min(len(state.Deferred), maxRetriesPerRun)
+	u := batchSender{send: func(batch ingestPayload) error { return postIngest(runCtx, client, cfg, batch) }}
 	var shardErrs []error
+	processed := 0
 
 	for _, month := range months {
-		if batchesSent >= maxBatchesPerRun || runCtx.Err() != nil {
+		if processed >= maxBatchesPerRun || runCtx.Err() != nil {
 			break
 		}
 		dbPath := filepath.Join(absDir, month)
 		cursor := state.Months[month]
 
-		for batchesSent < maxBatchesPerRun && runCtx.Err() == nil {
+		for processed < maxBatchesPerRun && runCtx.Err() == nil {
 			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor)
 			if err != nil {
 				// Skip an unreadable or racing-pruned shard so newer months
@@ -183,37 +209,49 @@ func runUpload(dir string, client *http.Client) error {
 				break
 			}
 
-			if err := postIngest(runCtx, client, cfg, batch); err != nil {
-				// Never silently advance the cursor past a rejected batch
-				// (which could drop an entire backlog on version skew). Keep
-				// the box visible via a best-effort heartbeat on 400/413/422,
-				// then return the original error so systemd logs the failure.
-				var httpErr *uploadHTTPError
-				if batchesSent == 0 && errors.As(err, &httpErr) &&
-					(httpErr.statusCode == http.StatusBadRequest ||
-						httpErr.statusCode == http.StatusRequestEntityTooLarge ||
-						httpErr.statusCode == http.StatusUnprocessableEntity) {
-					_ = postIngest(runCtx, client, cfg, ingestPayload{AppVersion: version})
-				}
+			processed++
+			deferred, err := u.deliver(month, batch)
+			if err != nil {
 				return err
 			}
-
+			// A rejected row is never marked complete: save its retry range
+			// together with the cursor, or replay both on the next run.
+			state.Deferred = append(state.Deferred, deferred...)
 			cursor = nextCursor
 			state.Months[month] = cursor
 			if err := saveUploadState(statePath, state); err != nil {
 				return err
 			}
 			stateDirty = false
-			batchesSent++
-			totalScans += len(batch.Scans)
-			totalPings += len(batch.Pings)
-			totalDNS += len(batch.DNSLookups)
+		}
+	}
+
+	for i := 0; i < retries && runCtx.Err() == nil; i++ {
+		d := state.Deferred[0]
+		batch, err := d.read(absDir)
+		if err != nil {
+			shardErrs = append(shardErrs, fmt.Errorf("retry %s: %w", d.Month, err))
+			state.Deferred = append(state.Deferred[1:], d)
+			stateDirty = true
+			continue
+		}
+		deferred, err := u.deliver(d.Month, batch)
+		if err != nil {
+			return err
+		}
+		state.Deferred = append(state.Deferred[1:], deferred...)
+		stateDirty = true
+	}
+	if len(state.Deferred) > 0 {
+		shardErrs = append(shardErrs, fmt.Errorf("%d measurement ranges pending retry", len(state.Deferred)))
+		if u.rejected != 0 {
+			shardErrs = append(shardErrs, &uploadHTTPError{statusCode: u.rejected})
 		}
 	}
 
 	// Send a lightweight heartbeat when no batch was sent so newly booted boxes
 	// turn online quickly and idle boxes stay online.
-	if batchesSent == 0 && runCtx.Err() == nil {
+	if u.sent == 0 && runCtx.Err() == nil {
 		if err := postIngest(runCtx, client, cfg, ingestPayload{AppVersion: version}); err != nil {
 			return err
 		}
@@ -232,9 +270,9 @@ func runUpload(dir string, client *http.Client) error {
 		}
 	}
 
-	if batchesSent > 0 {
+	if u.sent > 0 {
 		fmt.Printf("uploaded %d scans, %d pings, %d dns lookups in %d batch(es)\n",
-			totalScans, totalPings, totalDNS, batchesSent)
+			u.scans, u.pings, u.dns, u.sent)
 	}
 	return errors.Join(shardErrs...)
 }
@@ -359,6 +397,25 @@ func openReadOnlyDB(path string) (*sql.DB, error) {
 	return sql.Open("sqlite", u.String())
 }
 
+// Only a missing table denotes a legacy shard. Never create it on upload or
+// mistake unreadable generation metadata for a legacy database.
+func readShardGeneration(db *sql.DB) (string, error) {
+	var exists bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'shard_generation')`).Scan(&exists)
+	if err != nil || !exists {
+		return "", err
+	}
+	var count int
+	var id string
+	if err := db.QueryRow(`SELECT count(*), coalesce(min(id), '') FROM shard_generation`).Scan(&count, &id); err != nil {
+		return "", err
+	}
+	if count != 1 || len(id) != 32 {
+		return "", errors.New("invalid shard generation")
+	}
+	return id, nil
+}
+
 func clampCursorToMaxID(db *sql.DB, table string, cursor int64) (int64, error) {
 	if cursor <= 0 {
 		return 0, nil
@@ -381,7 +438,16 @@ func readUploadBatch(dbPath string, cursor monthCursor) (ingestPayload, monthCur
 	}
 	defer db.Close()
 
-	// Detect recreated shards so stale cursors never skip new rows.
+	generation, err := readShardGeneration(db)
+	if err != nil {
+		return ingestPayload{}, cursor, false, fmt.Errorf("read shard generation: %w", err)
+	}
+	// A replacement can already have reached or passed every old ID. Replay
+	// once even when only one side has a generation (upgrade or restore):
+	// the server deduplicates. Two legacy sides retain the MAX(id) fallback.
+	if cursor.Generation != generation {
+		cursor = monthCursor{Generation: generation}
+	}
 	if cursor.ScanID, err = clampCursorToMaxID(db, "scans", cursor.ScanID); err != nil {
 		return ingestPayload{}, cursor, false, err
 	}
@@ -395,21 +461,21 @@ func readUploadBatch(dbPath string, cursor monthCursor) (ingestPayload, monthCur
 	next := cursor
 	payload := ingestPayload{AppVersion: version}
 
-	scans, maxScanID, err := queryUploadScans(db, cursor.ScanID, maxScansPerBatch)
+	scans, maxScanID, err := queryUploadScans(db, cursor.ScanID, math.MaxInt64, maxScansPerBatch)
 	if err != nil {
 		return ingestPayload{}, cursor, false, err
 	}
 	payload.Scans = scans
 	next.ScanID = maxScanID
 
-	pings, maxPingID, err := queryUploadPings(db, cursor.PingID, maxPingsPerBatch)
+	pings, maxPingID, err := queryUploadPings(db, cursor.PingID, math.MaxInt64, maxPingsPerBatch)
 	if err != nil {
 		return ingestPayload{}, cursor, false, err
 	}
 	payload.Pings = pings
 	next.PingID = maxPingID
 
-	dnsLookups, maxDNSID, err := queryUploadDNS(db, cursor.DNSID, maxDNSPerBatch)
+	dnsLookups, maxDNSID, err := queryUploadDNS(db, cursor.DNSID, math.MaxInt64, maxDNSPerBatch)
 	if err != nil {
 		return ingestPayload{}, cursor, false, err
 	}
@@ -436,16 +502,16 @@ func normalizeLinkType(v sql.NullString) *string {
 	return &out
 }
 
-func queryUploadScans(db *sql.DB, afterID int64, limit int) ([]uploadScan, int64, error) {
+func queryUploadScans(db *sql.DB, afterID, throughID int64, limit int) ([]uploadScan, int64, error) {
 	rows, err := db.Query(`
 		SELECT id, started_at, completed_at, version, passed,
 		       DownloadThroughput, DownloadLatency, DownloadRetransmission,
 		       UploadThroughput, UploadLatency,
 		       link_type, link_speed_mbps
 		  FROM scans
-		 WHERE id > ?
+		 WHERE id > ? AND id <= ?
 		 ORDER BY id ASC
-		 LIMIT ?`, afterID, limit)
+		 LIMIT ?`, afterID, throughID, limit)
 	if err != nil {
 		return nil, afterID, fmt.Errorf("query scans: %w", err)
 	}
@@ -489,6 +555,7 @@ func queryUploadScans(db *sql.DB, afterID int64, limit int) ([]uploadScan, int64
 		s.LinkType = normalizeLinkType(linkType)
 		s.LinkSpeedMbps = nullBoundedIntPtr(linkSpeedMbps, maxLinkSpeedMbps)
 
+		s.id = id
 		out = append(out, s)
 		if id > maxID {
 			maxID = id
@@ -518,13 +585,13 @@ func pingDidRun(received bool, output sql.NullString) bool {
 		strings.Contains(out, "packets transmitted")
 }
 
-func queryUploadPings(db *sql.DB, afterID int64, limit int) ([]uploadPing, int64, error) {
+func queryUploadPings(db *sql.DB, afterID, throughID int64, limit int) ([]uploadPing, int64, error) {
 	rows, err := db.Query(`
 		SELECT id, at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output
 		  FROM pings
-		 WHERE id > ?
+		 WHERE id > ? AND id <= ?
 		 ORDER BY id ASC
-		 LIMIT ?`, afterID, limit)
+		 LIMIT ?`, afterID, throughID, limit)
 	if err != nil {
 		return nil, afterID, fmt.Errorf("query pings: %w", err)
 	}
@@ -557,6 +624,7 @@ func queryUploadPings(db *sql.DB, afterID int64, limit int) ([]uploadPing, int64
 		p.RTTMs = nullNonNegFloatPtr(rtt)
 		p.Ran = pingDidRun(p.Received, output)
 
+		p.id = id
 		out = append(out, p)
 		if id > maxID {
 			maxID = id
@@ -565,13 +633,13 @@ func queryUploadPings(db *sql.DB, afterID int64, limit int) ([]uploadPing, int64
 	return out, maxID, rows.Err()
 }
 
-func queryUploadDNS(db *sql.DB, afterID int64, limit int) ([]uploadDNSLookup, int64, error) {
+func queryUploadDNS(db *sql.DB, afterID, throughID int64, limit int) ([]uploadDNSLookup, int64, error) {
 	rows, err := db.Query(`
 		SELECT id, at, clock_synchronized, boot_id, uptime, version, name, resolved, rtt_ms
 		  FROM dns_lookups
-		 WHERE id > ?
+		 WHERE id > ? AND id <= ?
 		 ORDER BY id ASC
-		 LIMIT ?`, afterID, limit)
+		 LIMIT ?`, afterID, throughID, limit)
 	if err != nil {
 		return nil, afterID, fmt.Errorf("query dns_lookups: %w", err)
 	}
@@ -606,12 +674,13 @@ func queryUploadDNS(db *sql.DB, afterID int64, limit int) ([]uploadDNSLookup, in
 		d.Resolved = resolved != 0
 		d.RTTMs = nullNonNegFloatPtr(rtt)
 
+		d.id = id
 		out = append(out, d)
 	}
 	return out, maxID, rows.Err()
 }
 
-func postIngest(parent context.Context, client *http.Client, cfg uploadConfig, payload ingestPayload) error {
+func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, payload ingestPayload) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshal ingest payload: %w", err)
@@ -634,14 +703,14 @@ func postIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return &uploadHTTPError{
 			statusCode: resp.StatusCode,
 			body:       strings.TrimSpace(string(respBody)),
 		}
 	}
-	return nil
+	return validateIngestAck(resp.Body, payload)
 }
 
 func nullNonNegFloatPtr(v sql.NullFloat64) *float64 {

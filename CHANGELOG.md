@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.5](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.4...v0.2.5) (2026-12-16)
+
+
+### Features
+
+* **box:** report local fleet health through opt-in Mender inventory ([#164](https://github.com/malewis5/big-apple-connect-box/issues/164)) ([0dbcb3a](https://github.com/malewis5/big-apple-connect-box/commit/0dbcb3ad6899aacc0fd8e2052b7c56dee4948248))
+
+
+### Bug Fixes
+
+* **box:** bind upload cursors to monthly SQLite database generations ([#162](https://github.com/malewis5/big-apple-connect-box/issues/162)) ([4a0d0cc](https://github.com/malewis5/big-apple-connect-box/commit/4a0d0cc5f31eef0d7932202329ca80c94c46493c))
+* **box:** isolate rejected rows and retry them without blocking fresh uploads ([#163](https://github.com/malewis5/big-apple-connect-box/issues/163)) ([85fcfdc](https://github.com/malewis5/big-apple-connect-box/commit/85fcfdc660715198e8d44686e0673175445a8940))
+* **box:** require a valid ingest receipt before advancing upload progress ([#161](https://github.com/malewis5/big-apple-connect-box/issues/161)) ([de1a7f6](https://github.com/malewis5/big-apple-connect-box/commit/de1a7f6ab3f573e7b17f42a0ffe383292cd66392))
+
 ## [0.2.4](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.3...v0.2.4) (2026-12-11)
 
 

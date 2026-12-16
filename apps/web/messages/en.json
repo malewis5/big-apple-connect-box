@@ -6,6 +6,11 @@
   },
   "Header": {
     "skip": "Skip to main content",
+    "notice": {
+      "title": "This isn’t a City of New York website.",
+      "body": "It’s an independent project.",
+      "link": "Get free internet or help at NYC.gov"
+    },
     "notify": "Notify me",
     "partners": "For partners"
   },
@@ -23,8 +28,7 @@
       "titleLine2": "as good as promised?",
       "body": "Big Apple Connect promises free, fast and reliable internet. A small box checks yours day and night, so you have proof when it falls short.",
       "primary": "Tell me when it's ready",
-      "watch": "Watch it work",
-      "note": "Not run by the city, NYCHA or any internet provider."
+      "watch": "Watch it work"
     },
     "how": {
       "title": "How it works",

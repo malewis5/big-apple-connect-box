@@ -3,6 +3,7 @@
 // "big-apple-connect-box ping", it instead pings the router and the internet
 // once each, runs DNS lookups, and saves what came back. "big-apple-connect-box
 // upload" uploads new PII-stripped measurements when upload.json is present.
+// "big-apple-connect-box health" prints a local inventory snapshot.
 // "big-apple-connect-box version" prints the build version.
 package main
 
@@ -37,10 +38,7 @@ func main() {
 	}
 }
 
-// start does what the arguments ask for: a scan when there are none, a round
-// of pings and DNS lookups for "ping", a batch upload for "upload", and the
-// build version for "version". Anything else is an error, so that a mistyped
-// argument never runs a speed test.
+// Only run a speed test with no arguments, never on a mistyped command.
 func start(args []string) error {
 	switch {
 	case len(args) == 0:
@@ -52,8 +50,11 @@ func start(args []string) error {
 		return runPings(".", system{})
 	case len(args) == 1 && args[0] == "upload":
 		return runUpload(".", nil)
+	case len(args) == 1 && args[0] == "health":
+		runHealth(".", system{}, os.Stdout)
+		return nil
 	}
-	return errors.New("usage: big-apple-connect-box [ping | upload | version]")
+	return errors.New("usage: big-apple-connect-box [ping | upload | health | version]")
 }
 
 // Don't spend household bandwidth on a speed test if we can't save it.

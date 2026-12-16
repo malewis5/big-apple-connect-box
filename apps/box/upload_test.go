@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,12 @@ func writeUploadConfig(t *testing.T, dir, endpoint, token string) {
 	data, err := json.Marshal(cfg)
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(dir, uploadConfigFile), data, 0o600))
+}
+
+func writeIngestAck(w http.ResponseWriter, payload ingestPayload) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"box_id":"bac_test","accepted":{"scans":%d,"pings":%d,"dns_lookups":%d}}`,
+		len(payload.Scans), len(payload.Pings), len(payload.DNSLookups))
 }
 
 func TestRunUploadSkipsWhenUnconfigured(t *testing.T) {
@@ -140,9 +147,11 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 			t.Errorf("read body: %v", err)
 		}
 		receivedBodies = append(receivedBodies, string(b))
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":2,"pings":3,"dns_lookups":1}}`))
+		var payload ingestPayload
+		if err := json.Unmarshal(b, &payload); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		writeIngestAck(w, payload)
 	}))
 	defer srv.Close()
 
@@ -212,7 +221,7 @@ func TestRunUploadFromRelativeDotDir(t *testing.T) {
 	var got ingestPayload
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
-		w.WriteHeader(http.StatusOK)
+		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 
@@ -226,7 +235,7 @@ func TestRunUploadFromRelativeDotDir(t *testing.T) {
 	}
 }
 
-func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T) {
+func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 	dir := t.TempDir()
 	oct := time.Date(2026, 10, 10, 14, 0, 0, 0, time.UTC)
 	nov := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
@@ -247,7 +256,7 @@ func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T)
 		must(t, json.NewDecoder(r.Body).Decode(&payload))
 		if len(payload.Pings) == 0 && len(payload.Scans) == 0 && len(payload.DNSLookups) == 0 {
 			heartbeats++
-			w.WriteHeader(http.StatusOK)
+			writeIngestAck(w, payload)
 			return
 		}
 		if reject400 {
@@ -256,13 +265,13 @@ func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T)
 			return
 		}
 		dataOK++
-		w.WriteHeader(http.StatusOK)
+		writeIngestAck(w, payload)
 	}))
 	defer srv.Close()
 
 	writeUploadConfig(t, dir, srv.URL, "ingest_secret_token_123")
 
-	// On 400: returns error, sends best-effort heartbeat, and does NOT advance cursor.
+	// On 400: returns error, sends best-effort heartbeat, and keeps the rejected row for retry.
 	if err := runUpload(dir, srv.Client()); err == nil {
 		t.Fatal("expected error on HTTP 400")
 	}
@@ -270,7 +279,7 @@ func TestRunUploadPreservesCursorOn400AndContinuesPastCorruptShard(t *testing.T)
 		t.Fatalf("heartbeats = %d, want 1", heartbeats)
 	}
 
-	// Once server accepts the schema: November uploads (cursor wasn't lost), and
+	// Once server accepts the schema: November retries the queued row, and
 	// runUpload still reports the corrupt October shard as an error.
 	reject400 = false
 	err := runUpload(dir, srv.Client())
@@ -301,7 +310,7 @@ func TestRunUploadResetsCursorOnRecreatedShard(t *testing.T) {
 	var got ingestPayload
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
-		w.WriteHeader(http.StatusOK)
+		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 
@@ -360,7 +369,7 @@ func TestRunUploadPrunesDeletedMonthsAndClampsBackwardScanClock(t *testing.T) {
 	var got ingestPayload
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
-		w.WriteHeader(http.StatusOK)
+		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 

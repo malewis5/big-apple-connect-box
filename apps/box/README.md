@@ -7,6 +7,7 @@ quick-start download commands, see the [main README](../../README.md).
 - [Usage](#usage)
 - [Systemd installation](#systemd-installation)
 - [Mender deployment](#mender-deployment)
+- [Fleet health (opt-in)](#fleet-health-opt-in)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
 - [Verify a download](#verify-a-download)
@@ -19,6 +20,7 @@ quick-start download commands, see the [main README](../../README.md).
 ./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
 ./big-apple-connect-box ping   # run one round of pings + DNS lookups and save it locally
 ./big-apple-connect-box upload # upload new PII-stripped measurements if upload.json is present
+./big-apple-connect-box health # print local health metrics from this directory; no network
 ```
 
 Each invocation does one job and exits. Scheduling is handled by systemd timers
@@ -52,6 +54,17 @@ sudo sh install.sh
   `nameservers`, and all free-text `error`/`output` fields — and tracks
   progress in `/data/big-apple-connect-box/upload-state.json`. When
   `upload.json` is absent, it exits cleanly without making network calls.
+  If the server rejects a batch with HTTP 400, 413 or 422, the uploader
+  splits it to isolate bad rows. It saves outstanding SQLite row ranges in
+  `upload-state.json` together with the new cursors. Later runs process fresh
+  data first, then retry up to four earlier ranges in rotation. Splitting is
+  capped at 11 splits per run, so a range may contain more than one row.
+  Pending retries cause a nonzero exit even if the heartbeat succeeds. The
+  original rows stay in SQLite until normal monthly retention removes them.
+  A network, authentication or server failure stops the run without skipping
+  the affected batch. If rolling back to an uploader that predates retries,
+  keep a backup of the state file and replay from empty state to include
+  pending ranges; the ingest API ignores duplicates.
 - Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
   when `install.sh` runs again.
 
@@ -104,6 +117,54 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
      (`sudo systemctl mask mender-connect.service`). Combined with
      `ArtifactVerifyKeys`, a compromised Mender account can neither open a
      shell nor push an unsigned update to re-install it.
+
+## Fleet health (opt-in)
+
+`health` reads monthly databases in read-only mode and inspects upload state,
+not `upload.json`. It prints fixed `key=integer` lines, with no identifiers,
+addresses, timestamps, measurement values or error text. It makes no network
+requests and does not change what the resident API receives. Only the optional
+wrapper below publishes these attributes through the existing
+[Mender inventory](https://docs.mender.io/client-installation/inventory) poll.
+Neither `install.sh` nor the app artifact installs it.
+
+On a bench Pi with the new binary installed, copy the wrapper from this
+checkout (`apps/box`) and test it **before** enabling inventory:
+
+```sh
+script=scripts/mender/mender-inventory-bac-health
+sudo sh "$script"
+sudo install -D -o root -g root -m 0755 "$script" /usr/share/mender/inventory/mender-inventory-bac-health
+```
+
+The wrapper uses `runuser` to run `health` as `big-apple-connect-box` in
+`/data/big-apple-connect-box`, with a 12-second timeout. It adds free space
+from GNU `df`. Check `bac_health_available=1` and compare the following values
+with the next Mender inventory report. `-1` means unknown.
+
+| Attribute | Meaning at collection time |
+| --- | --- |
+| `bac_measurement_age_min` | Minutes since the latest recorded attempt (including failures). Checks the last insertion in each table of each readable month, using scan completion or ping/DNS round start. |
+| `bac_data_upload_age_min` | Minutes since the uploader last saved a successful non-empty batch. Heartbeats don't count. Unknown until a data upload with this version, including when upload is disabled on a new box. |
+| `bac_new_scans`, `bac_new_pings`, `bac_new_dns_lookups` | Rows awaiting initial processing past the saved cursors. No state file means all rows; unreadable state means unknown. |
+| `bac_deferred_batches` | Outstanding rejected batches if a deferred queue exists in upload state, otherwise zero. Separate from new rows. |
+| `bac_unreadable_dbs` | Months that failed a query, not a full integrity check. Counts and ages cover readable months only; all unreadable means unknown row counts. |
+| `bac_clock_synchronized` | `1` if the systemd time-sync marker is readable, `0` otherwise. This doesn't measure clock accuracy. |
+| `bac_cpu_temp_c`, `bac_free_mib` | Pi thermal zone 0 in whole °C (0–150) and available MiB on the data filesystem (capped at 1,000,000). |
+
+Ages cap at 30 days, counts at 10,000. Ignore ages if the clock is wrong;
+future or invalid timestamps are skipped. The queries can race a write, prune
+or upload; this is a snapshot, not proof of delivery or internet service.
+With normal timers, investigate measurements older than 5 minutes or data
+uploads older than 15 minutes with a growing backlog on a configured box.
+Check Mender's own last check-in first: an offline device can't refresh these
+values. A failed wrapper invocation reports `bac_health_available=0`; ignore
+previous CLI metrics then.
+
+Use the existing inventory polling interval, not a new timer. Verify on a
+small canary group before provisioning the wrapper in the OS image; recheck
+after OS updates. To opt out, remove only the installed wrapper. This stops
+future reports, not retention of previous inventory in Mender.
 
 ## What a scan records
 
