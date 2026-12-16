@@ -1,5 +1,4 @@
 import { getContent } from "../content";
-import { noticeMarkdown } from "../markdown";
 import { CITY_PROGRAM_URL, CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL } from "../site";
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
@@ -32,8 +31,6 @@ ${list(whenToUse.howTo)}
 
 ## ${how.title}
 
-${noticeMarkdown(how.notice)}
-
 ${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
 
 ## ${chicago.title}
@@ -52,7 +49,7 @@ ${chicago.note}
 
 ## Questions and answers
 
-${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${new URL(link.href, SITE_URL)})` : ""}`).join("\n\n")}
 
 ## Links
 

@@ -33,13 +33,6 @@
     },
     "how": {
       "title": "How it works",
-      "notice": {
-        "title": "Before you plug in",
-        "choice": "Taking part is optional. Checks start automatically. Unplug the box to stop.",
-        "tests": "Speed tests use data and may briefly slow your connection. Measurement Lab (M-Lab) publishes your results, public IP address and test time and keeps that data indefinitely.",
-        "projectPrivacy": "Project privacy policy",
-        "labPrivacy": "M-Lab privacy policy"
-      },
       "steps": {
         "plugIn": {
           "title": "Plug in the box",
@@ -137,6 +130,11 @@
           "question": "Am I getting the speeds I signed up for?",
           "answer": "Ask your provider what speeds to expect. If your plan has a Broadband Facts label, look for the typical download and upload speeds. Compare them with your results over several days. A typical speed isn’t a guarantee, but a pattern of slowdowns gives you something specific to show your provider.",
           "label": "See the FCC’s sample label (PDF)"
+        },
+        "privacy": {
+          "question": "Does the box track which websites I visit?",
+          "answer": "No. The box runs its own tests without monitoring your browsing. Measurement Lab publishes speed test results for research, including your public IP address and the time of each test.",
+          "label": "Read the privacy policy"
         },
         "when": {
           "question": "When can I get a box?",

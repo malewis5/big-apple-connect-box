@@ -7,7 +7,6 @@ import {
   DEFAULT_LOCALE,
   FCC_LABEL_URL,
   INFO_PAGES,
-  MLAB_PRIVACY_URL,
   PAGE_UPDATED,
   SIGNUP_ROLES,
   SITE_NAME,
@@ -68,6 +67,7 @@ async function load(locale: string) {
 
   const faqLinks: Record<string, { href: string; label: string } | undefined> = {
     program: { href: CITY_PROGRAM_URL, label: t("Header.notice.link") },
+    privacy: { href: "/privacy", label: t("Home.faq.items.privacy.label") },
     speeds: { href: FCC_LABEL_URL, label: t("Home.faq.items.speeds.label") },
   };
 
@@ -106,15 +106,6 @@ async function load(locale: string) {
     },
     how: {
       title: t("Home.how.title"),
-      notice: {
-        title: t("Home.how.notice.title"),
-        choice: t("Home.how.notice.choice"),
-        tests: t("Home.how.notice.tests"),
-        links: [
-          { label: t("Home.how.notice.projectPrivacy"), href: "/privacy" },
-          { label: t("Home.how.notice.labPrivacy"), href: MLAB_PRIVACY_URL },
-        ],
-      },
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
     },
     chicago: {
