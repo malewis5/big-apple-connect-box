@@ -1,12 +1,27 @@
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink, type MagicLinkOptions } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
+import { SITE_URL } from "../../app/site.ts";
 import { LINK_MINUTES } from "./shared.ts";
+
+type AuthBaseURL = NonNullable<BetterAuthOptions["baseURL"]>;
+
+export function authBaseURL(env: NodeJS.ProcessEnv): AuthBaseURL {
+  if (env.BETTER_AUTH_URL) return env.BETTER_AUTH_URL;
+  // Vercel builds previews with NODE_ENV=production. Trust only the exact
+  // hosts for this deployment and keep the link on the requesting host.
+  if (env.VERCEL_ENV === "preview" && env.VERCEL_URL) {
+    const allowedHosts = [env.VERCEL_URL];
+    if (env.VERCEL_BRANCH_URL) allowedHosts.push(env.VERCEL_BRANCH_URL);
+    return { allowedHosts, protocol: "https" };
+  }
+  return env.NODE_ENV === "development" ? "http://localhost:3000" : SITE_URL;
+}
 
 export function createAuth(options: {
   database: Pool;
-  baseURL: string;
+  baseURL: AuthBaseURL;
   secret: string;
   sendMagicLink: MagicLinkOptions["sendMagicLink"];
 }) {

@@ -32,10 +32,12 @@ This does not subscribe the user to updates or change box access.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET` (generate a dedicated secret with
    `openssl rand -base64 32`) and `RESEND_API_KEY`. Reuse the verified sender
    `SIGNUP_FROM` below. Do not reuse the newsletter's `SIGNUP_SECRET`.
-3. Set `BETTER_AUTH_URL` to the exact origin for previews or self-hosting.
-   Defaults: `http://localhost:3000` in development and
-   `https://www.bigappleconnect.com` in production. Use separate databases and
-   secrets for development, previews and production.
+3. Leave `BETTER_AUTH_URL` unset on Vercel previews. Better Auth uses the
+   deployment and branch domains (`VERCEL_URL` and `VERCEL_BRANCH_URL`) and
+   sends links back to the domain where sign-in started. Production defaults
+   to `https://www.bigappleconnect.com`, development to `http://localhost:3000`.
+   Set `BETTER_AUTH_URL` to override with one fixed origin for self-hosting.
+   Use separate databases and secrets for development, previews and production.
 
 The React client uses Better Auth's `/api/auth/[...all]` handler. Better Auth
 shares per-IP limits through `auth_rate_limit` in PostgreSQL. If you already

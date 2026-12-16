@@ -7,10 +7,10 @@ import { Resend } from "resend";
 import { getContent } from "@/app/content";
 import { confirmationEmail } from "@/app/signup/email";
 import { allow } from "@/app/signup/rate-limit";
-import { CONTACT_EMAIL, SITE_NAME, SITE_URL } from "@/app/site";
-import { createAuth } from "./create";
+import { CONTACT_EMAIL, SITE_NAME } from "@/app/site";
+import { authBaseURL, createAuth } from "./create";
 
-const { DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL } = process.env;
+const { DATABASE_URL, BETTER_AUTH_SECRET } = process.env;
 const database = DATABASE_URL && BETTER_AUTH_SECRET
   ? new Pool({ connectionString: DATABASE_URL, max: 4, connectionTimeoutMillis: 5000 })
   : null;
@@ -19,7 +19,7 @@ database?.on("error", () => console.error("[auth] Idle database connection faile
 export const auth = database && BETTER_AUTH_SECRET ? createAuth({
   database,
   secret: BETTER_AUTH_SECRET,
-  baseURL: BETTER_AUTH_URL || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : SITE_URL),
+  baseURL: authBaseURL(process.env),
   async sendMagicLink({ email, url }) {
     if (!process.env.RESEND_API_KEY) throw new APIError("SERVICE_UNAVAILABLE");
     // Better Auth limits requests by IP across instances. Also cap delivery
