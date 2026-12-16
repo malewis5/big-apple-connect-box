@@ -7,7 +7,7 @@ quick-start download commands, see the [main README](../../README.md).
 - [Usage](#usage)
 - [Systemd installation](#systemd-installation)
 - [Mender deployment](#mender-deployment)
-- [Fleet health (opt-in)](#fleet-health-opt-in)
+- [Fleet health](#fleet-health)
 - [What a scan records](#what-a-scan-records)
 - [The database](#the-database)
 - [Verify a download](#verify-a-download)
@@ -118,24 +118,24 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
      `ArtifactVerifyKeys`, a compromised Mender account can neither open a
      shell nor push an unsigned update to re-install it.
 
-## Fleet health (opt-in)
+## Fleet health
 
 `health` reads monthly databases in read-only mode and inspects upload state,
 not `upload.json`. It prints fixed `key=integer` lines, with no identifiers,
 addresses, timestamps, measurement values or error text. It makes no network
-requests and does not change what the resident API receives. Only the optional
-wrapper below publishes these attributes through the existing
-[Mender inventory](https://docs.mender.io/client-installation/inventory) poll.
-Neither `install.sh` nor the app artifact installs it.
+requests and does not change what the resident API receives. On managed boxes,
+Mender picks up the wrapper during its existing
+[inventory poll](https://docs.mender.io/client-installation/inventory).
 
-On a bench Pi with the new binary installed, copy the wrapper from this
-checkout (`apps/box`) and test it **before** enabling inventory:
+The signed application update includes `deploy/mender-inventory-bac-health`.
+The installer links it into `/usr/share/mender/inventory` and leaves existing
+manual inventory scripts alone. Rolling back to a release without the wrapper
+removes only the package's link. No separate artifact or timer is needed.
 
-```sh
-script=scripts/mender/mender-inventory-bac-health
-sudo sh "$script"
-sudo install -D -o root -g root -m 0755 "$script" /usr/share/mender/inventory/mender-inventory-bac-health
-```
+For a managed first boot from the verified release archive, run
+`sudo sh install.sh --mender`. The normal `sudo sh install.sh` from an unpacked
+archive is standalone: it does not install the wrapper, even on a base image
+with Mender installed. Neither command enrolls a device in Mender.
 
 The wrapper uses `runuser` to run `health` as `big-apple-connect-box` in
 `/data/big-apple-connect-box`, with a 12-second timeout. It adds free space
@@ -161,10 +161,11 @@ Check Mender's own last check-in first: an offline device can't refresh these
 values. A failed wrapper invocation reports `bac_health_available=0`; ignore
 previous CLI metrics then.
 
-Use the existing inventory polling interval, not a new timer. Verify on a
-small canary group before provisioning the wrapper in the OS image; recheck
-after OS updates. To opt out, remove only the installed wrapper. This stops
-future reports, not retention of previous inventory in Mender.
+Deploy to one bench Pi first. Check the application version and wait for a
+fresh inventory report. Verify `bac_health_available=1`, recent measurement
+and data upload ages, and a draining backlog. Confirm that the original QR
+page still shows both history and new results before expanding the rollout.
+Recheck inventory after OS updates. A rollback does not erase past reports.
 
 ## What a scan records
 

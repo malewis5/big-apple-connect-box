@@ -425,7 +425,7 @@
           "title": "Updates for managed boxes",
           "paragraphs": {
             "p1": "Managed boxes use Mender for software updates. Mender receives a device inventory, such as the box’s software version. This is separate from uploads to your report.",
-            "p2": "An optional health check adds numbers such as temperature and free storage space. It can report how many results await upload and how long ago the box tested or uploaded data. It doesn’t add your speed readings. Turning it off doesn’t erase earlier reports."
+            "p2": "Managed boxes also report how they’re working. Mender can receive the box’s temperature, free storage space, clock status and the number of results waiting to upload. It can also receive how long ago the box ran a check or uploaded results. These health reports don’t include your speed readings."
           }
         },
         "website": {
