@@ -7,14 +7,6 @@ import { toNextJsHandler } from "better-auth/next-js";
 import { createAuthClient } from "better-auth/react";
 import { Pool } from "pg";
 import { authBaseURL, createAuth } from "./create.ts";
-import { isUserId } from "./shared.ts";
-
-it("reserves only UUID paths for signed-in homes", () => {
-  assert.ok(isUserId(randomUUID()));
-  for (const path of ["about", "sign-in", "missing", "user@example.com", `${randomUUID()}/more`]) {
-    assert.equal(isUserId(path), false);
-  }
-});
 
 const baseURL = "http://localhost:3000";
 
@@ -42,7 +34,7 @@ function testAddress() {
   return `2001:db8:${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}::1`;
 }
 
-it("creates a verified account once, signs out and signs back into the same home", {
+it("creates one verified account and returns to /dashboard on each sign-in", {
   skip: !process.env.DATABASE_URL,
 }, async (t) => {
   const database = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -67,7 +59,11 @@ it("creates a verified account once, signs out and signs back into the same home
   const client = testClient(auth, ip);
   const { GET } = toNextJsHandler(auth);
   const send = async () => {
-    const result = await client.signIn.magicLink({ email, callbackURL: "/sign-in" });
+    const result = await client.signIn.magicLink({
+      email,
+      callbackURL: "/dashboard",
+      errorCallbackURL: "/sign-in",
+    });
     assert.equal(result.error, null);
     const link = new URL(links.pop()!);
     assert.equal(link.origin, baseURL);
@@ -76,14 +72,14 @@ it("creates a verified account once, signs out and signs back into the same home
   };
   const verify = async (url: URL) => {
     const response = await GET(new Request(url, { headers }));
-    assert.equal(response.headers.get("location"), `${baseURL}/sign-in`);
+    assert.equal(response.headers.get("location"), `${baseURL}/dashboard`);
     const cookie = response.headers.get("set-cookie")?.split(";")[0];
     assert.ok(cookie);
     const request = { headers: new Headers({ cookie }) };
     const session = await auth.api.getSession(request);
     assert.ok(session?.user.emailVerified);
     assert.equal(session.user.email, email);
-    assert.ok(isUserId(session.user.id));
+    assert.ok(session.user.id);
     const result = await client.signOut({ fetchOptions: { headers: request.headers } });
     assert.equal(result.error, null);
     assert.equal(await auth.api.getSession(request), null);
@@ -161,13 +157,17 @@ it("keeps magic links, redirects and sessions on the initiating preview host", {
     const origin = `https://${host}`;
     const ip = testAddress();
     const client = testClient(auth, ip, origin);
-    const result = await client.signIn.magicLink({ email, callbackURL: "/sign-in" });
+    const result = await client.signIn.magicLink({
+      email,
+      callbackURL: "/dashboard",
+      errorCallbackURL: "/sign-in",
+    });
     assert.equal(result.error, null);
     const link = new URL(links.pop()!);
     assert.equal(link.origin, origin);
     const headers = new Headers({ host, "x-forwarded-for": ip });
     const verified = await GET(new Request(link, { headers }));
-    assert.equal(verified.headers.get("location"), `${origin}/sign-in`);
+    assert.equal(verified.headers.get("location"), `${origin}/dashboard`);
     const cookie = verified.headers.get("set-cookie")?.split(";")[0];
     assert.ok(cookie);
     headers.set("cookie", cookie);

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { getContent } from "../content";
-import { SiteFooter } from "../info-page";
+import { getContent } from "../../content";
 import ConfirmForm from "./confirm-form";
 
 // Where the link in the confirmation email lands: /confirm#<code>. The page
@@ -35,7 +34,6 @@ export default async function ConfirmPage() {
           }}
         />
       </main>
-      <SiteFooter />
     </div>
   );
 }

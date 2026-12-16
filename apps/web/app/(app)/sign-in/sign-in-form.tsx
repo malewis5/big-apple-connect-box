@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState, useState, type ReactNode } from "react";
-import type { Content } from "../content";
-import { TEXT_LINK } from "../ui";
+import type { Content } from "../../content";
+import { TEXT_LINK } from "../../ui";
 import { authClient } from "@/lib/auth/client";
 
 type SignInState = "idle" | "sent" | "invalid" | "limited" | "failed";
@@ -12,7 +12,7 @@ async function requestLink(_: SignInState, form: FormData): Promise<SignInState>
   try {
     const { error } = await authClient.signIn.magicLink({
       email,
-      callbackURL: "/sign-in",
+      callbackURL: "/dashboard",
       errorCallbackURL: "/sign-in",
     });
     if (!error) return "sent";

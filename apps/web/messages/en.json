@@ -12,11 +12,8 @@
       "body": "It’s an independent project.",
       "link": "Get free internet or help at NYC.gov"
     },
-    "notify": "Get updates",
     "signIn": "Sign in",
-    "signOut": "Sign out",
-    "signOutError": "Couldn’t sign out. Please try again.",
-    "account": "My account",
+    "notify": "Get updates",
     "partners": "For partners"
   },
   "Footer": {
@@ -146,6 +143,11 @@
         }
       }
     }
+  },
+  "Dashboard": {
+    "title": "Dashboard",
+    "signOut": "Sign out",
+    "signOutError": "Couldn’t sign out. Please try again."
   },
   "SignIn": {
     "title": "Sign in or create an account",

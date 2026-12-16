@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./info-page";
 import { getContent } from "./content";
 import { RequestedPath } from "./requested-path";
@@ -45,8 +46,8 @@ function MissingIcon() {
   );
 }
 
-// Shown for any address the site doesn't have. The shared header comes from
-// layout.tsx. Agents asking for Markdown get /not-found.md instead (proxy.ts).
+// Unmatched paths sit outside the route groups. Keep the public navigation.
+// Agents asking for Markdown get /not-found.md instead (proxy.ts).
 //
 // The words sit beside a quick check from the box: your internet works, the
 // site works, only this page is missing. On phones the check is a short,
@@ -56,6 +57,7 @@ export default async function NotFound() {
   const { check } = notFound;
   return (
     <div className="flex flex-1 flex-col bg-white text-zinc-900">
+      <SiteHeader />
       <main
         id="main"
         tabIndex={-1}

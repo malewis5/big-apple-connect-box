@@ -20,11 +20,24 @@ through [next-intl](https://next-intl.dev) by `app/content.ts`. The site has
 one language and no locale in its addresses. [`AGENTS.md`](AGENTS.md) has the
 rules for writing them, and `i18n/request.ts` explains how to add a language.
 
+## Layouts
+
+`app/layout.tsx` provides the document, fonts and global styles. The route
+folders in parentheses do not appear in URLs:
+
+- `(marketing)` wraps the homepage, information pages and newsletter confirmation
+  in the public banner, navigation and footer. Only the account link streams in
+  based on the presence of the session cookie. It does not query the database.
+- `(app)` contains `/sign-in` and `/dashboard` without the marketing navigation
+  or footer. The dashboard page checks the session on the server.
+
+QR reports under `/b/` keep their existing access and do not use account sign-in.
+
 ## Account sign-in
 
 `/sign-in` uses Better Auth and Resend. The same form creates an account on
 first verification or signs in a returning user. The single-use link expires
-in 10 minutes. The session opens `/<user-id>`; the page body is empty for now.
+in 10 minutes. The link opens `/dashboard` for the current session.
 This does not subscribe the user to updates or change box access.
 
 1. Apply the separate auth tables to the site's PostgreSQL database before

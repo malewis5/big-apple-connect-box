@@ -1,13 +1,11 @@
-import Link from "next/link";
-import { ChicagoHomes } from "./chicago-homes";
-import { getContent } from "./content";
-import { publicMetadata } from "./metadata";
-import { SiteFooter } from "./info-page";
-import { ApartmentWindow, LitWindow, StepArt } from "./neighborhood";
-import SignupForm from "./signup/signup-form";
-import { CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "./site";
-import { TrackedLink } from "./tracked-link";
-import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK } from "./ui";
+import { ChicagoHomes } from "../chicago-homes";
+import { getContent } from "../content";
+import { publicMetadata } from "../metadata";
+import { ApartmentWindow, LitWindow, StepArt } from "../neighborhood";
+import SignupForm from "../signup/signup-form";
+import { CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "../site";
+import { TrackedLink } from "../tracked-link";
+import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK } from "../ui";
 
 // The maker's own public profiles. They tell search engines and AI answer
 // engines which Matt Lewis this is. Each one is a profile he links to from
@@ -268,9 +266,9 @@ export default async function Home() {
                   submitting: signup.submitting,
                   successTitle: signup.successTitle,
                   privacy: signup.privacy((chunks) => (
-                    <Link href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
+                    <a href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
                       {chunks}
-                    </Link>
+                    </a>
                   )),
                 }}
               />
@@ -305,8 +303,6 @@ export default async function Home() {
           </div>
         </section>
       </main>
-
-      <SiteFooter />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import InfoPageView, { infoMetadata } from "../info-page";
+import InfoPageView, { infoMetadata } from "../../info-page";
 
 export function generateMetadata() {
   return infoMetadata("about");

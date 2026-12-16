@@ -77,6 +77,7 @@ async function load(locale: string) {
     site: {
       title: `${SITE_NAME}: ${t("Home.hero.title")}`,
       tagline: t("Site.tagline"),
+      imageDescription: t("Site.imageDescription"),
       description: t("Site.description"),
       disclaimer: t("Site.disclaimer"),
     },
@@ -88,9 +89,6 @@ async function load(locale: string) {
         link: t("Header.notice.link"),
       },
       signIn: t("Header.signIn"),
-      signOut: t("Header.signOut"),
-      signOutError: t("Header.signOutError"),
-      account: t("Header.account"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
@@ -169,6 +167,11 @@ async function load(locale: string) {
         answer: t(`${f}.answer`),
         link: faqLinks[key],
       })),
+    },
+    dashboard: {
+      title: t("Dashboard.title"),
+      signOut: t("Dashboard.signOut"),
+      signOutError: t("Dashboard.signOutError"),
     },
     signIn: {
       title: t("SignIn.title"),
