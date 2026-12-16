@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BoxMark } from "./box-mark";
 import { getContent, getInfoPage } from "./content";
 import { publicMetadata } from "./metadata";
 import { NavLink } from "./nav-link";
@@ -70,7 +71,7 @@ export async function SiteFooter() {
       <div className={`${CONTAINER} py-9 sm:py-14`}>
         <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-8">
           <Link href="/" className="col-span-full inline-flex min-h-11 items-center gap-2.5 place-self-start rounded-sm text-base font-semibold tracking-tight hover:text-emerald-800 lg:col-span-1">
-            <span aria-hidden="true" className="size-7 shrink-0 bg-[url(/icon.svg)] bg-contain bg-no-repeat" />
+            <BoxMark />
             {SITE_NAME}
           </Link>
           {columns.map((column) => (

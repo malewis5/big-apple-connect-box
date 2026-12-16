@@ -1,15 +1,11 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { BoxMark } from "./box-mark";
 import { getContent } from "./content";
 import { WindowScene } from "./neighborhood";
 import { BRAND, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-
-// A local, build-time asset. Cards don't depend on a deployed site or remote fonts.
-const icon = readFileSync(join(process.cwd(), "app/icon.svg"), "base64");
 
 export async function socialCard(slug?: InfoSlug) {
   const { site, hero, pages } = await getContent();
@@ -23,8 +19,7 @@ export async function socialCard(slug?: InfoSlug) {
     >
       <div style={{ display: "flex", flexDirection: "column", width: 524, height: "100%", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 34, letterSpacing: -1, WebkitTextStroke: `0.8px ${BRAND.ink}` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse embeds the SVG at build time. */}
-          <img src={`data:image/svg+xml;base64,${icon}`} width={60} height={60} alt="" />
+          <BoxMark size={60} />
           {SITE_NAME}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
