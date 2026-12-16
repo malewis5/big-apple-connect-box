@@ -30,9 +30,15 @@ ${how.steps.map((step, k) => `${k + 1}. **${step.title}** ${step.body}`).join("\
 
 ## ${chicago.title}
 
+**${chicago.eyebrow} · ${chicago.scale}.** [${chicago.report.label}](${chicago.report.href})
+
 ${chicago.body}
 
-[${chicago.report.label}](${chicago.report.href})
+${chicago.takeaway}
+
+### ${chicago.details.title}
+
+${chicago.details.body} [${chicago.details.label}](${chicago.details.href})
 
 ${chicago.note}
 
@@ -54,7 +60,7 @@ ${signup.body} Sign up on the home page: ${SITE_URL}/#updates
 
 ## ${faq.title}
 
-${faq.items.map((item) => `### ${item.question}\n\n${item.answer}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
 
 ## More about the project
 

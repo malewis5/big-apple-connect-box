@@ -49,11 +49,20 @@
       }
     },
     "chicago": {
-      "title": "Same plan. Different speeds.",
-      "body": "University of Chicago researchers compared two homes on the same internet plan. Over two months, one was usually faster. A single test could have told the opposite story.",
+      "eyebrow": "University of Chicago research",
+      "title": "What one speed test can miss",
+      "scale": "88 Chicago homes",
+      "body": "Researchers put small boxes in homes across Chicago. A month of testing revealed that download speeds dipped about twice as much in South Shore as in Logan Square.",
+      "takeaway": "We’re bringing that approach to New York so you can compare the speeds you signed up for with what you actually get at home.",
       "report": {
-        "label": "See the speed tests (PDF, page 6)",
-        "href": "https://www.dallasfed.org/-/media/documents/cd/events/2023/23dirf/23di-Marwell.pdf#page=6"
+        "label": "Read the Chicago study (PDF)",
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
+      },
+      "details": {
+        "title": "How did they compare slowdowns?",
+        "body": "Researchers compared each home’s slower tests with its faster ones. They measured the drop as a percentage, then compared those drops across neighborhoods. They weren’t comparing average speeds.",
+        "label": "See the findings (PDF, page 7)",
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=7"
       },
       "note": "We’re not affiliated with or endorsed by the University of Chicago."
     },
@@ -116,6 +125,11 @@
         "program": {
           "question": "How do I sign up for Big Apple Connect or get help?",
           "answer": "Big Apple Connect is the City’s program for free internet and basic cable. Check your building and find your provider on the City’s website."
+        },
+        "speeds": {
+          "question": "Am I getting the speeds I signed up for?",
+          "answer": "Ask your provider what speeds to expect. If your plan has a Broadband Facts label, look for the typical download and upload speeds. Compare them with your results over several days. A typical speed isn’t a guarantee, but a pattern of slowdowns gives you something specific to show your provider.",
+          "label": "See the FCC’s sample label (PDF)"
         },
         "when": {
           "question": "When can I get a box?",

@@ -9,6 +9,7 @@ export const SHORT_NAME = "Connect Box";
 // Match the homepage colors in globals.css where CSS isn't available.
 export const BRAND = { ink: "#073f35", paper: "#fffdf7", mint: "#e5f6ed", sun: "#ffd583" } as const;
 export const CITY_PROGRAM_URL = "https://access.nyc.gov/programs/big-apple-connect/";
+export const FCC_LABEL_URL = "https://docs.fcc.gov/public/attachments/DOC-401799A1.pdf";
 export const REPO = "https://github.com/malewis5/big-apple-connect-box";
 
 // Where partners, press and people with private questions write. Google

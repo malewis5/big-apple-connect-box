@@ -35,15 +35,21 @@ ${list(how.steps.map((step) => `${step.title}: ${step.body}`))}
 
 ## ${chicago.title}
 
+**${chicago.eyebrow} · ${chicago.scale}.** [${chicago.report.label}](${chicago.report.href})
+
 ${chicago.body}
 
-[${chicago.report.label}](${chicago.report.href})
+${chicago.takeaway}
+
+### ${chicago.details.title}
+
+${chicago.details.body} [${chicago.details.label}](${chicago.details.href})
 
 ${chicago.note}
 
 ## Questions and answers
 
-${faq.items.map((item) => `### ${item.question}\n\n${item.answer}`).join("\n\n")}
+${faq.items.map(({ question, answer, link }) => `### ${question}\n\n${answer}${link ? `\n\n[${link.label}](${link.href})` : ""}`).join("\n\n")}
 
 ## Links
 

@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { cache } from "react";
 import { getTranslations } from "next-intl/server";
 import {
+  CITY_PROGRAM_URL,
   CONTACT_EMAIL,
   DEFAULT_LOCALE,
+  FCC_LABEL_URL,
   INFO_PAGES,
   PAGE_UPDATED,
   SIGNUP_ROLES,
@@ -63,6 +65,11 @@ async function load(locale: string) {
     };
   };
 
+  const faqLinks: Record<string, { href: string; label: string } | undefined> = {
+    program: { href: CITY_PROGRAM_URL, label: t("Header.notice.link") },
+    speeds: { href: FCC_LABEL_URL, label: t("Home.faq.items.speeds.label") },
+  };
+
   return {
     locale,
     site: {
@@ -101,11 +108,20 @@ async function load(locale: string) {
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
     },
     chicago: {
+      eyebrow: t("Home.chicago.eyebrow"),
       title: t("Home.chicago.title"),
+      scale: t("Home.chicago.scale"),
       body: t("Home.chicago.body"),
+      takeaway: t("Home.chicago.takeaway"),
       report: {
         label: t("Home.chicago.report.label"),
         href: t("Home.chicago.report.href"),
+      },
+      details: {
+        title: t("Home.chicago.details.title"),
+        body: t("Home.chicago.details.body"),
+        label: t("Home.chicago.details.label"),
+        href: t("Home.chicago.details.href"),
       },
       note: t("Home.chicago.note"),
     },
@@ -141,7 +157,12 @@ async function load(locale: string) {
     },
     faq: {
       title: t("Home.faq.title"),
-      items: list("Home.faq.items", (key, f) => ({ key, question: t(`${f}.question`), answer: t(`${f}.answer`) })),
+      items: list("Home.faq.items", (key, f) => ({
+        key,
+        question: t(`${f}.question`),
+        answer: t(`${f}.answer`),
+        link: faqLinks[key],
+      })),
     },
     confirm: {
       title: t("Confirm.title"),

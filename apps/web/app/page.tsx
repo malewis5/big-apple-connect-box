@@ -1,9 +1,10 @@
+import { ChicagoHomes } from "./chicago-homes";
 import { getContent } from "./content";
 import { publicMetadata } from "./metadata";
 import { SiteFooter } from "./info-page";
 import { ApartmentWindow, LitWindow, StepArt } from "./neighborhood";
 import SignupForm from "./signup/signup-form";
-import { CITY_PROGRAM_URL, CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "./site";
+import { CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "./site";
 import { TrackedLink } from "./tracked-link";
 import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK } from "./ui";
 
@@ -107,7 +108,8 @@ export default async function Home() {
         "@type": "WebPageElement",
         "@id": `${SITE_URL}/#chicago`,
         name: chicago.title,
-        description: chicago.body,
+        description: `${chicago.eyebrow}. ${chicago.scale}. ${chicago.body}`,
+        citation: { "@type": "CreativeWork", url: chicago.details.href },
       },
       {
         "@type": "FAQPage",
@@ -190,11 +192,31 @@ export default async function Home() {
         </section>
 
         <section id="chicago" aria-labelledby="chicago-title" className={`${SECTION} bg-mint`}>
-          <div className={CONTAINER}>
-            <h2 id="chicago-title" className={SECTION_TITLE}>{chicago.title}</h2>
-            <p className="mt-4 max-w-[70ch] text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
-            <a href={chicago.report.href} className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
-            <p className="mt-2 text-sm leading-relaxed text-copy">{chicago.note}</p>
+          <div className={`${CONTAINER} grid items-center gap-x-14 gap-y-6 lg:grid-cols-[3fr_2fr]`}>
+            <div>
+              <p className="flex items-center gap-3 font-semibold text-emerald-800">
+                <span aria-hidden="true" className="h-1 w-8 shrink-0 rounded-full bg-sun" />
+                {chicago.eyebrow}
+              </p>
+              <h2 id="chicago-title" className={`${SECTION_TITLE} mt-3`}>{chicago.title}</h2>
+            </div>
+            <figure className="mx-auto w-full max-w-[18rem] text-center sm:max-w-sm lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <ChicagoHomes />
+              <figcaption className="mt-2">
+                <strong className="block text-3xl font-semibold tracking-tight sm:text-4xl">{chicago.scale}</strong>
+                <a href={chicago.report.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
+              </figcaption>
+            </figure>
+            <div className="max-w-[58ch]">
+              <p className="text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
+              <p className="mt-4 text-lg leading-relaxed font-medium text-pretty sm:text-xl">{chicago.takeaway}</p>
+              <details className="mt-3">
+                <summary className={`${TEXT_LINK} min-h-11 cursor-pointer py-2.5`}>{chicago.details.title}</summary>
+                <p className="leading-relaxed text-copy">{chicago.details.body}</p>
+                <a href={chicago.details.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.details.label}</a>
+              </details>
+              <p className="mt-3 text-sm leading-relaxed text-copy">{chicago.note}</p>
+            </div>
           </div>
         </section>
 
@@ -272,8 +294,8 @@ export default async function Home() {
                   </summary>
                   <p className="max-w-[58ch] pb-6 text-lg leading-relaxed text-pretty text-copy">
                     {item.answer}
-                    {item.key === "program" && (
-                      <a href={CITY_PROGRAM_URL} rel="noreferrer" className={`${TEXT_LINK} mt-2 flex min-h-11 items-center`}>{c.header.notice.link}</a>
+                    {item.link && (
+                      <a href={item.link.href} rel="noreferrer" className={`${TEXT_LINK} mt-2 flex min-h-11 items-center`}>{item.link.label}</a>
                     )}
                   </p>
                 </details>
