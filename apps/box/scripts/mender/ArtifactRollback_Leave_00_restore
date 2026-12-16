@@ -40,6 +40,14 @@ remove_managed_link "$root/usr/lib/sysusers.d/$name.conf"
 remove_managed_link "$root/usr/lib/tmpfiles.d/$name.conf"
 remove_managed_link "$root/usr/lib/sysctl.d/$name.conf"
 
+# A rollback to an older release (or first-install rollback) may have no
+# inventory wrapper. Remove only the exact link created by our installer.
+health=mender-inventory-bac-health
+inventory="$root/usr/share/mender/inventory/$health"
+if [ ! -f "$root/usr/lib/$name/$health" ] && [ -L "$inventory" ] && [ "$(readlink "$inventory")" = "/usr/lib/$name/$health" ]; then
+	rm "$inventory"
+fi
+
 if [ -f "$restore_install" ]; then
 	exec sh "$restore_install"
 fi

@@ -5,11 +5,12 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
 func TestHealthInventoryWrapper(t *testing.T) {
-	const path = "scripts/mender/mender-inventory-bac-health"
+	const path = "deploy/mender-inventory-bac-health"
 	info, err := os.Stat(path)
 	must(t, err)
 	if info.Mode().Perm()&0111 == 0 {
@@ -39,5 +40,62 @@ func TestHealthInventoryWrapper(t *testing.T) {
 		if err != nil || string(out) != tc.want {
 			t.Errorf("wrapper: %q, %v; want %q", out, err, tc.want)
 		}
+	}
+}
+
+func TestManagedInventoryLifecycle(t *testing.T) {
+	const (
+		name     = "mender-inventory-bac-health"
+		target   = "/usr/lib/big-apple-connect-box/" + name
+		install  = "scripts/mender/ArtifactInstall_Leave_00_install"
+		rollback = "scripts/mender/ArtifactRollback_Leave_00_restore"
+	)
+	env := newInstallStubEnv(t, false)
+	link := filepath.Join(env.root, "usr/share/mender/inventory", name)
+	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
+	absent := func() {
+		t.Helper()
+		if _, err := os.Lstat(link); !os.IsNotExist(err) {
+			t.Fatalf("unexpected inventory link or file: %v", err)
+		}
+	}
+	// A standalone tar install must stay standalone on a Mender base image.
+	must(t, os.MkdirAll(filepath.Dir(link), 0o755))
+	archive := t.TempDir()
+	stageReleaseDir(t, archive, "standalone")
+	env.runScript(t, filepath.Join(archive, "install.sh"))
+	absent()
+	// Managed first boot, then a repeat signed update.
+	if out, err := env.runCommand(t, `sh "`+filepath.Join(archive, "install.sh")+`" --mender`); err != nil {
+		t.Fatalf("managed install: %v: %s", err, out)
+	}
+	assertSymlink(t, link, target)
+	assertMode(t, env.root+target, 0o755)
+	stageReleaseDir(t, dest, "new")
+	env.runScript(t, install)
+	assertSymlink(t, link, target)
+	assertMode(t, env.root+target, 0o755)
+	// Restore a managed release, then simulate v0.2.5 with its old installer.
+	env.runScript(t, rollback)
+	assertSymlink(t, link, target)
+	must(t, os.Remove(env.root+target))
+	must(t, os.WriteFile(filepath.Join(dest, "install.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	env.runScript(t, rollback)
+	absent()
+	// First OTA on a box without an inventory script, then first-install rollback.
+	stageReleaseDir(t, dest, "first")
+	env.runScript(t, install)
+	assertSymlink(t, link, target)
+	must(t, os.RemoveAll(dest))
+	env.runScript(t, rollback)
+	absent()
+	// A pre-existing copy belongs to the provisioner or the operator.
+	must(t, os.WriteFile(link, []byte("existing"), 0o755))
+	stageReleaseDir(t, dest, "new")
+	env.runScript(t, install)
+	must(t, os.RemoveAll(dest))
+	env.runScript(t, rollback)
+	if b, err := os.ReadFile(link); err != nil || string(b) != "existing" {
+		t.Fatalf("manual inventory script changed: %v", err)
 	}
 }

@@ -12,12 +12,22 @@
 set -eu
 
 name=big-apple-connect-box
+health=mender-inventory-bac-health
+case "$*" in
+	''|--mender) ;;
+	*) echo 'usage: install.sh [--mender]' >&2; exit 2 ;;
+esac
 root=${_BAC_TEST_ROOT:-}
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 install -d -m 755 "$root/usr/lib"
 lib_dir=$(CDPATH= cd -- "$root/usr/lib" && pwd -P)
 dest="$lib_dir/$name"
 units="$root/etc/systemd/system"
+inventory="$root/usr/share/mender/inventory/$health"
+if [ "${1:-}" = --mender ] && [ ! -f "$src/$health" ]; then
+	echo "Managed installation requires $health" >&2
+	exit 1
+fi
 
 stage=""
 old=""
@@ -43,6 +53,11 @@ if [ "$src" != "$dest" ]; then
 	install -d -m 755 "$stage"
 	install -m 755 "$src/$name" "$stage/$name"
 	install -m 755 "$src/install.sh" "$stage/install.sh"
+	# A base image may include Mender even for a standalone installation.
+	# Stage the wrapper only for managed cards. OTAs already contain it.
+	if [ "${1:-}" = --mender ]; then
+		install -m 755 "$src/$health" "$stage/$health"
+	fi
 	install -m 644 "$src/sysusers.conf" "$src/tmpfiles.conf" "$src/sysctl.conf" "$stage/"
 	for unit in "$src/$name"*.service "$src/$name"*.timer; do
 		[ -f "$unit" ] || continue
@@ -86,6 +101,17 @@ ensure_link "/usr/lib/$name/$name" "$root/usr/bin/$name"
 ensure_link "/usr/lib/$name/sysusers.conf" "$root/usr/lib/sysusers.d/$name.conf"
 ensure_link "/usr/lib/$name/tmpfiles.conf" "$root/usr/lib/tmpfiles.d/$name.conf"
 ensure_link "/usr/lib/$name/sysctl.conf" "$root/usr/lib/sysctl.d/$name.conf"
+
+# Link the packaged wrapper without replacing a manual or provisioned copy.
+if [ -f "$dest/$health" ]; then
+	mkdir -p "${inventory%/*}"
+	chmod 755 "$dest/$health"
+	if [ ! -e "$inventory" ] && [ ! -L "$inventory" ]; then
+		ln -s "/usr/lib/$name/$health" "$inventory"
+	fi
+elif [ -L "$inventory" ] && [ "$(readlink "$inventory")" = "/usr/lib/$name/$health" ]; then
+	rm "$inventory"
+fi
 
 # Link every unit and timer shipped in this release.
 active_timers=""
