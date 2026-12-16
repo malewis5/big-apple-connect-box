@@ -7,6 +7,7 @@ import {
   INFO_PAGES,
   PAGE_UPDATED,
   SIGNUP_ROLES,
+  SITE_NAME,
   type InfoSlug,
 } from "./site";
 
@@ -65,7 +66,8 @@ async function load(locale: string) {
   return {
     locale,
     site: {
-      title: t("Site.title"),
+      title: `${SITE_NAME}: ${t("Home.hero.title")}`,
+      tagline: t("Site.tagline"),
       description: t("Site.description"),
       disclaimer: t("Site.disclaimer"),
     },
@@ -106,14 +108,6 @@ async function load(locale: string) {
         href: t("Home.chicago.report.href"),
       },
       note: t("Home.chicago.note"),
-      stats: list("Home.chicago.stats", (key, s) => ({
-        key,
-        figure: t(`${s}.figure`),
-        title: t(`${s}.title`),
-        body: t(`${s}.body`),
-        sourceLabel: t(`${s}.sourceLabel`),
-        href: t(`${s}.href`),
-      })),
     },
     partners: {
       title: t("Home.partners.title"),

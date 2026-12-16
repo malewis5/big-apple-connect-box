@@ -79,12 +79,17 @@ const cutting = (
 // crops the upper sky; lower the sun, moon and tower into the remaining panes.
 export function ApartmentWindow() {
   const sky = useId();
+  return <WindowScene sky={sky} className="block aspect-[9/5] w-full lg:aspect-[5/4]" />;
+}
+
+// The share card uses the desktop scene at a fixed size without browser CSS.
+export function WindowScene({ sky, ...dimensions }: { sky: string; className?: string; width?: number; height?: number }) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 600 480"
       preserveAspectRatio="xMidYMax slice"
-      className="block aspect-[9/5] w-full lg:aspect-[5/4]"
+      {...dimensions}
       {...pen}
     >
       <defs>

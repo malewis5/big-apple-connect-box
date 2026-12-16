@@ -5,6 +5,9 @@
 // bigappleconnect.com redirects to the www host, so www is canonical.
 export const SITE_URL = "https://www.bigappleconnect.com";
 export const SITE_NAME = "Big Apple Connect Box";
+export const SHORT_NAME = "Connect Box";
+// Match the homepage colors in globals.css where CSS isn't available.
+export const BRAND = { ink: "#073f35", paper: "#fffdf7", mint: "#e5f6ed", sun: "#ffd583" } as const;
 export const CITY_PROGRAM_URL = "https://access.nyc.gov/programs/big-apple-connect/";
 export const REPO = "https://github.com/malewis5/big-apple-connect-box";
 

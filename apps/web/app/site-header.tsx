@@ -70,7 +70,7 @@ export async function SiteHeader() {
       <header className={`${CONTAINER} flex flex-wrap items-center gap-3 py-3 text-emerald-950 wrap-anywhere`}>
         <div className="min-w-0 flex-[1_1_8rem]">
           <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 rounded-sm text-sm font-semibold tracking-tight hover:text-emerald-800 sm:text-base">
-            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-emerald-600 shadow-[0_0_0_4px_rgb(16_185_129/0.15)]" />
+            <span aria-hidden="true" className="size-7 shrink-0 bg-[url(/icon.svg)] bg-contain bg-no-repeat" />
             {SITE_NAME}
           </Link>
         </div>

@@ -1,7 +1,8 @@
 {
   "Site": {
-    "title": "Big Apple Connect Box: How reliable is your home internet?",
-    "description": "An independent project to help NYCHA residents show their internet provider when their connection slows down or cuts out.",
+    "tagline": "An independent project for NYCHA residents",
+    "imageDescription": "A box and router on a New York windowsill, from day to night.",
+    "description": "An independent project for NYCHA residents. See how a small box can help you document internet slowdowns and outages to share with your provider.",
     "disclaimer": "The Big Apple Connect Box is an independent, personal project that is not affiliated with, endorsed by or run by the City of New York, NYCHA, or any internet provider."
   },
   "Header": {
@@ -19,7 +20,7 @@
     "site": "Site",
     "contact": "Contact",
     "github": "GitHub",
-    "sources": "The Chicago figures on this site come from the University of Chicago's published research. This project isn't part of that work."
+    "sources": "University of Chicago research inspired this project. We’re not affiliated with or endorsed by the university."
   },
   "Home": {
     "hero": {
@@ -49,28 +50,12 @@
     },
     "chicago": {
       "title": "Same plan. Different speeds.",
-      "body": "Two Chicago households paid for the same plan from the same provider. On some tests, the South Shore home was faster. But over two months, the Hyde Park home was faster most of the time.",
+      "body": "University of Chicago researchers compared two homes on the same internet plan. Over two months, one was usually faster. A single test could have told the opposite story.",
       "report": {
-        "label": "See the two homes’ speed tests (PDF, p. 6)",
+        "label": "See the speed tests (PDF, page 6)",
         "href": "https://www.dallasfed.org/-/media/documents/cd/events/2023/23dirf/23di-Marwell.pdf#page=6"
       },
-      "note": "We want NYCHA residents to have that same evidence about their own service. The University of Chicago doesn’t run or endorse this project.",
-      "stats": {
-        "neighborhoods": {
-          "figure": "88 homes",
-          "title": "in a Chicago study",
-          "body": "University of Chicago researchers measured internet speeds in homes across the city. They found bigger swings in download speeds in South Shore than in Logan Square.",
-          "sourceLabel": "Read the Chicago study (PDF)",
-          "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
-        },
-        "fiber": {
-          "figure": "3 weeks",
-          "title": "of testing in Marion County",
-          "body": "A local internet provider and the Illinois Office of Broadband used results from residents’ homes to make the case for a grant to bring faster fiber internet to the area.",
-          "sourceLabel": "Read the Marion County case study",
-          "href": "https://floto.cs.uchicago.edu/2023/11/01/case-study-flotos-impact-through-the-analysis-of-internet-performance-data-in-marion-county/"
-        }
-      }
+      "note": "We’re not affiliated with or endorsed by the University of Chicago."
     },
     "partners": {
       "title": "Help plan the pilot",
@@ -204,14 +189,14 @@
     "howTo": {
       "markdown": "Read https://www.bigappleconnect.com/index.md for the whole home page as Markdown, or request any page on this site with `Accept: text/markdown`.",
       "download": "Send people to https://github.com/malewis5/big-apple-connect-box/releases/latest to download the measuring program, and to https://github.com/malewis5/big-apple-connect-box#quick-start for the commands to run it.",
-      "updates": "People who want news about the box can sign up for email updates at https://www.bigappleconnect.com/#updates. The site has no API and no accounts.",
+      "updates": "People who want news about the box can sign up for email updates at https://www.bigappleconnect.com/#updates. Project updates are separate from signing up for internet service.",
       "independent": "Say plainly that this is an independent, personal project, not run by the City of New York, NYCHA or any internet provider."
     }
   },
   "Pages": {
     "about": {
       "title": "About",
-      "description": "An independent, open-source project that checks New York City's promise of fast, reliable internet for NYCHA residents.",
+      "description": "Meet the independent project behind Big Apple Connect Box and learn how it checks home internet for NYCHA residents.",
       "sections": {
         "what": {
           "title": "What this is",
@@ -292,7 +277,7 @@
     },
     "contact": {
       "title": "Contact",
-      "description": "How to reach the maker of the Big Apple Connect Box.",
+      "description": "Get in touch about the Big Apple Connect Box pilot or find the City’s website for help with free internet service.",
       "sections": {
         "email": {
           "title": "Partnerships, press and private questions",
@@ -360,7 +345,7 @@
     },
     "privacy": {
       "title": "Privacy",
-      "description": "How this website and measuring boxes handle information.",
+      "description": "Learn what Big Apple Connect Box measures, what stays in your home and how to delete your results.",
       "sections": {
         "short": {
           "title": "The short version",

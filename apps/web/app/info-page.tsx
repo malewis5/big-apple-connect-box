@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getContent, getInfoPage } from "./content";
+import { publicMetadata } from "./metadata";
 import { NavLink } from "./nav-link";
 import { CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 import { TrackedLink } from "./tracked-link";
@@ -8,12 +9,7 @@ import { CONTAINER } from "./ui";
 
 export async function infoMetadata(slug: InfoSlug): Promise<Metadata> {
   const page = await getInfoPage(slug);
-  return {
-    title: page.title,
-    description: page.description,
-    alternates: { canonical: `/${slug}`, types: { "text/markdown": `/${slug}.md` } },
-    openGraph: { url: `/${slug}`, title: `${page.title} | ${SITE_NAME}`, description: page.description },
-  };
+  return publicMetadata(page.title, page.description, slug);
 }
 
 const FOOTER_LINK =
@@ -74,7 +70,7 @@ export async function SiteFooter() {
       <div className={`${CONTAINER} py-9 sm:py-14`}>
         <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-8">
           <Link href="/" className="col-span-full inline-flex min-h-11 items-center gap-2.5 place-self-start rounded-sm text-base font-semibold tracking-tight hover:text-emerald-800 lg:col-span-1">
-            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-emerald-600 shadow-[0_0_0_4px_rgb(16_185_129/0.15)]" />
+            <span aria-hidden="true" className="size-7 shrink-0 bg-[url(/icon.svg)] bg-contain bg-no-repeat" />
             {SITE_NAME}
           </Link>
           {columns.map((column) => (
@@ -114,6 +110,7 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
         "@id": `${SITE_URL}/${slug}#page`,
         url: `${SITE_URL}/${slug}`,
         name: `${page.title} | ${SITE_NAME}`,
+        image: `${SITE_URL}/${slug}/opengraph-image`,
         description: page.description,
         inLanguage: "en-US",
         dateModified: page.updated,

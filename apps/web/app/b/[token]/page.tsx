@@ -20,7 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: boxPage.title,
     description: boxPage.description,
-    alternates: { canonical: null },
+    openGraph: null,
+    twitter: null,
     robots: { index: false, follow: false },
   };
 }

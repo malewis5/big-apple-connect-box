@@ -1,4 +1,5 @@
 import { getContent } from "./content";
+import { publicMetadata } from "./metadata";
 import { SiteFooter } from "./info-page";
 import { ApartmentWindow, LitWindow, StepArt } from "./neighborhood";
 import SignupForm from "./signup/signup-form";
@@ -19,6 +20,11 @@ const AUTHOR_PROFILES = [
 const PRIMARY_BUTTON =
   "inline-flex min-h-12 max-w-full items-center justify-center rounded-full bg-emerald-800 px-6 py-3 text-center font-semibold text-white hover:bg-ink";
 
+export async function generateMetadata() {
+  const { site } = await getContent();
+  return publicMetadata(site.title, site.description);
+}
+
 export default async function Home() {
   const c = await getContent();
   const { hero, how, chicago, partners, signup, faq } = c;
@@ -36,6 +42,7 @@ export default async function Home() {
         description: c.site.description,
         inLanguage: "en-US",
         publisher: { "@id": `${SITE_URL}/#author` },
+        image: `${SITE_URL}/opengraph-image`,
       },
       {
         "@type": "WebPage",
@@ -43,7 +50,8 @@ export default async function Home() {
         url: SITE_URL,
         name: c.site.title,
         headline: hero.title,
-        description: hero.body,
+        image: `${SITE_URL}/opengraph-image`,
+        description: c.site.description,
         inLanguage: "en-US",
         dateModified: HOME_UPDATED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
@@ -54,10 +62,7 @@ export default async function Home() {
           { "@id": `${SITE_URL}/#chicago` },
           { "@id": `${SITE_URL}/#faq` },
         ],
-        citation: [
-          { "@type": "CreativeWork", url: chicago.report.href },
-          ...chicago.stats.map((stat) => ({ "@type": "CreativeWork", url: stat.href })),
-        ],
+        citation: { "@type": "CreativeWork", url: chicago.report.href },
       },
       {
         "@type": "Person",
@@ -74,6 +79,7 @@ export default async function Home() {
         name: SITE_NAME,
         description:
           "An open-source program that measures home internet speed, latency and reliability on a regular schedule.",
+        image: `${SITE_URL}/icons/connect-box-512.png`,
         applicationCategory: "UtilitiesApplication",
         operatingSystem: "Linux, Raspberry Pi OS",
         isAccessibleForFree: true,
@@ -98,17 +104,10 @@ export default async function Home() {
         step: how.steps.map((step, k) => ({ "@type": "HowToStep", position: k + 1, name: step.title, text: step.body })),
       },
       {
-        "@type": "ItemList",
+        "@type": "WebPageElement",
         "@id": `${SITE_URL}/#chicago`,
         name: chicago.title,
         description: chicago.body,
-        itemListElement: chicago.stats.map((stat, k) => ({
-          "@type": "ListItem",
-          position: k + 1,
-          name: `${stat.figure} ${stat.title}`,
-          description: stat.body,
-          url: stat.href,
-        })),
       },
       {
         "@type": "FAQPage",
@@ -195,19 +194,7 @@ export default async function Home() {
             <h2 id="chicago-title" className={SECTION_TITLE}>{chicago.title}</h2>
             <p className="mt-4 max-w-[70ch] text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
             <a href={chicago.report.href} className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
-            <div className="mt-6 grid gap-7 md:grid-cols-2 md:gap-x-14 md:gap-y-0">
-              {chicago.stats.map((stat) => (
-                <div key={stat.key} className="border-t border-ink/25 pt-6 md:row-span-3 md:grid md:grid-rows-subgrid">
-                  <h3 className="text-xl font-semibold tracking-tight text-pretty sm:text-2xl">
-                    <span className="mb-3 block text-5xl leading-tight tracking-[-0.045em] text-emerald-800 sm:text-6xl">{stat.figure}</span>{" "}
-                    {stat.title}
-                  </h3>
-                  <p className="mt-2 text-base leading-relaxed text-pretty text-copy sm:text-lg">{stat.body}</p>
-                  <a href={stat.href} className={`${TEXT_LINK} mt-2 inline-flex min-h-11 items-center justify-self-start`}>{stat.sourceLabel}</a>
-                </div>
-              ))}
-            </div>
-            <p className="mt-6 border-t border-ink/25 pt-5 text-sm leading-relaxed text-copy">{chicago.note}</p>
+            <p className="mt-2 text-sm leading-relaxed text-copy">{chicago.note}</p>
           </div>
         </section>
 

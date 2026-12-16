@@ -11,7 +11,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: confirm.title,
     description: confirm.description,
-    alternates: { canonical: null },
+    openGraph: null,
+    twitter: null,
     robots: { index: false, follow: true },
   };
 }

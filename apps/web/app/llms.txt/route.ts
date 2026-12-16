@@ -39,8 +39,6 @@ ${chicago.body}
 
 [${chicago.report.label}](${chicago.report.href})
 
-${chicago.stats.map((stat) => `- **${stat.figure} ${stat.title}.** ${stat.body} [${stat.sourceLabel}](${stat.href})`).join("\n")}
-
 ${chicago.note}
 
 ## Questions and answers
