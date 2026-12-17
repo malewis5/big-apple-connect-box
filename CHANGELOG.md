@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.9](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.8...v0.2.9) (2026-12-17)
+
+
+### Features
+
+* **box:** apply versioned SQLite migrations on writable open ([#181](https://github.com/malewis5/big-apple-connect-box/issues/181)) ([622174d](https://github.com/malewis5/big-apple-connect-box/commit/622174da85bee1811bd0342343955a0d6cd12dc0))
+
 ## [0.2.8](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.7...v0.2.8) (2026-12-17)
 
 
