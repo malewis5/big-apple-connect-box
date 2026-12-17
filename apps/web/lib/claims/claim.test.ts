@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { migrateDatabase } from "../../db/migrate.ts";
 import { createAuth } from "../auth/create.ts";
 import { temporaryPostgres } from "../db/test-postgres.ts";
-import { handleActivation, handleDeleteBoxView, handleIngest, handleProvisionBox } from "../measurements/handlers.ts";
+import { handleUploadPolicy, handleDeleteBoxView, handleIngest, handleProvisionBox } from "../measurements/handlers.ts";
 import { hashToken } from "../measurements/model.ts";
 import { PostgresMeasurementsStore } from "../measurements/postgres-store.ts";
 import { round, scan } from "../measurements/wire-fixture.ts";
@@ -53,10 +53,10 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal((await register()).status, 201);
     assert.equal((await handleProvisionBox(req(ctx.provisionApiKey, { ...payload, box_id: randomUUID() }), ctx)).status, 409);
     assert.equal((await handleProvisionBox(req(ctx.provisionApiKey, { ...payload, view_token_hash: hashToken("legacy") }), ctx)).status, 400);
-    assert.equal((await handleActivation(req("unknown"), ctx)).status, 401);
-    const activation = await handleActivation(req(ingest), ctx);
-    assert.equal(activation.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await activation.json(), { active: false });
+    assert.equal((await handleUploadPolicy(req("unknown"), ctx)).status, 401);
+    const policy = await handleUploadPolicy(req(ingest), ctx);
+    assert.equal(policy.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await policy.json(), { upload_since: null });
     const heartbeat = { schema: 1, app_version: "dev" };
     const batch = { ...heartbeat, rounds: [{ ...round, at: new Date(Date.now() - 60000).toISOString() }] };
     for (const body of [heartbeat, batch]) assert.equal((await handleIngest(req(ingest, body), ctx)).status, 403);
@@ -66,8 +66,8 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const owner = await makeAccount(), other = await makeAccount();
     assert.deepEqual(await signedIn(formatClaimKey(key).toLowerCase(), owner), { status: "claimed", boxId: id });
     assert.equal((await register()).status, 201);
-    const permission = await (await handleActivation(req(ingest), ctx)).json();
-    assert.equal(permission.active, true);
+    const permission = await (await handleUploadPolicy(req(ingest), ctx)).json();
+    assert.ok(permission.upload_since);
     assert.equal((await handleIngest(req(ingest, batch), ctx)).status, 403);
     batch.rounds[0].at = permission.upload_since;
     assert.equal((await store.listOwnedBoxes(owner.id))[0].status, "waiting");
@@ -91,7 +91,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
   it("only shares synchronized measurements that started in the current consent window", async () => {
     const { id, key, ingest, register } = await provision();
     const owner = await makeAccount(), other = await makeAccount();
-    const poll = async () => (await handleActivation(req(ingest), ctx)).json();
+    const poll = async () => (await handleUploadPolicy(req(ingest), ctx)).json();
     const heartbeat = { schema: 1 as const, app_version: "dev", rounds: [], scans: [] };
     const send = async (rows: object) => (await handleIngest(req(ingest, { ...heartbeat, ...rows }), ctx)).status;
     assert.equal(await store.setUploadsEnabled(owner.id, id, true), false);
@@ -102,7 +102,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     await pool.query(`UPDATE boxes SET claimed_at = '2026-01-01 00:00:00.123456Z', upload_since = '2026-01-01 00:00:00.123456Z'
                       WHERE box_id=$1`, [id]);
     const at = "2026-01-01T00:00:00.124Z", before = "2026-01-01T00:00:00.123Z";
-    assert.deepEqual(await poll(), { active: true, upload_since: at });
+    assert.deepEqual(await poll(), { upload_since: at });
     const current = { ...round, at };
     const spanning = { ...scan, started_at: before, completed_at: at };
     assert.equal(await send({ rounds: [current], scans: [spanning] }), 403);
@@ -115,7 +115,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal(await store.setUploadsEnabled(owner.id, id, false), true);
     assert.equal((await signedIn(key, owner)).status, "owned");
     assert.equal((await register()).status, 201);
-    assert.deepEqual(await poll(), { active: false });
+    assert.deepEqual(await poll(), { upload_since: null });
     assert.equal(await send({}), 403);
     assert.equal(await store.ingestByTokenHash(hashToken(ingest), heartbeat), null);
     assert.equal((await store.listOwnedBoxes(owner.id))[0].has_measurements, true);
@@ -127,7 +127,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal(await send({ rounds: [paused] }), 403);
     assert.equal(await store.setUploadsEnabled(owner.id, id, true), true);
     const resumed = await poll();
-    assert.ok(resumed.active && resumed.upload_since > paused.at);
+    assert.ok(resumed.upload_since > paused.at);
     assert.equal(await store.setUploadsEnabled(owner.id, id, true), true);
     assert.deepEqual(await poll(), resumed);
     assert.equal(await store.ingestByTokenHash(hashToken(ingest), { ...heartbeat, rounds: [paused] }), null);
@@ -144,7 +144,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     await store.provisionBox({
       box_id: id, ingest_token_hash: tokenHash, view_token_hash: hashToken(view), development: null, isp: null,
     });
-    assert.deepEqual(await (await handleActivation(req(ingest), ctx)).json(), { active: false });
+    assert.deepEqual(await (await handleUploadPolicy(req(ingest), ctx)).json(), { upload_since: null });
     assert.equal((await handleIngest(req(ingest, { schema: 1, app_version: "old" }), ctx)).status, 403);
     assert.equal(await store.ingestByTokenHash(tokenHash, { schema: 1, app_version: "old", rounds: [], scans: [] }), null);
     assert.equal((await signedIn(view, await makeAccount())).status, "invalid");
@@ -153,13 +153,13 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal(await store.getBoxViewByTokenHash(hashToken(view), 7), null);
   });
 
-  it("signs in on another device without assigning a box or activating it", async () => {
+  it("signs in on another device without assigning a box or enabling uploads", async () => {
     const { key, ingest } = await provision();
     const email = `${randomUUID()}@example.com`;
     const links: string[] = [];
     const auth = createAuth({ database: pool, baseURL, secret, sendMagicLink: ({ url }) => { links.push(url); } });
     await auth.api.signInMagicLink({
-      body: { email, callbackURL: "/claim", errorCallbackURL: "/claim#expired" },
+      body: { email, callbackURL: "/claim", errorCallbackURL: "/sign-in?next=/claim" },
       headers: new Headers({ origin: baseURL }),
     });
     const [link] = links;
@@ -172,10 +172,11 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.ok(session?.user.emailVerified);
     const reused = await GET(new Request(link));
     const expired = new URL(reused.headers.get("location")!);
-    assert.equal(expired.pathname, "/claim");
-    assert.equal(expired.hash, "#expired");
+    assert.equal(expired.pathname, "/sign-in");
+    assert.equal(expired.searchParams.get("next"), "/claim");
+    assert.equal(expired.searchParams.get("error"), "INVALID_TOKEN");
     assert.deepEqual(await store.listOwnedBoxes(session.user.id), []);
-    assert.deepEqual(await store.uploadPermission(hashToken(ingest)), { active: false });
+    assert.deepEqual(await store.uploadPolicy(hashToken(ingest)), { upload_since: null });
     assert.equal((await signedIn(key, session.user)).status, "claimed");
   });
 
@@ -184,7 +185,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const unverified = await makeAccount();
     await pool.query(`UPDATE auth_user SET "emailVerified" = false WHERE id=$1`, [unverified.id]);
     assert.equal((await signedIn(key, unverified)).status, "changed");
-    assert.deepEqual(await store.uploadPermission(hashToken(ingest)), { active: false });
+    assert.deepEqual(await store.uploadPolicy(hashToken(ingest)), { upload_since: null });
     const a = await makeAccount(), b = await makeAccount();
     const results = await Promise.all([signedIn(key, a), signedIn(key, b)]);
     assert.deepEqual(results.map(r => r.status).sort(), ["claimed", "taken"]);

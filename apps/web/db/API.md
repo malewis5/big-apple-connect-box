@@ -7,7 +7,7 @@ This API is served inside `apps/web` for single-deploy simplicity, but its datab
 ## Privacy model
 
 - **Resident**: the printed Claim Key links one box to one verified account. The resident can claim multiple boxes. The QR code points to `/claim` and contains no key.
-- **Device**: the Pi uses a separate random token for activation and upload. Only the provisioning operator handles the registration credential. Don’t put account information or a Claim Key on the Pi.
+- **Device**: the Pi uses a separate random token to fetch its upload policy and send results. Only the provisioning operator handles the registration credential. Don’t put account information or a Claim Key on the Pi.
 - **Storage**: the server stores hashes of both secrets. It associates results with a box ID linked to the account. The measurement [allowlist](../lib/measurements/validate.ts) accepts error categories but excludes arbitrary error messages, addresses of clients and resolvers, interface names and M-Lab IDs.
 - **Legacy**: existing report tokens are not Claim Keys. They only grant access to their original QR reports. A claimed box has no view token.
 
@@ -48,9 +48,9 @@ Example registration with illustrative hashes:
 - `401 Unauthorized`: missing or wrong `PROVISION_API_KEY`.
 - `415 Unsupported Media Type`: non-JSON `Content-Type`.
 
-### `POST /api/v1/activation`
+### `POST /api/v1/upload-policy`
 
-Send an empty request with `Authorization: Bearer <ingest_token>`. The server returns `200` with `{"active":false}` for an unclaimed, paused or legacy device, or `{"active":true,"upload_since":"2026-12-17T14:28:09.123Z"}` when sharing is enabled. The response contains no account details. Missing or unknown credentials return `401`. Unavailable storage returns `503`. Polling never updates `last_seen_at` or saves measurements.
+Send an empty request with `Authorization: Bearer <ingest_token>`. The server returns `200` with `{"upload_since":null}` for an unclaimed, paused or legacy device, or `{"upload_since":"2026-12-17T14:28:09.123Z"}` when sharing is enabled. The response contains no account details. Missing or unknown credentials return `401`. Unavailable storage returns `503`. Polling never updates `last_seen_at` or saves measurements.
 
 Check permission on every upload run, not when measuring. `upload_since` is the inclusive UTC millisecond cutoff for the current consent window. A pause disables uploads. Resuming starts a fresh window; an outage alone does not. See [local measurements and uploads](../../box/README.md#local-measurements-and-uploads).
 

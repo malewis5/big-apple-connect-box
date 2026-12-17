@@ -60,6 +60,66 @@ bac_cpu_temp_c=47
 	}
 }
 
+func TestManagedInventoryUploadWindow(t *testing.T) {
+	dir := t.TempDir()
+	writeUploadConfig(t, dir, "https://unit.invalid"+ingestPath, "test-token")
+	client := &http.Client{Transport: httpsTransportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != uploadPolicyPath {
+			t.Fatal("unexpected inventory request")
+		}
+		return policyResponse(200, policyEnabled), nil
+	})}
+	start, err := time.Parse(timeFormat, consentTime)
+	must(t, err)
+	h := piHost()
+	h.now = start.Add(10 * time.Minute)
+	path := monthlyPath(dir, start)
+	db := testDB(t, path)
+	for _, row := range []struct {
+		at, completed time.Duration
+		synced        bool
+	}{
+		{0, time.Minute, true},                     // already uploaded
+		{0, 2 * time.Minute, true},                 // exact boundary
+		{-time.Millisecond, 8 * time.Minute, true}, // completed in the window, started before it
+		{9 * time.Minute, 9 * time.Minute, false},  // newest, but unsynchronized
+	} {
+		r := roundAt(start.Add(row.at), "boot")
+		r.ClockSynchronized = row.synced
+		must(t, saveRound(db, r))
+		_, err := save(db, Scan{StartedAt: r.At, CompletedAt: start.Add(row.completed), ScanEvidence: ScanEvidence{ClockSynchronized: row.synced}})
+		must(t, err)
+	}
+	generation, err := readShardGeneration(db)
+	must(t, err)
+	month := filepath.Base(path)
+	state := uploadState{
+		Months:           map[string]monthCursor{month: {Generation: generation, ScanID: 1, RoundID: 1}},
+		Deferred:         []deferredBatch{{Month: month, Rounds: rowRange{3, 4}}},
+		LastDataUploadAt: start.Add(-time.Millisecond),
+	}
+	statePath := filepath.Join(dir, uploadStateFile)
+	must(t, saveUploadState(statePath, state))
+	var out strings.Builder
+	check := func(lines ...string) {
+		t.Helper()
+		for _, line := range lines {
+			if !strings.Contains(out.String(), line+"\n") {
+				t.Fatalf("missing %s in:\n%s", line, out.String())
+			}
+		}
+		out.Reset()
+	}
+	must(t, runInventory(dir, client, h, &out))
+	check("bac_measurement_age_min=8", "bac_new_scans=1", "bac_new_rounds=1", "bac_deferred_batches=-1", "bac_data_upload_age_min=-1")
+	runHealth(dir, h, &out)
+	check("bac_measurement_age_min=1", "bac_new_scans=3", "bac_new_rounds=3", "bac_deferred_batches=1", "bac_data_upload_age_min=10")
+	state.LastDataUploadAt = start
+	must(t, saveUploadState(statePath, state))
+	must(t, runInventory(dir, client, h, &out))
+	check("bac_data_upload_age_min=10")
+}
+
 func TestHealthMissingAndCorruptTelemetry(t *testing.T) {
 	dir := t.TempDir()
 	h := piHost()

@@ -33,7 +33,7 @@ describe("Measurements HTTP handlers", () => {
   const VIEW_TOKEN = "view_secret_token_value_1234";
 
   it("handles full provision -> ingest -> view -> delete lifecycle with strict headers", async () => {
-    const store = new MemoryMeasurementsStore({ allowLegacyFixtures: true });
+    const store = new MemoryMeasurementsStore();
     const now = () => new Date("2026-12-10T15:00:00.000Z");
     const ctx = { store, provisionApiKey: PROVISION_KEY, now };
 
@@ -46,11 +46,12 @@ describe("Measurements HTTP handlers", () => {
     assert.equal(unauth.headers.get("www-authenticate"), "Bearer");
     assert.equal(unauth.headers.get("cache-control"), "no-store");
 
-    // Existing QR data remains readable. New registrations cannot opt into this mode.
+    // Use a claimed identity for uploads. Legacy QR reports are separate.
     await store.provisionBox({
       box_id: "bac_7k4m9p2x", ingest_token_hash: hashToken(INGEST_TOKEN),
-      view_token_hash: hashToken(VIEW_TOKEN), development: "Queensbridge Houses", isp: "optimum",
+      view_token_hash: null, claim_key_hash: hashToken("test-key"), development: null, isp: null,
     }, now());
+    store.claim("bac_7k4m9p2x", new Date(0));
 
     // 4. Ingest with wrong token + invalid body -> 401 (auth happens before body parse!)
     const badTokenBadBody = await handleIngest(
@@ -137,6 +138,12 @@ describe("Measurements HTTP handlers", () => {
       });
     }
 
+    const viewHash = hashToken(VIEW_TOKEN);
+    await store.provisionBox({
+      box_id: "bac_report", ingest_token_hash: hashToken("report-ingest"),
+      view_token_hash: viewHash, development: "Queensbridge Houses", isp: "optimum",
+    });
+    await store.seedReport("bac_report", viewHash, { schema: 1, app_version: "dev", rounds: [round], scans: [scan] }, now());
     // 8. Resident view -> 200 with no-store
     const view = await handleGetBoxView(
       new Request(`http://localhost/api/v1/boxes/${VIEW_TOKEN}?days=14`),
@@ -177,14 +184,15 @@ describe("Measurements HTTP handlers", () => {
   });
 
   it("rejects oversized request bodies with 413 and malformed JSON with 400 for authenticated boxes", async () => {
-    const store = new MemoryMeasurementsStore({ allowLegacyFixtures: true });
+    const store = new MemoryMeasurementsStore();
     await store.provisionBox({
       box_id: "bac_size_test",
       ingest_token_hash: hashToken(INGEST_TOKEN),
-      view_token_hash: hashToken(VIEW_TOKEN),
+      view_token_hash: null, claim_key_hash: hashToken("test-key"),
       development: null,
       isp: null,
     });
+    store.claim("bac_size_test", new Date(0));
     const ctx = { store };
 
     const huge = new Request("http://localhost/api/v1/ingest", {
@@ -220,7 +228,7 @@ describe("Measurements HTTP handlers", () => {
 
     const resNoKey = await handleProvisionBox(
       jsonReq("http://localhost/api/v1/boxes", "POST", {}),
-      { store: new MemoryMeasurementsStore({ allowLegacyFixtures: true }) },
+      { store: new MemoryMeasurementsStore() },
     );
     assert.equal(resNoKey.status, 503);
   });

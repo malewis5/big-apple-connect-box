@@ -90,7 +90,7 @@ it("uses ordinary magic-link sign-in with a fixed return to the claim form", asy
   await screen.findByRole("heading", { name: labels.sent });
   assert.equal(request.mock.callCount(), 1);
   assert.deepEqual(JSON.parse(String(request.mock.calls[0].arguments[1]?.body)), {
-    email, callbackURL: "/claim", errorCallbackURL: "/claim#expired",
+    email, callbackURL: "/claim", errorCallbackURL: "/sign-in?next=/claim",
   });
 });
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -19,7 +18,7 @@ import (
 const (
 	uploadConfigFile = "upload.json"
 	ingestPath       = "/api/v1/ingest"
-	activationPath   = "/api/v1/activation"
+	uploadPolicyPath = "/api/v1/upload-policy"
 )
 
 type uploadConfig struct {
@@ -60,67 +59,61 @@ func loadUploadConfig(path string) (uploadConfig, bool, error) {
 	return cfg, true, nil
 }
 
-// Sharing permission lasts only for the current run. An empty boundary means
+// An upload policy lasts only for the current run. An empty boundary means
 // no sharing. Never log the request, response body or server-controlled errors.
-func checkSharing(ctx context.Context, dir string, client *http.Client) (uploadConfig, string, error) {
+func fetchUploadPolicy(ctx context.Context, dir string, client *http.Client) (uploadConfig, string, error) {
 	cfg, ok, err := loadUploadConfig(filepath.Join(dir, uploadConfigFile))
 	if err != nil || !ok {
 		return uploadConfig{}, "", err
 	}
-	endpoint := strings.TrimSuffix(cfg.Endpoint, ingestPath) + activationPath
+	endpoint := strings.TrimSuffix(cfg.Endpoint, ingestPath) + uploadPolicyPath
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
-		return uploadConfig{}, "", errors.New("invalid activation endpoint")
+		return uploadConfig{}, "", errors.New("invalid upload policy endpoint")
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.IngestToken)
 	req.Header.Set("User-Agent", "")
 	resp, err := client.Do(req)
 	if err != nil {
-		return uploadConfig{}, "", errors.New("activation request failed")
+		return uploadConfig{}, "", errors.New("upload policy request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return uploadConfig{}, "", fmt.Errorf("activation rejected (HTTP %d)", resp.StatusCode)
+		return uploadConfig{}, "", fmt.Errorf("upload policy request rejected (HTTP %d)", resp.StatusCode)
 	}
-	since, err := sharingBoundary(resp.Body)
+	since, err := parseUploadPolicy(resp.Body)
 	if err != nil || since == "" {
 		return uploadConfig{}, "", err
 	}
 	// Don't apply a late response to a box that was reprovisioned mid-request.
 	current, ok, err := loadUploadConfig(filepath.Join(dir, uploadConfigFile))
 	if err != nil || !ok || current != cfg {
-		return uploadConfig{}, "", errors.New("upload.json changed during activation")
+		return uploadConfig{}, "", errors.New("upload.json changed during upload policy check")
 	}
 	return cfg, since, nil
 }
 
-// Require the exact UTC millisecond format used by SQLite. Only timestamps
-// in this format can be compared as strings, including at the consent boundary.
-func sharingBoundary(r io.Reader) (string, error) {
-	var reply struct {
-		Active      *bool          `json:"active"`
-		UploadSince jsontext.Value `json:"upload_since"`
-	}
+// Exactly one key: null disables sharing; a missing or malformed boundary
+// is an error. json/v2 rejects duplicate keys as well as trailing data.
+func parseUploadPolicy(r io.Reader) (string, error) {
 	const limit = 1024
-	invalid := errors.New("invalid activation response")
+	invalid := errors.New("invalid upload policy")
 	body, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil || len(body) > limit || json.Unmarshal(body, &reply, json.RejectUnknownMembers(true)) != nil || reply.Active == nil {
+	var policy map[string]*string
+	if err != nil || len(body) > limit || json.Unmarshal(body, &policy) != nil || len(policy) != 1 {
 		return "", invalid
 	}
-	if !*reply.Active {
-		if len(reply.UploadSince) != 0 {
-			return "", invalid
-		}
+	since, ok := policy["upload_since"]
+	if !ok {
+		return "", invalid
+	}
+	if since == nil {
 		return "", nil
 	}
-	var since string
-	if json.Unmarshal(reply.UploadSince, &since) != nil {
+	if !canonicalUploadTime(*since) {
 		return "", invalid
 	}
-	if !canonicalUploadTime(since) {
-		return "", invalid
-	}
-	return since, nil
+	return *since, nil
 }
 
 // Local health is always available. Only Mender's inventory command checks
@@ -128,10 +121,10 @@ func sharingBoundary(r io.Reader) (string, error) {
 func runInventory(dir string, client *http.Client, h host, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	_, since, err := checkSharing(ctx, dir, uploadClient(client))
+	_, since, err := fetchUploadPolicy(ctx, dir, uploadClient(client))
 	if err != nil || since == "" {
 		return err
 	}
-	runHealth(dir, h, out)
+	reportHealth(dir, h, out, since)
 	return nil
 }

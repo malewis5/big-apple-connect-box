@@ -6,6 +6,7 @@ import { after, before, describe, it, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
 import { hashToken, type IngestBatch, type RoundRecord } from "./model.ts";
+import { seedReport } from "../../db/report-fixtures.ts";
 import { migrateDatabase } from "../../db/migrate.ts";
 import { PostgresMeasurementsStore } from "./postgres-store.ts";
 import { ConflictError, type MeasurementsStore } from "./store.ts";
@@ -18,16 +19,19 @@ function runStoreContractTests(
   name: string,
   createStore: () => Promise<{
     store: MeasurementsStore;
+    seed: MemoryMeasurementsStore["seedReport"];
     cleanup: () => Promise<void>;
   }>,
 ) {
   describe(`MeasurementsStore contract (${name})`, () => {
     let store: MeasurementsStore;
+    let seed: MemoryMeasurementsStore["seedReport"];
     let cleanup: () => Promise<void>;
 
     before(async () => {
       const created = await createStore();
       store = created.store;
+      seed = created.seed;
       cleanup = created.cleanup;
     });
 
@@ -49,11 +53,11 @@ function runStoreContractTests(
       t.after(async () => {
         await store.deleteBoxByViewTokenHash(view);
       });
-      return { boxId, ingest };
+      return { boxId, view };
     }
 
     it("counts explicit local failures but not unverified checks in box connectivity", async (t) => {
-      const { boxId, ingest } = await provision(t);
+      const { boxId, view } = await provision(t);
       const network = round.network!;
       const noRoute = {
         ...network,
@@ -82,8 +86,8 @@ function runStoreContractTests(
           };
         });
         const now = new Date(Date.parse(round.at) + minute * 60000);
-        await store.ingestByTokenHash(
-          ingest,
+        await seed(
+          boxId, view,
           { schema: 1, app_version: "dev", rounds, scans: [] },
           now,
         );
@@ -132,7 +136,7 @@ function runStoreContractTests(
     });
 
     it("requires an unanswered router packet to report router loss", async (t) => {
-      const { boxId, ingest } = await provision(t);
+      const { boxId, view } = await provision(t);
       const [router, internet] = round.probes;
       const timeout = { ...router, outcome: "timeout", rtt_us: null } as const;
       const routerBursts: RoundRecord["probes"][] = [
@@ -151,8 +155,8 @@ function runStoreContractTests(
         ],
       }));
       const now = new Date(Date.parse(round.at) + 4 * 60000);
-      await store.ingestByTokenHash(
-        ingest,
+      await seed(
+        boxId, view,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -168,7 +172,7 @@ function runStoreContractTests(
     });
 
     it("anchors a fast pre-sync clock even when the sync is outside the window", async (t) => {
-      const { boxId, ingest } = await provision(t);
+      const { boxId, view } = await provision(t);
 
       // The clock read 12:01 at uptime 60s. At 120s it synced to 11:59,
       // placing the link failure at 11:58, outside the one-day window.
@@ -190,8 +194,8 @@ function runStoreContractTests(
           uptime_us: 60e6,
         },
       ];
-      await store.ingestByTokenHash(
-        ingest,
+      await seed(
+        boxId, view,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -204,7 +208,7 @@ function runStoreContractTests(
     });
 
     it("includes a slow-clock round when neither raw timestamp is in the window", async (t) => {
-      const { boxId, ingest } = await provision(t);
+      const { boxId, view } = await provision(t);
       const now = new Date("2026-12-10T12:00:00.000Z");
       const rounds = [
         { ...round, at: "2026-12-10T12:00:30.000Z", uptime_us: 120e6 },
@@ -215,8 +219,8 @@ function runStoreContractTests(
           uptime_us: 60e6,
         },
       ];
-      await store.ingestByTokenHash(
-        ingest,
+      await seed(
+        boxId, view,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -225,7 +229,7 @@ function runStoreContractTests(
       assert.equal(reachability.stretches[0].started_at, "2026-12-10T11:59:30.000Z");
     });
 
-    it("provisions, ingests idempotently, respects window_days on long boots, and cascades delete", async () => {
+    it("keeps legacy reports read-only, seeds idempotently, respects window_days and cascades delete", async () => {
       const boxId = randomId("bac");
       const ingestToken = randomId("ing");
       const viewToken = randomId("view_tok_long");
@@ -245,8 +249,8 @@ function runStoreContractTests(
       );
       assert.equal(provisioned.box_id, boxId);
       assert.equal(provisioned.last_seen_at, null);
-      assert.deepEqual(await store.uploadPermission(ingestHash), { active: true, upload_since: new Date(0).toISOString() });
-      assert.equal(await store.uploadPermission(hashToken("unknown")), null);
+      assert.deepEqual(await store.uploadPolicy(ingestHash), { upload_since: null });
+      assert.equal(await store.uploadPolicy(hashToken("unknown")), null);
 
       // Duplicate box_id fails with ConflictError
       await assert.rejects(
@@ -299,7 +303,9 @@ function runStoreContractTests(
         ],
       };
 
-      const res1 = await store.ingestByTokenHash(ingestHash, batch, t1);
+      assert.equal(await store.ingestByTokenHash(ingestHash, batch, t1), null);
+      await assert.rejects(seed(boxId, hashToken("wrong-view"), batch, t1), /Missing synthetic report/);
+      const res1 = await seed(boxId, viewHash, batch, t1);
       assert.deepEqual(res1, {
         box_id: boxId,
         schema: 1,
@@ -307,7 +313,7 @@ function runStoreContractTests(
       });
 
       // Exact retry is idempotent (0 newly accepted rows)
-      const res2 = await store.ingestByTokenHash(ingestHash, batch, t1);
+      const res2 = await seed(boxId, viewHash, batch, t1);
       assert.deepEqual(res2, {
         box_id: boxId,
         schema: 1,
@@ -315,8 +321,8 @@ function runStoreContractTests(
       });
 
       // Retry with different evidence must not append children to a stored parent.
-      const retry = await store.ingestByTokenHash(
-        ingestHash,
+      const retry = await seed(
+        boxId, viewHash,
         {
           ...batch,
           rounds: [
@@ -373,10 +379,10 @@ function runStoreContractTests(
   });
 }
 
-runStoreContractTests("MemoryMeasurementsStore", async () => ({
-  store: new MemoryMeasurementsStore({ allowLegacyFixtures: true }),
-  cleanup: async () => {},
-}));
+runStoreContractTests("MemoryMeasurementsStore", async () => {
+  const store = new MemoryMeasurementsStore();
+  return { store, seed: store.seedReport.bind(store), cleanup: async () => {} };
+});
 
 const connectionString = testDatabaseURL();
 if (connectionString) {
@@ -384,7 +390,8 @@ if (connectionString) {
     const pool = new Pool({ connectionString });
     await migrateDatabase(pool);
     return {
-      store: new PostgresMeasurementsStore(pool, { allowLegacyFixtures: true }),
+      store: new PostgresMeasurementsStore(pool),
+      seed: seedReport.bind(null, pool),
       cleanup: async () => {
         await pool.end();
       },

@@ -39,10 +39,15 @@ export const auth = database && BETTER_AUTH_SECRET ? createAuth({
   },
 }) : null;
 
-export const currentUserId = cache(async () => {
+export const currentUser = cache(async () => {
   // Read the request even when build-time credentials are absent. Otherwise
   // Next can prerender the signed-out redirect for every dashboard visit.
   const requestHeaders = await headers();
   const session = await auth?.api.getSession({ headers: requestHeaders });
-  return session?.user.emailVerified ? session.user.id : null;
+  if (!session?.user.emailVerified) return null;
+  return { id: session.user.id, email: session.user.email };
 });
+
+export async function currentUserId() {
+  return (await currentUser())?.id ?? null;
+}

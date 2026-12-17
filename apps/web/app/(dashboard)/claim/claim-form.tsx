@@ -3,48 +3,15 @@
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { useState, type ReactNode } from "react";
-import { authClient } from "@/lib/auth/client";
+import { useState } from "react";
 import type { ClaimResult } from "@/lib/claims/claim";
 import type { Content } from "../../content";
-import { Link } from "../../link";
-import { BUTTON_PRIMARY, CARD, PAGE_SHELL, STATUS_NOTE, TEXT_LINK } from "../../ui";
+import { BUTTON_PRIMARY, STATUS_NOTE } from "../../ui";
 import { claimAction } from "./actions";
 
 type Labels = Content["claim"];
 
-// Session state selects the form, never the owner. Don't flash the wrong form
-// while Better Auth resolves the session or carry consent across accounts.
-export function ClaimEntry({ labels, header, artwork, signIn }: {
-  labels: Labels;
-  header: ReactNode;
-  artwork: ReactNode;
-  signIn: ReactNode;
-}) {
-  const { data, isPending, error } = authClient.useSession();
-  if (isPending) return <main id="main" aria-busy="true" className={PAGE_SHELL} />;
-  const user = data?.user.emailVerified ? data.user : null;
-  return (
-    <>
-      {user && header}
-      <main id="main" className={`${PAGE_SHELL} items-center justify-center border-t border-ink/10 px-4 py-8`}>
-        <div className="w-full max-w-md wrap-anywhere">
-          <div className={CARD}>
-            {artwork}
-            <div className="p-6 sm:p-8">
-              {error ? <p role="alert">{labels.unavailable}</p> : user ? (
-                <ClaimForm key={user.id} labels={labels} user={user} />
-              ) : signIn}
-            </div>
-          </div>
-          <p className="mt-5 text-center text-sm"><Link href="/privacy" className={TEXT_LINK}>{labels.privacy}</Link></p>
-        </div>
-      </main>
-    </>
-  );
-}
-
-function ClaimForm({ labels, user }: { labels: Labels; user: { id: string; email: string } }) {
+export function ClaimForm({ labels, user }: { labels: Labels; user: { id: string; email: string } }) {
   const [error, setError] = useState<Exclude<ClaimResult["status"], "claimed" | "owned"> | null>(null);
   const [pending, setPending] = useState(false);
 

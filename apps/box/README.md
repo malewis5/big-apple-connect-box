@@ -41,10 +41,10 @@ contains only `endpoint` (an HTTPS origin plus `/api/v1/ingest`) and
 `ingest_token`. HTTP is allowed only on loopback for tests. Use a fresh card
 and identity for each resident. Never copy a Claim Key or account details to the Pi.
 
-Each `upload` run sends an empty [permission request](../web/db/API.md#post-apiv1activation)
+Each `upload` run sends an empty [upload policy request](../web/db/API.md#post-apiv1upload-policy)
 with the ingest token. Unless the server confirms sharing and returns an
 `upload_since` timestamp, the box sends neither data nor a heartbeat. There's
-no cached activation. Only rounds and scans that started at or after that
+no cached policy. Only rounds and scans that started at or after that
 boundary with a synchronized clock qualify, including on retries. Other
 results stay local. An outage can delay eligible uploads, but resuming sharing
 starts a new window even if the Pi missed the entire pause.
@@ -164,14 +164,16 @@ permission before reading local health. Only a successful,
 nonempty snapshot enables the GNU `df` free-space check and the following
 `bac_*` inventory, including `bac_health_available=1`. An unclaimed or paused box or
 failed command emits nothing and skips `df`. Check the latest Mender report;
-`-1` means unknown.
+`-1` means unknown. Managed inventory only counts synchronized measurements
+that started within the current upload window. It excludes earlier upload times.
+The local `health` command still covers the entire device history.
 
 | Attribute | Meaning at collection time |
 | --- | --- |
 | `bac_measurement_age_min` | Minutes since the latest recorded attempt (including failures). Checks the last insertion in each table of each readable month, using scan completion or ping/DNS round start. |
 | `bac_data_upload_age_min` | Minutes since the uploader last saved a successful non-empty batch. Heartbeats don't count. Unknown until a data upload with this version, including when upload is disabled on a new box. |
-| `bac_new_scans`, `bac_new_rounds` | Scans and whole ping/DNS/HTTPS rounds awaiting initial processing past the saved cursors. No state file means all rows; unreadable state means unknown. |
-| `bac_deferred_batches` | Outstanding rejected batches if a deferred queue exists in upload state, otherwise zero. Separate from new rows. |
+| `bac_new_scans`, `bac_new_rounds` | Scans and whole ping/DNS/HTTPS rounds awaiting initial processing past the saved cursors. No state file means all eligible rows; unreadable state means unknown. |
+| `bac_deferred_batches` | Local count of outstanding retries. Managed inventory reports `-1` because retry ranges store row IDs, not times. |
 | `bac_unreadable_dbs` | Months that failed a query, not a full integrity check. Counts and ages cover readable months only; all unreadable means unknown row counts. |
 | `bac_clock_synchronized` | `1` if the systemd time-sync marker is readable, `0` otherwise. This doesn't measure clock accuracy. |
 | `bac_cpu_temp_c`, `bac_free_mib` | Pi thermal zone 0 in whole °C (0–150) and available MiB on the data filesystem (capped at 1,000,000). |

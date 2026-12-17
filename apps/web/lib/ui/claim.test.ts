@@ -2,51 +2,58 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { createElement as h } from "react";
 import { cleanup, closeWindow, fireEvent, makeAgent, messages, render, screen } from "./test-env.ts";
 
 Object.assign(globalThis, { self: window });
 const fixture = fileURLToPath(new URL("./claim-fixture.ts", import.meta.url));
 const loader = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" }, fsCache: false,
-  alias: { "./actions": fixture, "@/lib/auth/client": fixture },
+  alias: {
+    "./actions": fixture,
+    "../account-header": fixture,
+    "@/lib/auth/server": fixture,
+    "next-intl/server": fileURLToPath(new URL("./dashboard-fixture.ts", import.meta.url)),
+    "@": fileURLToPath(new URL("../../", import.meta.url)),
+  },
 });
-const { claimAction, authClient } = await loader.import<typeof import("./claim-fixture.ts")>(fixture);
-const { ClaimEntry } = await loader.import<typeof import("../../app/(dashboard)/claim/claim-form.tsx")>(
-  "../../app/(dashboard)/claim/claim-form.tsx",
+const { claimAction, currentUser, currentUserId } = await loader.import<typeof import("./claim-fixture.ts")>(fixture);
+const { default: ClaimPage } = await loader.import<typeof import("../../app/(dashboard)/claim/page.tsx")>(
+  "../../app/(dashboard)/claim/page.tsx",
+);
+const { default: SignInPage } = await loader.import<typeof import("../../app/(dashboard)/sign-in/page.tsx")>(
+  "../../app/(dashboard)/sign-in/page.tsx",
 );
 const labels = messages.Claim;
 const key = "abcd-2345-efgh";
-const user = { id: "resident", email: "resident@example.org", emailVerified: true };
-const entry = () => h(ClaimEntry, { labels, signIn: labels.signInTitle, header: messages.Dashboard.signOut, artwork: null });
+const user = { id: "resident", email: "resident@example.org" };
 const input = () => screen.getByRole<HTMLInputElement>("textbox", { name: labels.key });
 const submit = () => screen.getByRole("button", { name: labels.confirm });
 
 beforeEach(() => {
-  authClient.useSession.mock.mockImplementation(() => ({ data: { user } }));
+  currentUser.mock.mockImplementation(async () => user);
   claimAction.mock.mockImplementation(async () => ({ status: "invalid" }));
 });
 afterEach(() => { cleanup(); claimAction.mock.resetCalls(); });
 after(() => closeWindow());
 
-it("never shows the key or submits a claim before verified sign-in", () => {
-  authClient.useSession.mock.mockImplementation(() => ({ isPending: true }));
-  const view = render(entry());
-  assert.equal(screen.queryByRole("textbox"), null);
-  assert.equal(screen.queryByText(labels.signInTitle), null);
-  for (const session of [{}, { data: { user: { ...user, emailVerified: false } } }]) {
-    authClient.useSession.mock.mockImplementation(() => session);
-    view.rerender(entry());
-    assert.ok(screen.getByText(labels.signInTitle));
-    assert.equal(screen.queryByRole("textbox"), null);
-    assert.equal(screen.queryByRole("checkbox"), null);
-  }
+it("redirects guests to ordinary sign-in before rendering a claim form", async () => {
+  currentUser.mock.mockImplementationOnce(async () => null);
+  await assert.rejects(ClaimPage(), { digest: "NEXT_REDIRECT;replace;/sign-in?next=/claim;307;" });
   assert.equal(claimAction.mock.callCount(), 0);
+});
+
+it("returns signed-in users to claim only for an explicit local destination", async () => {
+  currentUserId.mock.mockImplementation(async () => user.id);
+  for (const next of ["/claim", undefined, "/other", "https://example.org", ["/claim", "/other"]]) {
+    const destination = next === "/claim" ? "/claim" : "/dashboard";
+    const page = SignInPage({ params: Promise.resolve({}), searchParams: Promise.resolve({ next }) });
+    await assert.rejects(page, { digest: `NEXT_REDIRECT;replace;${destination};307;` });
+  }
 });
 
 it("shows the account and notice together, then submits the private key once with consent", async () => {
   const agent = makeAgent();
-  render(entry());
+  render(await ClaimPage());
   assert.ok(screen.getByText(user.email));
   assert.ok(screen.getByText(labels.consentBody));
   assert.ok(screen.getByText(labels.disclosure));
@@ -64,12 +71,12 @@ it("shows the account and notice together, then submits the private key once wit
   assert.equal(location.search, "");
 });
 
-it("requires a fresh key and consent if the account changes", () => {
-  const view = render(entry());
+it("requires a fresh key and consent if the account changes", async () => {
+  const view = render(await ClaimPage());
   fireEvent.change(input(), { target: { value: key } });
   fireEvent.click(screen.getByRole("checkbox"));
-  authClient.useSession.mock.mockImplementation(() => ({ data: { user: { ...user, id: "other", email: "other@example.org" } } }));
-  view.rerender(entry());
+  currentUser.mock.mockImplementation(async () => ({ id: "other", email: "other@example.org" }));
+  view.rerender(await ClaimPage());
   assert.equal(input().value, "");
   assert.equal(screen.getByRole<HTMLInputElement>("checkbox").checked, false);
   assert.equal(claimAction.mock.callCount(), 0);
@@ -77,7 +84,7 @@ it("requires a fresh key and consent if the account changes", () => {
 
 it("reports a changed session without claiming under another account", async () => {
   claimAction.mock.mockImplementationOnce(async () => ({ status: "changed" }));
-  render(entry());
+  render(await ClaimPage());
   fireEvent.change(input(), { target: { value: key } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(submit());

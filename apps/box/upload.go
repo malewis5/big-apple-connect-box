@@ -77,7 +77,7 @@ func runUpload(dir string, client *http.Client) error {
 	runCtx, cancel := context.WithTimeout(context.Background(), uploadRunTimeout)
 	defer cancel()
 	checkCtx, stop := context.WithTimeout(runCtx, uploadRequestTimeout)
-	cfg, since, err := checkSharing(checkCtx, absDir, client)
+	cfg, since, err := fetchUploadPolicy(checkCtx, absDir, client)
 	stop()
 	if err != nil || since == "" {
 		return err

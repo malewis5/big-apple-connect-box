@@ -28,11 +28,11 @@ const testUploadSince = "1970-01-01T00:00:00.000Z"
 func newIngestServer(t *testing.T, ingest http.Handler) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.RequestURI == activationPath {
-			fmt.Fprintf(w, `{"active":true,"upload_since":%q}`, testUploadSince)
+		if r.RequestURI == uploadPolicyPath {
+			fmt.Fprintf(w, `{"upload_since":%q}`, testUploadSince)
 			return
 		}
-		if r.RequestURI != ingestPath || r.Header.Get("X-Collection-Epoch") != "" {
+		if r.RequestURI != ingestPath {
 			t.Error("unexpected ingest request")
 		}
 		ingest.ServeHTTP(w, r)

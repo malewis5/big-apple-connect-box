@@ -1,34 +1,39 @@
+import { redirect } from "next/navigation";
+import { currentUser } from "@/lib/auth/server";
 import { getContent } from "../../content";
 import { Link } from "../../link";
-import { BUTTON_SECONDARY } from "../../ui";
+import { BUTTON_SECONDARY, CARD, PAGE_SHELL, TEXT_LINK } from "../../ui";
 import { AccountHeader } from "../account-header";
-import SignInForm from "../sign-in/sign-in-form";
-import { ClaimEntry } from "./claim-form";
+import { ClaimForm } from "./claim-form";
 
 export async function generateMetadata() {
   const { claim } = await getContent();
   return { title: claim.title };
 }
 
+// Resolve the account before showing a form. No client-side session swap.
+export const instant = false;
+
 export default async function ClaimPage() {
-  const { claim, dashboard, signIn } = await getContent();
+  const [user, { claim, dashboard }] = await Promise.all([currentUser(), getContent()]);
+  if (!user) redirect("/sign-in?next=/claim");
   return (
     <>
-      <ClaimEntry
-        labels={claim}
-        header={
-          <AccountHeader>
-            <Link href="/dashboard" className={BUTTON_SECONDARY}>{dashboard.title}</Link>
-          </AccountHeader>
-        }
-        signIn={
-          <SignInForm destination="/claim" labels={{ ...signIn.form, title: claim.signInTitle, body: claim.signInBody }}>
-            <p id="expired" role="alert" className="mt-4 hidden text-sm text-red-800 target:block">{signIn.expired}</p>
-          </SignInForm>
-        }
-        artwork={<ClaimArtwork />}
-      />
-      <noscript>{claim.noscript}</noscript>
+      <AccountHeader>
+        <Link href="/dashboard" className={BUTTON_SECONDARY}>{dashboard.title}</Link>
+      </AccountHeader>
+      <main id="main" className={`${PAGE_SHELL} items-center justify-center border-t border-ink/10 px-4 py-8`}>
+        <div className="w-full max-w-md wrap-anywhere">
+          <div className={CARD}>
+            <ClaimArtwork />
+            <div className="p-6 sm:p-8">
+              <ClaimForm key={user.id} labels={claim} user={user} />
+              <noscript>{claim.noscript}</noscript>
+            </div>
+          </div>
+          <p className="mt-5 text-center text-sm"><Link href="/privacy" className={TEXT_LINK}>{claim.privacy}</Link></p>
+        </div>
+      </main>
     </>
   );
 }

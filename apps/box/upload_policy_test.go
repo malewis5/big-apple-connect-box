@@ -16,63 +16,64 @@ import (
 )
 
 const consentTime = "2026-12-17T12:34:56.123Z"
-const sharingEnabled = `{"active":true,"upload_since":"` + consentTime + `"}`
+const policyDisabled = `{"upload_since":null}`
+const policyEnabled = `{"upload_since":"` + consentTime + `"}`
 
-func TestSharingBoundary(t *testing.T) {
+func TestParseUploadPolicy(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
-		{`{"active":false}`, ""},
-		{sharingEnabled, consentTime},
-		{`{"upload_since":"2024-02-29T00:00:00.000Z","active":true}`, "2024-02-29T00:00:00.000Z"},
+		{policyDisabled, ""},
+		{policyEnabled, consentTime},
+		{`{"upload_since":"2024-02-29T00:00:00.000Z"}`, "2024-02-29T00:00:00.000Z"},
 	} {
-		if got, err := sharingBoundary(strings.NewReader(tc.body)); err != nil || got != tc.want {
+		if got, err := parseUploadPolicy(strings.NewReader(tc.body)); err != nil || got != tc.want {
 			t.Fatalf("%s: boundary %q, err %v", tc.body, got, err)
 		}
 	}
 	for _, body := range []string{
-		"", "<html>", "{}", `{"active":null}`, `{"active":"true"}`, `{"active":true}`,
-		`{"active":false,"upload_since":null}`, `{"active":true,"upload_since":null}`,
-		`{"active":true,"upload_since":1}`, `{"active":true,"upload_since":"2026-12-17T12:34:56Z"}`,
-		`{"active":true,"upload_since":"2026-12-17T12:34:56.1234Z"}`,
-		`{"active":true,"upload_since":"2026-12-17T12:34:56.123+00:00"}`,
-		`{"active":true,"upload_since":"2026-12-17T12:34:56,123Z"}`,
-		`{"active":true,"upload_since":"2026-12-17T9:34:56.123Z"}`,
-		`{"active":true,"upload_since":"2026-02-29T12:34:56.123Z"}`,
-		`{"active":false,"active":true,"upload_since":"` + consentTime + `"}`,
-		`{"active":true,"upload_since":"` + consentTime + `","other":0}`,
-		sharingEnabled + `{}`, sharingEnabled + strings.Repeat(" ", 1024),
+		"", "<html>", "null", "{}", `{"wrong":null}`, `{"upload_since":""}`, `{"upload_since":false}`,
+		`{"upload_since":null,"other":null}`, `{"active":true,"upload_since":"` + consentTime + `"}`,
+		`{"upload_since":1}`, `{"upload_since":"2026-12-17T12:34:56Z"}`,
+		`{"upload_since":"2026-12-17T12:34:56.1234Z"}`,
+		`{"upload_since":"2026-12-17T12:34:56.123+00:00"}`,
+		`{"upload_since":"2026-12-17T12:34:56,123Z"}`,
+		`{"upload_since":"2026-12-17T9:34:56.123Z"}`,
+		`{"upload_since":"2026-02-29T12:34:56.123Z"}`,
+		`{"upload_since":null,"upload_since":"` + consentTime + `"}`,
+		`{"upload_since":"` + consentTime + `","other":0}`,
+		policyEnabled + `{}`, policyEnabled + strings.Repeat(" ", 1024),
 	} {
-		if got, err := sharingBoundary(strings.NewReader(body)); err == nil || got != "" {
+		if got, err := parseUploadPolicy(strings.NewReader(body)); err == nil || got != "" {
 			t.Errorf("accepted invalid permission response %q", body)
 		}
 	}
 }
 
-func sharingResponse(status int, body string) *http.Response {
+func policyResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func TestSharingCheckFailures(t *testing.T) {
+func TestUploadPolicyFailures(t *testing.T) {
 	const token = "private_fixture"
 	for _, tc := range []struct {
 		name   string
 		status int
 		body   string
 	}{
-		{"unclaimed", 200, `{"active":false}`},
-		{"redirect", 307, sharingEnabled},
+		{"unclaimed", 200, policyDisabled},
+		{"redirect", 307, policyEnabled},
 		{"invalid token", 401, token},
-		{"rejected", 403, sharingEnabled},
-		{"server error", 503, sharingEnabled},
+		{"rejected", 403, policyEnabled},
+		{"server error", 503, policyEnabled},
 		{"portal", 200, "<html>" + token},
-		{"missing boundary", 200, `{"active":true}`},
+		{"missing boundary", 200, `{}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, err := io.ReadAll(r.Body)
-				if r.RequestURI != activationPath || r.Method != http.MethodPost || err != nil || len(body) != 0 ||
+				if r.RequestURI != "/api/v1/upload-policy" || r.Method != http.MethodPost || err != nil || len(body) != 0 ||
 					r.Header.Get("Authorization") != "Bearer "+token || r.UserAgent() != "" || r.Header.Get("Cookie") != "" {
-					t.Error("expected only the authenticated bodyless activation POST")
+					t.Error("expected only the authenticated bodyless upload policy POST")
 				}
 				w.Header().Set("Location", "/unexpected")
 				w.WriteHeader(tc.status)
@@ -119,17 +120,17 @@ func TestLocalMeasurementAndInventory(t *testing.T) {
 	client := &http.Client{Transport: httpsTransportFunc(func(r *http.Request) (*http.Response, error) {
 		checks++
 		deadline, ok := r.Context().Deadline()
-		if r.URL.Path != activationPath || !ok || time.Until(deadline) > 8*time.Second {
+		if r.URL.Path != uploadPolicyPath || !ok || time.Until(deadline) > 8*time.Second {
 			t.Fatal("unbounded or unexpected inventory request")
 		}
 		if checks == 1 {
-			return sharingResponse(200, sharingEnabled), nil
+			return policyResponse(200, policyEnabled), nil
 		}
-		return sharingResponse(200, `{"active":false}`), nil
+		return policyResponse(200, policyDisabled), nil
 	})}
 	must(t, runInventory(dir, client, h, &out))
-	if !strings.Contains(out.String(), "bac_new_rounds=1\n") {
-		t.Fatal("active inventory unavailable")
+	if !strings.Contains(out.String(), "bac_new_rounds=0\n") || !strings.Contains(out.String(), "bac_measurement_age_min=-1\n") {
+		t.Fatalf("inventory included a pre-window round: %s", out.String())
 	}
 	out.Reset()
 	must(t, runInventory(dir, client, nil, &out))
@@ -138,7 +139,7 @@ func TestLocalMeasurementAndInventory(t *testing.T) {
 	}
 }
 
-func TestSharingConfig(t *testing.T) {
+func TestUploadPolicyConfig(t *testing.T) {
 	dir := t.TempDir()
 	const token = "private_fixture"
 	client := &http.Client{Transport: httpsTransportFunc(func(*http.Request) (*http.Response, error) {
@@ -200,19 +201,19 @@ func TestUploadSinceBoundary(t *testing.T) {
 	var sent []wireBatch
 	client := &http.Client{Transport: httpsTransportFunc(func(r *http.Request) (*http.Response, error) {
 		calls = append(calls, r.URL.Path)
-		if r.URL.Path == activationPath {
+		if r.URL.Path == uploadPolicyPath {
 			if reply == "" {
 				return nil, errors.New("test-token")
 			}
-			return sharingResponse(200, reply), nil
+			return policyResponse(200, reply), nil
 		}
-		if r.URL.Path != ingestPath || r.Header.Get("X-Collection-Epoch") != "" {
+		if r.URL.Path != ingestPath {
 			t.Fatal("unexpected ingest request")
 		}
 		var b wireBatch
 		must(t, json.NewDecoder(r.Body).Decode(&b))
 		sent = append(sent, b)
-		return sharingResponse(200, ackZero), nil
+		return policyResponse(200, ackZero), nil
 	})}
 	run := func(response string, want ...string) {
 		t.Helper()
@@ -221,13 +222,13 @@ func TestUploadSinceBoundary(t *testing.T) {
 		if (err != nil) != (reply == "") || err != nil && strings.Contains(err.Error(), "test-token") {
 			t.Fatalf("upload status: %v", err)
 		}
-		if reply == "" || reply == `{"active":false}` {
-			if !slices.Equal(calls, []string{activationPath}) {
+		if reply == "" || reply == policyDisabled {
+			if !slices.Equal(calls, []string{uploadPolicyPath}) {
 				t.Fatalf("unexpected requests %v", calls)
 			}
 			return
 		}
-		if !slices.Equal(calls, []string{activationPath, ingestPath}) || len(sent) != 1 {
+		if !slices.Equal(calls, []string{uploadPolicyPath, ingestPath}) || len(sent) != 1 {
 			t.Fatalf("unexpected requests %v", calls)
 		}
 		b := sent[0]
@@ -240,26 +241,26 @@ func TestUploadSinceBoundary(t *testing.T) {
 			}
 		}
 	}
-	run(`{"active":false}`)
-	run(sharingEnabled, "boundary", "later")
+	run(policyDisabled)
+	run(policyEnabled, "boundary", "later")
 	statePath := filepath.Join(dir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
 	month := filepath.Base(path)
 	if c := state.Months[month]; c.RoundID != skip+5 || c.ScanID != 5 {
 		t.Fatalf("didn't advance through excluded tail: %+v", c)
 	}
-	run(sharingEnabled) // idle active heartbeat
+	run(policyEnabled) // idle active heartbeat
 	for id := int64(1); id <= maxRetriesPerRun; id++ {
 		state.Deferred = append(state.Deferred, deferredBatch{Month: month, Rounds: rowRange{id, id}})
 	}
 	state.Deferred = append(state.Deferred, deferredBatch{Month: month, Rounds: rowRange{skip + 1, skip + 5}, Scans: rowRange{1, 5}})
 	must(t, saveUploadState(statePath, state))
 	run("") // offline: no cached permission
-	run(`{"active":false}`)
+	run(policyDisabled)
 	if len(loadUploadStateOrReset(statePath).Deferred) != maxRetriesPerRun+1 {
 		t.Fatal("pause or failure consumed retries")
 	}
-	resume := fmt.Sprintf(`{"active":true,"upload_since":%q}`, start.Add(time.Minute).Format(timeFormat))
+	resume := fmt.Sprintf(`{"upload_since":%q}`, start.Add(time.Minute).Format(timeFormat))
 	run(resume, "later") // fresh boundary applies to both parts of a mixed retry
 	if len(loadUploadStateOrReset(statePath).Deferred) != 0 {
 		t.Fatal("retry remained pending")

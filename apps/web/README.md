@@ -53,7 +53,7 @@ Use `--claim-key-stdin` with a private file or pipe to supply a custom key. Neve
 
 ### Resident workflow
 
-Open `/claim` from the setup card. If you’re signed out, use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or enables uploads.
+Open `/claim` from the setup card. If you’re signed out, the server redirects to `/sign-in?next=/claim`. Use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or enables uploads.
 
 Check the displayed account, enter the printed Claim Key, review the measurement and privacy notice, and consent. Only **Claim this box** submits the key. The server rechecks the verified session and consent and limits attempts per account and network address. The key never travels in an email or URL.
 
@@ -63,7 +63,7 @@ A single database update assigns the first verified owner and sets `upload_since
 
 Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
 
-Verify the [activation endpoint](db/API.md#post-apiv1activation) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
+Verify the [upload policy endpoint](db/API.md#post-apiv1upload-policy) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
 
 ## Shared links and tokens
 

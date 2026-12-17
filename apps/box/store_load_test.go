@@ -179,7 +179,7 @@ func TestHTTPSExistingShard(t *testing.T) {
 			if len(batch.Rounds) != 1 || len(batch.Scans) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, old.HTTPS) || cursor.Generation == "" {
 				t.Fatalf("before migration: batch %+v, cursor %+v", batch, cursor)
 			}
-			_, err = readDBHealth(path, cursor, old.At)
+			_, err = readDBHealth(path, cursor, old.At, "")
 			must(t, err)
 			if got := readRows(t, raw, `PRAGMA schema_version`); !reflect.DeepEqual(got, before) {
 				t.Fatal("read-only access changed the schema")

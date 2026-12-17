@@ -18,7 +18,7 @@ async function requestLink(email: string, callbackURL: Destination): Promise<Res
     const { error } = await authClient.signIn.magicLink({
       email,
       callbackURL,
-      errorCallbackURL: callbackURL === "/claim" ? "/claim#expired" : "/sign-in",
+      errorCallbackURL: callbackURL === "/claim" ? "/sign-in?next=/claim" : "/sign-in",
     });
     if (!error) return "sent";
     if (error.status === 429) return "limited";
