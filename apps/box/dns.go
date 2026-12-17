@@ -2,72 +2,62 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net"
 	"strings"
 	"time"
 )
 
 const (
-	// resolvConfPath holds the DNS resolvers DHCP gave the box.
 	resolvConfPath = "/etc/resolv.conf"
-	// dnsTimeout matches ping's 2-second wait.
-	dnsTimeout = 2 * time.Second
+	dnsTimeout     = 2 * time.Second
 )
 
-// dnsTargets are the domain names a round looks up through the box's own
-// configured resolver: two independent operators, matching internetTargets,
-// so one domain's failure doesn't look like DNS being down.
 var dnsTargets = []string{"cloudflare.com", "google.com"}
 
-// A DNSLookup is one name lookup and what came back, sharing the box's clock,
-// boot id and uptime with the pings of the same round.
-type DNSLookup struct {
-	At                time.Time
-	ClockSynchronized bool
-	BootID            string
-	Uptime            float64
-	Version           string
-	Nameservers       string   // comma-separated nameservers from /etc/resolv.conf
-	Name              string   // the domain name looked up
-	Resolved          bool     // whether at least one address came back
-	RTT               *float64 // lookup duration in ms when it resolved
-	Error             string   // why the lookup failed; empty when it resolved
-}
-
-// dnsRound looks up each name in dnsTargets through the box's configured
-// resolver, stamping each row with the round state already read by pingRound.
-func dnsRound(h host, round Ping) []DNSLookup {
+func lookupRound(h host, start time.Time) []Lookup {
 	var nameservers string
 	if content, err := h.ReadFile(resolvConfPath); err == nil {
 		nameservers = parseNameservers(content)
 	}
-	base := DNSLookup{
-		At:                round.At,
-		ClockSynchronized: round.ClockSynchronized,
-		BootID:            round.BootID,
-		Uptime:            round.Uptime,
-		Version:           round.Version,
-		Nameservers:       nameservers,
-	}
-
-	var lookups []DNSLookup
+	var results []Lookup
 	for _, name := range dnsTargets {
-		l := base
-		l.Name = name
 		ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
+		l := Lookup{Name: name, Nameservers: nameservers, OffsetUS: h.Now().Sub(start).Microseconds()}
 		addrs, elapsed, err := h.Lookup(ctx, name)
 		cancel()
-		switch {
-		case err != nil:
-			l.Error = err.Error()
-		case len(addrs) == 0:
-			l.Error = "no addresses returned"
-		default:
-			l.Resolved = true
-			l.RTT = new(float64(elapsed.Microseconds()) / 1000)
+		l.DurationUS = elapsed.Microseconds()
+		if err != nil {
+			l.Outcome = lookupFailure(err)
+			l.Detail = probeDetail(err)
+		} else {
+			l.AddressCount = new(len(addrs))
+			l.Outcome = LookupResolved
+			if len(addrs) == 0 {
+				l.Outcome = LookupNoAddresses
+			}
 		}
-		lookups = append(lookups, l)
+		results = append(results, l)
 	}
-	return lookups
+	return results
+}
+
+func lookupFailure(err error) LookupOutcome {
+	var dns *net.DNSError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return LookupTimeout
+	case errors.As(err, &dns):
+		switch {
+		case dns.IsTimeout:
+			return LookupTimeout
+		case dns.IsNotFound:
+			return LookupNotFound
+		case dns.IsTemporary:
+			return LookupTemporary
+		}
+	}
+	return LookupError
 }
 
 // parseNameservers returns the nameserver entries from /etc/resolv.conf,

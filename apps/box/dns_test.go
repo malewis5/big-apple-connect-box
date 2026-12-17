@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
 	"reflect"
 	"testing"
 	"time"
@@ -22,50 +24,41 @@ func TestParseNameservers(t *testing.T) {
 	}
 }
 
-func TestDNSRound(t *testing.T) {
-	host := piHost()
-	host.lookups = map[string]fakeLookup{
-		"cloudflare.com": {addrs: []string{"104.16.132.229"}, elapsed: 3750 * time.Microsecond},
-		"google.com":     {err: errors.New("lookup google.com.: i/o timeout")},
+func TestLookupRound(t *testing.T) {
+	h := piHost()
+	h.lookups = map[string]fakeLookup{
+		"cloudflare.com": {addrs: []string{"192.0.2.1", "2001:db8::1"}, elapsed: 3750 * time.Microsecond},
+		"google.com":     {err: context.DeadlineExceeded, elapsed: 2 * time.Second},
 	}
-	round := Ping{
-		At:                host.now,
-		ClockSynchronized: true,
-		BootID:            testBootID,
-		Uptime:            testUptime,
-		Version:           version,
-	}
-
-	got := dnsRound(host, round)
-	want := []DNSLookup{
-		{
-			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
-			Nameservers: "192.168.0.1", Name: "cloudflare.com", Resolved: true, RTT: new(3.75),
-		},
-		{
-			At: round.At, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version,
-			Nameservers: "192.168.0.1", Name: "google.com", Resolved: false, Error: "lookup google.com.: i/o timeout",
-		},
+	got := lookupRound(h, h.now)
+	want := []Lookup{
+		{Nameservers: "192.168.0.1", Name: "cloudflare.com", Outcome: LookupResolved, AddressCount: new(2), DurationUS: 3750},
+		{Nameservers: "192.168.0.1", Name: "google.com", OffsetUS: 1000000, Outcome: LookupTimeout, DurationUS: 2000000, Detail: context.DeadlineExceeded.Error()},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("dnsRound:\n got  %+v\n want %+v", got, want)
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 
-func TestDNSRoundEmptyAddrsAndMissingResolv(t *testing.T) {
-	host := piHost()
-	delete(host.files, "/etc/resolv.conf")
-	host.lookups = map[string]fakeLookup{
-		"cloudflare.com": {addrs: nil, elapsed: time.Millisecond},
-		"google.com":     {addrs: []string{"142.250.80.46"}, elapsed: 2 * time.Millisecond},
+func TestLookupEmptyAndFailure(t *testing.T) {
+	h := piHost()
+	delete(h.files, resolvConfPath)
+	h.lookups = map[string]fakeLookup{"google.com": {elapsed: time.Millisecond}}
+	got := lookupRound(h, h.now)
+	if got[0].AddressCount != nil || got[0].Outcome != LookupError || got[0].DurationUS != 0 || got[1].Outcome != LookupNoAddresses || got[1].AddressCount == nil || *got[1].AddressCount != 0 || got[1].Nameservers != "" || got[1].DurationUS != 1000 {
+		t.Fatalf("got %+v", got)
 	}
-	round := Ping{At: host.now, BootID: testBootID, Uptime: testUptime, Version: version}
-
-	got := dnsRound(host, round)
-	if got[0].Resolved || got[0].Error != "no addresses returned" || got[0].RTT != nil || got[0].Nameservers != "" {
-		t.Errorf("empty addrs: %+v", got[0])
-	}
-	if !got[1].Resolved || got[1].RTT == nil || *got[1].RTT != 2 || got[1].Nameservers != "" {
-		t.Errorf("resolved: %+v", got[1])
+	for _, tc := range []struct {
+		err  error
+		want LookupOutcome
+	}{
+		{&net.DNSError{IsNotFound: true}, LookupNotFound},
+		{&net.DNSError{IsTemporary: true}, LookupTemporary},
+		{&net.DNSError{IsTemporary: true, IsTimeout: true}, LookupTimeout},
+		{errors.New("i/o timeout"), LookupError},
+	} {
+		if got := lookupFailure(tc.err); got != tc.want {
+			t.Errorf("%v: got %s, want %s", tc.err, got, tc.want)
+		}
 	}
 }

@@ -9,7 +9,8 @@ import (
 
 // Summary holds the values M-Lab's ndt7-client prints at the end of a test,
 // under M-Lab's names. Units are M-Lab's: throughput in Mbit/s, latency in
-// ms, retransmission in %.
+// ms, retransmission in %. Both latency fields are minimum TCP RTT, not
+// typical latency under load; the latter requires the separate ping series.
 //
 // M-Lab's client defines Upload.Retransmission but never sets it, so it is
 // not here.

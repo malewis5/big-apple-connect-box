@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -38,24 +39,27 @@ func TestShardGenerationCreatedOnce(t *testing.T) {
 	}
 }
 
+// A monthly database replaced under the same name has rows a saved cursor
+// has never seen, whatever their ids. The cursor is bound to the file's
+// generation, so every replacement is sent from its first row.
 func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
-	var requests []ingestPayload
+	var requests []wireBatch
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var payload ingestPayload
+		var payload wireBatch
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decode upload: %v", err)
 		}
 		requests = append(requests, payload)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":0,"pings":0,"dns_lookups":0}}`))
+		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
 	writeUploadConfig(t, dir, srv.URL, "test-token")
 
-	upload := func(n int, version string) monthCursor {
+	upload := func(n int, bootID string) monthCursor {
 		t.Helper()
 		requests = nil
 		must(t, runUpload(dir, srv.Client()))
@@ -63,19 +67,20 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 			t.Fatalf("got %d requests, want 1", len(requests))
 		}
 		got := requests[0]
-		if len(got.Scans) != n || len(got.Pings) != n || len(got.DNSLookups) != n {
-			t.Fatalf("%s: want %d of each measurement, got %+v", version, n, got)
+		if len(got.Scans) != n || len(got.Rounds) != n {
+			t.Fatalf("%s: want %d of each parent, got %+v", bootID, n, got)
 		}
-		if n > 0 && (got.Scans[0].Version != version || got.Pings[0].Version != version || got.DNSLookups[0].Version != version) {
-			t.Fatalf("%s: unexpected first measurements: %+v", version, got)
+		if n > 0 && (got.Scans[0].BootID != bootID || got.Rounds[0].BootID != bootID) {
+			t.Fatalf("%s: unexpected first parents: %+v", bootID, got)
 		}
 		return loadUploadStateOrReset(filepath.Join(dir, uploadStateFile)).Months[filepath.Base(path)]
 	}
 
 	var previous monthCursor
+	// A replacement with as many rows, with more, and with none.
 	for _, tc := range []struct {
-		version string
-		n       int
+		bootID string
+		n      int
 	}{{"original", 1}, {"equal", 1}, {"higher", 2}, {"empty", 0}} {
 		if previous.Generation != "" {
 			must(t, os.Remove(path))
@@ -83,76 +88,72 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 		db := testDB(t, path)
 		for i := range tc.n {
 			when := at.Add(time.Duration(i) * time.Minute)
-			_, err := save(db, Scan{StartedAt: when, CompletedAt: when, Version: tc.version})
+			_, err := save(db, Scan{StartedAt: when, CompletedAt: when, Version: "dev", ScanEvidence: ScanEvidence{BootID: tc.bootID}})
 			must(t, err)
-			must(t, saveRound(db, []Ping{{At: when, Target: "1.1.1.1", Version: tc.version}},
-				[]DNSLookup{{At: when, Name: "google.com", Version: tc.version}}))
+			must(t, saveRound(db, roundAt(when, tc.bootID)))
 		}
 		generation, err := readShardGeneration(db)
 		must(t, err)
 		must(t, db.Close())
 		if generation == previous.Generation {
-			t.Fatalf("%s: reused generation %q", tc.version, generation)
+			t.Fatalf("%s: reused generation %q", tc.bootID, generation)
 		}
 		id := int64(tc.n)
-		want := monthCursor{Generation: generation, ScanID: id, PingID: id, DNSID: id}
-		if got := upload(tc.n, tc.version); got != want {
-			t.Fatalf("%s: saved cursor = %+v, want %+v", tc.version, got, want)
+		want := monthCursor{Generation: generation, ScanID: id, RoundID: id}
+		if got := upload(tc.n, tc.bootID); got != want {
+			t.Fatalf("%s: saved cursor = %+v, want %+v", tc.bootID, got, want)
 		}
 		if got := upload(0, "heartbeat"); got != want {
-			t.Fatalf("%s: idle cursor = %+v, want %+v", tc.version, got, want)
+			t.Fatalf("%s: idle cursor = %+v, want %+v", tc.bootID, got, want)
 		}
 		previous = want
 	}
 }
 
-func TestLegacyShardGeneration(t *testing.T) {
+// A cursor with no generation, or another file's, never skips a row: it
+// starts again from the first and takes the file's generation. A cursor of
+// the same generation carries on where it stopped.
+func TestUploadCursorIsBoundToGeneration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "scans-2026-12.db")
 	db := testDB(t, path)
-	_, err := db.Exec(`DROP TABLE shard_generation`)
+	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	for i, bootID := range []string{"first", "second", "third"} {
+		must(t, saveRound(db, roundAt(at.Add(time.Duration(i)*time.Minute), bootID)))
+	}
+	generation, err := readShardGeneration(db)
 	must(t, err)
-	must(t, saveRound(db, []Ping{{BootID: "first"}, {BootID: "second"}}, nil))
-	must(t, db.Close())
-
-	// An untouched legacy shard still honors old state, including MAX(id)
-	// recovery. Restoring it over a known generation must replay both rows.
 	for _, tc := range []struct {
+		name   string
 		cursor monthCursor
-		want   int
+		want   []string
 	}{
-		{monthCursor{PingID: 1}, 1},
-		{monthCursor{PingID: 99}, 2},
-		{monthCursor{Generation: "previous", PingID: 2}, 2},
+		{"a new file", monthCursor{}, []string{"first", "second", "third"}},
+		{"no generation", monthCursor{RoundID: 2}, []string{"first", "second", "third"}},
+		{"another generation", monthCursor{Generation: "previous", RoundID: 3, ScanID: 9}, []string{"first", "second", "third"}},
+		{"the same generation", monthCursor{Generation: generation, RoundID: 2}, []string{"third"}},
+		{"the same generation, past the last row", monthCursor{Generation: generation, RoundID: 99}, []string{"first", "second", "third"}},
+		{"the same generation, nothing new", monthCursor{Generation: generation, RoundID: 3}, nil},
 	} {
-		batch, next, _, err := readUploadBatch(path, tc.cursor)
+		batch, next, rows, err := readUploadBatch(path, tc.cursor)
 		must(t, err)
-		if len(batch.Pings) != tc.want || next != (monthCursor{PingID: 2}) {
-			t.Fatalf("legacy shard with %+v: got pings %+v, cursor %+v", tc.cursor, batch.Pings, next)
+		if want := (monthCursor{Generation: generation, RoundID: 3}); !slices.Equal(bootIDs(batch), tc.want) || next != want || rows != (tc.want != nil) {
+			t.Errorf("%s: sent %v with cursor %+v, want %v with %+v", tc.name, bootIDs(batch), next, tc.want, want)
 		}
-	}
-
-	// Only a writer upgrades the shard. The legacy cursor cannot prove that
-	// these are the same rows, so replay once and bind it to the new ID.
-	must(t, testDB(t, path).Close())
-	batch, next, _, err := readUploadBatch(path, monthCursor{PingID: 2})
-	must(t, err)
-	if len(batch.Pings) != 2 || next.Generation == "" || next.PingID != 2 {
-		t.Fatalf("upgraded shard: got pings %+v, cursor %+v", batch.Pings, next)
-	}
-	_, idle, rows, err := readUploadBatch(path, next)
-	must(t, err)
-	if rows || idle != next {
-		t.Fatalf("replayed upgraded shard twice: rows=%t cursor=%+v", rows, idle)
 	}
 }
 
-func TestInvalidShardGenerationIsNotLegacy(t *testing.T) {
+// A file whose generation cannot be read is not a new file: nothing is
+// sent and the cursor is kept.
+func TestInvalidShardGenerationKeepsCursor(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "scans-2026-12.db")
 	db := testDB(t, path)
-	_, err := db.Exec(`DELETE FROM shard_generation`)
-	must(t, err)
-	cursor := monthCursor{Generation: "previous", PingID: 1}
-	if _, got, _, err := readUploadBatch(path, cursor); err == nil || got != cursor {
-		t.Fatalf("empty generation table: got cursor %+v, err %v, want unchanged cursor and error", got, err)
+	must(t, saveRound(db, roundAt(time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC), "first")))
+	cursor := monthCursor{Generation: "previous", RoundID: 1}
+	for _, spoil := range []string{`DELETE FROM shard_generation`, `INSERT INTO shard_generation VALUES ('short'), ('second')`} {
+		_, err := db.Exec(spoil)
+		must(t, err)
+		if batch, got, rows, err := readUploadBatch(path, cursor); err == nil || got != cursor || rows || len(batch.Rounds) != 0 {
+			t.Fatalf("after %s: sent %d rounds with cursor %+v, err %v, want nothing, the cursor unchanged and an error", spoil, len(batch.Rounds), got, err)
+		}
 	}
 }

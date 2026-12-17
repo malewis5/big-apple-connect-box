@@ -1,3 +1,4 @@
+import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hashToken } from "./model.ts";
@@ -59,167 +60,129 @@ describe("parseProvisionBox", () => {
 });
 
 describe("parseIngestBatch", () => {
-  const validScan = {
-    started_at: "2026-12-10T14:00:00.000Z",
-    completed_at: "2026-12-10T14:00:22.410Z",
-    version: "0.2.3",
-    passed: true,
-    download_throughput: 285.4,
-    download_latency: 12.8,
-    download_retransmission: 0.14,
-    upload_throughput: 34.2,
-    upload_latency: 18.1,
-    link_type: "ethernet",
-    link_speed_mbps: 1000,
-  };
-
-  const validPing = {
-    at: "2026-12-10T14:01:00.000Z",
-    clock_synchronized: true,
-    boot_id: "550e8400-e29b-41d4-a716-446655440000",
-    uptime: 3600.5,
-    version: "0.2.3",
-    target: "router",
-    received: true,
-    rtt_ms: 0.42,
-    ran: true,
-  };
-
-  const validDns = {
-    at: "2026-12-10T14:01:00.000Z",
-    clock_synchronized: true,
-    boot_id: "550e8400-e29b-41d4-a716-446655440000",
-    uptime: 3600.5,
-    version: "0.2.3",
-    name: "cloudflare.com",
-    resolved: true,
-    rtt_ms: 14.2,
-  };
-
-  it("accepts an empty heartbeat batch", () => {
-    const parsed = parseIngestBatch({ app_version: "0.2.3" });
-    assert.deepEqual(parsed, {
-      app_version: "0.2.3",
+  const heartbeat = { schema: 1, app_version: "abc123def456+dirty" };
+  const batch = { ...heartbeat, rounds: [round], scans: [scan] };
+  it("requires schema 1 and validates every field without coercing null to zero", () => {
+    assert.deepEqual(parseIngestBatch(heartbeat), {
+      ...heartbeat,
+      rounds: [],
       scans: [],
-      pings: [],
-      dns_lookups: [],
     });
-  });
-
-  it("accepts a full valid batch", () => {
-    const parsed = parseIngestBatch({
-      app_version: "0.2.3",
-      scans: [validScan],
-      pings: [validPing],
-      dns_lookups: [validDns],
-    });
-    assert.equal(parsed.scans.length, 1);
-    assert.equal(parsed.pings.length, 1);
-    assert.equal(parsed.dns_lookups.length, 1);
-  });
-
-  it("rejects all local-only / free-text / PII fields", () => {
-    for (const forbidden of [
-      { client_ip: "198.51.100.2" },
-      { ClientIP: "198.51.100.2" },
-      { download_uuid: "ndt-abc" },
-      { DownloadUUID: "ndt-abc" },
-      { upload_uuid: "ndt-def" },
-      { UploadUUID: "ndt-def" },
-      { server_ip: "203.0.113.10" },
-      { server_fqdn: "ndt-mlab1.example.org" },
-      { interface: "enxb827eb123456" },
-      { error: "lookup failed on 192.168.1.1:53" },
+    assert.deepEqual(parseIngestBatch(batch), batch);
+    for (const bad of [
+      {},
+      { app_version: "dev" },
+      { ...heartbeat, schema: 2 },
+      { ...heartbeat, app_version: "192.0.2.1" },
+      { ...heartbeat, pings: [] },
+      { ...heartbeat, dns_lookups: [] },
+      { ...heartbeat, rounds: null },
     ]) {
-      assert.throws(
-        () => parseIngestBatch({ scans: [{ ...validScan, ...forbidden }] }),
-        (err) =>
-          err instanceof ValidationError && err.message.includes("forbidden"),
-      );
-    }
-
-    assert.throws(
-      () =>
-        parseIngestBatch({
-          pings: [{ ...validPing, output: "ping not run: 192.168.1.1" }],
-        }),
-      (err) =>
-        err instanceof ValidationError && err.message.includes("forbidden"),
-    );
-
-    for (const forbidden of [
-      { nameservers: "192.168.1.1" },
-      { error: "lookup cloudflare.com on 192.168.1.1:53: i/o timeout" },
-    ]) {
-      assert.throws(
-        () => parseIngestBatch({ dns_lookups: [{ ...validDns, ...forbidden }] }),
-        (err) =>
-          err instanceof ValidationError && err.message.includes("forbidden"),
-      );
+      assert.throws(() => parseIngestBatch(bad), ValidationError);
     }
   });
-
-  it("rejects non-enum ping targets, DNS names, and link types", () => {
-    assert.throws(
-      () => parseIngestBatch({ pings: [{ ...validPing, target: "192.168.1.1" }] }),
-      ValidationError,
+  it("rejects unknown keys at every depth, including local-only fields", () => {
+    for (const path of [
+      "",
+      "rounds.0",
+      "rounds.0.network",
+      "rounds.0.probes.0",
+      "rounds.0.lookups.0",
+      "scans.0",
+      "scans.0.network",
+      "scans.0.phases.0",
+      "scans.0.latency.0",
+    ]) {
+      const body = structuredClone(batch);
+      let obj: unknown = body;
+      if (path)
+        for (const key of path.split("."))
+          obj = (obj as Record<string, unknown>)[key];
+      Object.assign(obj as object, { private_field: "excluded" });
+      assert.throws(() => parseIngestBatch(body), ValidationError);
+    }
+  });
+  it("rejects invalid keys, timestamps, enums, units and duplicate packets", () => {
+    const probe = round.probes[0];
+    for (const bad of [
+      { boot_id: "arbitrary" },
+      { uptime_us: -1 },
+      { uptime_us: 2 ** 53 },
+      { duration_us: 1.2 },
+      { at: "2026-02-30T00:00:00.000Z" },
+      { network: { ...round.network, interface_status: "eth0" } },
+      { network: { ...round.network, speed_mbps: MAX_LINK_SPEED_MBPS + 1 } },
+      { probes: [probe, probe] },
+      ...[
+        { target: "192.0.2.1" },
+        { outcome: "lost" },
+        { seq: 0 },
+        { seq: 6 },
+        { error: "free text" },
+        { outcome: "timeout" },
+        { rtt_us: undefined },
+      ].map((fields) => ({ probes: [{ ...probe, ...fields }] })),
+      { lookups: [{ ...round.lookups[0], name: "example.com" }] },
+      { lookups: Array(9).fill(round.lookups[0]) },
+    ])
+      assert.throws(
+        () => parseIngestBatch({ ...batch, rounds: [{ ...round, ...bad }] }),
+        ValidationError,
+      );
+  });
+  it("requires a nullable monotonic setup end even when setup fails or is skipped", () => {
+    const parsePhase = (fields: Record<string, unknown>) =>
+      parseIngestBatch({
+        ...batch,
+        scans: [
+          {
+            ...scan,
+            phases: [{ ...scan.phases[0], start_offset_us: 5, ...fields }],
+          },
+        ],
+      }).scans[0].phases[0];
+    for (const setup_end_offset_us of [undefined, -1, 4, 5.5, 11000000]) {
+      assert.throws(() => parsePhase({ setup_end_offset_us }), ValidationError);
+    }
+    const noStream = { end_offset_us: null, elapsed_us: null, sample_count: 0 };
+    assert.equal(
+      parsePhase({
+        ...noStream,
+        outcome: "start_error",
+        setup_end_offset_us: 8,
+      }).setup_end_offset_us,
+      8,
     );
-    assert.throws(
-      () => parseIngestBatch({ dns_lookups: [{ ...validDns, name: "example.com" }] }),
-      ValidationError,
-    );
-    assert.throws(
-      () => parseIngestBatch({ scans: [{ ...validScan, link_type: "enx123" }] }),
-      ValidationError,
+    assert.equal(
+      parsePhase({
+        ...noStream,
+        outcome: "not_started",
+        setup_end_offset_us: null,
+      }).setup_end_offset_us,
+      null,
     );
   });
-
-  it("rejects non-ISO timestamps, out-of-range years, NUL bytes, and overflowing ints", () => {
-    for (const badTs of [
-      "2026",
-      "Dec 10, 2026",
-      "2026-12-10T14:00:00",
-      "275000-01-01T00:00:00Z",
+  it("bounds scans, phases, and loaded latency", () => {
+    for (const bad of [
+      { phases: [scan.phases[0], scan.phases[0]] },
+      { latency: Array(601).fill(scan.latency[0]) },
+      { latency: [{ ...scan.latency[0], phase: "invalid" }] },
+      { download_latency: -1 },
+      { link_type: "eth0" },
     ]) {
       assert.throws(
-        () => parseIngestBatch({ pings: [{ ...validPing, at: badTs }] }),
+        () => parseIngestBatch({ ...batch, scans: [{ ...scan, ...bad }] }),
         ValidationError,
       );
     }
-
-    assert.throws(
-      () => parseIngestBatch({ pings: [{ ...validPing, boot_id: "b\0id" }] }),
-      ValidationError,
-    );
-
     assert.throws(
       () =>
         parseIngestBatch({
-          scans: [{ ...validScan, link_speed_mbps: MAX_LINK_SPEED_MBPS + 1 }],
+          ...batch,
+          scans: Array(MAX_SCANS_PER_BATCH + 1).fill(scan),
         }),
       ValidationError,
     );
-  });
-
-  it("rejects scans where completed_at precedes started_at", () => {
-    assert.throws(
-      () =>
-        parseIngestBatch({
-          scans: [
-            {
-              ...validScan,
-              started_at: "2026-12-10T14:05:00.000Z",
-              completed_at: "2026-12-10T14:00:00.000Z",
-            },
-          ],
-        }),
-      ValidationError,
-    );
-  });
-
-  it("enforces maximum batch size limits", () => {
-    const tooMany = Array.from({ length: MAX_SCANS_PER_BATCH + 1 }, () => validScan);
-    assert.throws(() => parseIngestBatch({ scans: tooMany }), ValidationError);
   });
 });
 

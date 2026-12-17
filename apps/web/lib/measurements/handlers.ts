@@ -186,8 +186,8 @@ export async function handleIngest(
     if (!known) {
       return unauthorizedResponse();
     }
-  } catch (err) {
-    console.error("handleIngest auth lookup error:", err);
+  } catch {
+    console.error("handleIngest auth lookup error");
     return errorResponse("Internal server error", 500);
   }
 
@@ -205,7 +205,7 @@ export async function handleIngest(
     if (err instanceof ValidationError) {
       return errorResponse(err.message, 400);
     }
-    console.error("handleIngest parse error:", err);
+    console.error("handleIngest parse error");
     return errorResponse("Internal server error", 500);
   }
 
@@ -219,8 +219,8 @@ export async function handleIngest(
       return unauthorizedResponse();
     }
     return jsonResponse(result, 200);
-  } catch (err) {
-    console.error("handleIngest write error:", err);
+  } catch {
+    console.error("handleIngest write error");
     return errorResponse("Internal server error", 500);
   }
 }

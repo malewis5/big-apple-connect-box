@@ -1,10 +1,9 @@
 import { Pool } from "pg";
 import {
   hashToken,
-  type DnsLookupRecord,
   type IngestBatch,
-  type PingRecord,
-  type ScanRecord,
+  type RoundRecord,
+  type ScanUpload,
 } from "../lib/measurements/model.ts";
 import {
   applySchema,
@@ -53,62 +52,45 @@ function makeRound(opts: {
   router: "ok" | "fail";
   internet: "ok" | "fail";
   dnsOk: boolean;
-}): { pings: PingRecord[]; dns: DnsLookupRecord[] } {
-  const at = new Date(opts.bootStartMs + opts.uptime * 1000).toISOString();
-  const pings: PingRecord[] = [
-    {
-      at,
-      clock_synchronized: true,
-      boot_id: opts.bootId,
-      uptime: opts.uptime,
-      version: "0.2.3",
-      target: "router",
-      received: opts.router === "ok",
-      rtt_ms: opts.router === "ok" ? 0.45 : null,
-      ran: true,
-    },
-    {
-      at,
-      clock_synchronized: true,
-      boot_id: opts.bootId,
-      uptime: opts.uptime,
-      version: "0.2.3",
-      target: "1.1.1.1",
-      received: opts.internet === "ok",
-      rtt_ms: opts.internet === "ok" ? 9.4 : null,
-      ran: true,
-    },
-    {
-      at,
-      clock_synchronized: true,
-      boot_id: opts.bootId,
-      uptime: opts.uptime,
-      version: "0.2.3",
-      target: "8.8.8.8",
-      received: opts.internet === "ok",
-      rtt_ms: opts.internet === "ok" ? 10.8 : null,
-      ran: true,
-    },
-  ];
-
-  const dns: DnsLookupRecord[] = (["cloudflare.com", "google.com"] as const).map(
-    (name, idx) => ({
-      at,
-      clock_synchronized: true,
-      boot_id: opts.bootId,
-      uptime: opts.uptime,
-      version: "0.2.3",
+}): RoundRecord {
+  const resolved = opts.internet === "ok" && opts.dnsOk;
+  const probes: RoundRecord["probes"] = [];
+  for (const target of ["router", "1.1.1.1", "8.8.8.8"] as const) {
+    const reply = (target === "router" ? opts.router : opts.internet) === "ok";
+    for (let seq = 1; seq <= 5; ++seq)
+      probes.push({
+        target,
+        seq,
+        offset_us: (seq - 1) * 500000,
+        outcome: reply ? "reply" : "timeout",
+        error: null,
+        rtt_us: reply ? 9000 : null,
+      });
+  }
+  return {
+    at: new Date(opts.bootStartMs + opts.uptime * 1000).toISOString(),
+    clock_synchronized: true,
+    boot_id: opts.bootId,
+    uptime_us: opts.uptime * 1e6,
+    version: "0.2.3",
+    duration_us: 4000000,
+    probe_count: 5,
+    probe_interval_us: 500000,
+    probe_timeout_us: 2000000,
+    network: null,
+    probes,
+    lookups: (["cloudflare.com", "google.com"] as const).map((name) => ({
       name,
-      resolved: opts.internet === "ok" && opts.dnsOk,
-      rtt_ms: opts.internet === "ok" && opts.dnsOk ? 13.5 + idx * 1.4 : null,
-    }),
-  );
-
-  return { pings, dns };
+      offset_us: 0,
+      duration_us: 13500,
+      outcome: resolved ? "resolved" : "timeout",
+      address_count: resolved ? 2 : null,
+    })),
+  };
 }
 
 function buildOnlineBatch(now: Date): IngestBatch {
-  const scans: ScanRecord[] = [];
+  const scans: ScanUpload[] = [];
   for (let i = 23; i >= 0; i -= 1) {
     const startedMs = now.getTime() - (i * 6 + 0.5) * 3600 * 1000;
     const completedMs = startedMs + 22_400;
@@ -122,6 +104,13 @@ function buildOnlineBatch(now: Date): IngestBatch {
     const ul = isFailed ? null : isCongested ? 11.4 : 33.8 + (i % 4) * 1.2;
 
     scans.push({
+      boot_id: "00000000-0000-4000-8000-000000000003",
+      uptime_us: (24 - i) * 6 * 3600 * 1e6,
+      clock_synchronized: true,
+      duration_us: 22400000,
+      network: null,
+      phases: [],
+      latency: [],
       started_at: new Date(startedMs).toISOString(),
       completed_at: new Date(completedMs).toISOString(),
       version: "0.2.3",
@@ -136,9 +125,8 @@ function buildOnlineBatch(now: Date): IngestBatch {
     });
   }
 
-  const pings: PingRecord[] = [];
-  const dns_lookups: DnsLookupRecord[] = [];
-  const bootId = "demo-boot-online-01";
+  const rounds: RoundRecord[] = [];
+  const bootId = "00000000-0000-4000-8000-000000000001";
   const bootStartMs = now.getTime() - 122 * 60 * 1000;
 
   for (let m = 0; m < 120; m += 1) {
@@ -155,19 +143,25 @@ function buildOnlineBatch(now: Date): IngestBatch {
       internet: isIspOutage || isRouterDown ? "fail" : "ok",
       dnsOk: !isDnsOutage,
     });
-    pings.push(...r.pings);
-    dns_lookups.push(...r.dns);
+    rounds.push(r);
   }
 
-  return { app_version: "0.2.3", scans, pings, dns_lookups };
+  return { app_version: "0.2.3", schema: 1, scans, rounds };
 }
 
 function buildOfflineBatch(now: Date): IngestBatch {
   const lastSeenMs = now.getTime() - 4 * 3600 * 1000;
-  const scans: ScanRecord[] = [];
+  const scans: ScanUpload[] = [];
   for (let i = 5; i >= 0; i -= 1) {
     const startedMs = lastSeenMs - (i * 6 + 0.5) * 3600 * 1000;
     scans.push({
+      boot_id: "00000000-0000-4000-8000-000000000003",
+      uptime_us: (24 - i) * 6 * 3600 * 1e6,
+      clock_synchronized: true,
+      duration_us: 21800000,
+      network: null,
+      phases: [],
+      latency: [],
       started_at: new Date(startedMs).toISOString(),
       completed_at: new Date(startedMs + 21_800).toISOString(),
       version: "0.2.3",
@@ -182,9 +176,8 @@ function buildOfflineBatch(now: Date): IngestBatch {
     });
   }
 
-  const pings: PingRecord[] = [];
-  const dns_lookups: DnsLookupRecord[] = [];
-  const bootId = "demo-boot-offline-01";
+  const rounds: RoundRecord[] = [];
+  const bootId = "00000000-0000-4000-8000-000000000002";
   const bootStartMs = lastSeenMs - 31 * 60 * 1000;
 
   for (let m = 0; m < 30; m += 1) {
@@ -197,11 +190,10 @@ function buildOfflineBatch(now: Date): IngestBatch {
       internet: isIspOutage ? "fail" : "ok",
       dnsOk: true,
     });
-    pings.push(...r.pings);
-    dns_lookups.push(...r.dns);
+    rounds.push(r);
   }
 
-  return { app_version: "0.2.3", scans, pings, dns_lookups };
+  return { app_version: "0.2.3", schema: 1, scans, rounds };
 }
 
 function describeDatabaseTarget(connectionString: string): {

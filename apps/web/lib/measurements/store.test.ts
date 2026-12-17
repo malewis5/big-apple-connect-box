@@ -1,13 +1,11 @@
+import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { Pool } from "pg";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
-import { hashToken, type IngestBatch } from "./model.ts";
-import {
-  applySchema,
-  PostgresMeasurementsStore,
-} from "./postgres-store.ts";
+import { hashToken, type IngestBatch, type RoundRecord } from "./model.ts";
+import { applySchema, PostgresMeasurementsStore } from "./postgres-store.ts";
 import { ConflictError, type MeasurementsStore } from "./store.ts";
 
 function randomId(prefix: string): string {
@@ -33,6 +31,145 @@ function runStoreContractTests(
 
     after(async () => {
       await cleanup();
+    });
+
+    it("counts explicit local failures but not unverified checks in box connectivity", async (t) => {
+      const boxId = randomId("bac");
+      const ingest = hashToken(randomId("ing"));
+      const view = hashToken(randomId("view"));
+      await store.provisionBox({
+        box_id: boxId,
+        ingest_token_hash: ingest,
+        view_token_hash: view,
+        development: null,
+        isp: null,
+      });
+      t.after(async () => {
+        await store.deleteBoxByViewTokenHash(view);
+      });
+      const network = round.network!;
+      const noRoute = {
+        ...network,
+        route_status: "absent",
+        route_on_wired: null,
+        has_gateway: null,
+      } as const;
+      const disconnected = { ...noRoute, carrier: false };
+      const refused = {
+        ...round.probes[1],
+        outcome: "send_error",
+        error: "network_unreachable",
+        rtt_us: null,
+      } as const;
+      let minute = 0;
+      const append = async (observations: Partial<RoundRecord>[]) => {
+        const rounds = observations.map((fields) => {
+          const index = minute++;
+          return {
+            ...round,
+            probes: [],
+            lookups: [],
+            ...fields,
+            at: new Date(Date.parse(round.at) + index * 60000).toISOString(),
+            uptime_us: round.uptime_us + index * 60000000,
+          };
+        });
+        const now = new Date(Date.parse(round.at) + minute * 60000);
+        await store.ingestByTokenHash(
+          ingest,
+          { schema: 1, app_version: "dev", rounds, scans: [] },
+          now,
+        );
+        return (await store.getBoxMeasurements(boxId, 1, now)).reachability;
+      };
+      const half = await append([
+        ...Array.from({ length: 5 }, () => ({
+          probes: round.probes,
+          network: disconnected,
+        })),
+        ...Array.from({ length: 5 }, () => ({ network: noRoute })),
+      ]);
+      assert.equal(half.online_rounds, 5);
+      assert.equal(half.no_route_rounds, 5);
+      assert.equal(half.measured_rounds, 10);
+      assert.equal(half.uptime_pct, 50);
+      const mixed = await append([
+        { network: disconnected },
+        { network: { ...network, carrier: false, route_on_wired: null } },
+        {
+          network: null,
+          probes: [
+            round.probes[0],
+            refused,
+            { ...refused, seq: 2, error: "host_unreachable" },
+          ],
+        },
+        { network: { ...network, carrier: false, route_on_wired: false } },
+        { network: { ...network, link_status: "read_error", carrier: false } },
+        { network: { ...noRoute, route_status: "unavailable" } },
+        { network: { ...network, has_gateway: false } },
+        { network: null, probes: [round.probes[0]] },
+        { probes: [refused, { ...refused, seq: 2, error: null }] },
+        { probes: [refused, { ...refused, seq: 2, error: "permission" }] },
+        { probes: [{ ...refused, outcome: "socket_error" }] },
+      ]);
+      assert.equal(mixed.total_rounds, 21);
+      assert.equal(mixed.measured_rounds, 13);
+      assert.equal(mixed.uptime_pct, 38.46);
+      assert.equal(mixed.link_down_rounds, 2);
+      assert.equal(mixed.no_route_rounds, 5);
+      assert.equal(mixed.send_unreachable_rounds, 1);
+      assert.equal(mixed.ping_error_rounds, 8);
+      assert.equal(mixed.isp_outage_rounds, 0);
+      assert.equal(mixed.router_unreachable_rounds, 0);
+    });
+
+    it("requires an unanswered router packet to report router loss", async (t) => {
+      const boxId = randomId("bac");
+      const ingest = hashToken(randomId("ing"));
+      const view = hashToken(randomId("view"));
+      await store.provisionBox({
+        box_id: boxId,
+        ingest_token_hash: ingest,
+        view_token_hash: view,
+        development: null,
+        isp: null,
+      });
+      t.after(async () => {
+        await store.deleteBoxByViewTokenHash(view);
+      });
+      const [router, internet] = round.probes;
+      const timeout = { ...router, outcome: "timeout", rtt_us: null } as const;
+      const routerBursts: RoundRecord["probes"][] = [
+        [],
+        [{ ...router, outcome: "send_error", error: "other", rtt_us: null }],
+        [timeout],
+        [timeout, { ...router, seq: 2 }],
+      ];
+      const rounds = routerBursts.map((burst, i) => ({
+        ...round,
+        at: new Date(Date.parse(round.at) + i * 60000).toISOString(),
+        uptime_us: round.uptime_us + i * 60000000,
+        probes: [
+          ...burst,
+          { ...internet, outcome: "timeout" as const, rtt_us: null },
+        ],
+      }));
+      const now = new Date(Date.parse(round.at) + 4 * 60000);
+      await store.ingestByTokenHash(
+        ingest,
+        { schema: 1, app_version: "dev", rounds, scans: [] },
+        now,
+      );
+      const { reachability } = await store.getBoxMeasurements(boxId, 1, now);
+      assert.deepEqual(
+        reachability.stretches.map((s) => [s.state, s.rounds]),
+        [
+          ["isp_outage", 1],
+          ["router_unreachable", 1],
+          ["ping_error", 2],
+        ],
+      );
     });
 
     it("provisions, ingests idempotently, respects window_days on long boots, and cascades delete", async () => {
@@ -84,7 +221,7 @@ function runStoreContractTests(
       // Unknown ingest token returns null
       const unknownIngest = await store.ingestByTokenHash(
         hashToken("wrong-token"),
-        { app_version: "0.2.3", scans: [], pings: [], dns_lookups: [] },
+        { app_version: "0.2.3", schema: 1, scans: [], rounds: [] },
         t0,
       );
       assert.equal(unknownIngest, null);
@@ -92,118 +229,50 @@ function runStoreContractTests(
       // Ingest a long-running boot that spans 10 days (old outage 5 days ago + recent online round)
       const t1 = new Date("2026-12-10T12:05:00.000Z");
       const batch: IngestBatch = {
+        schema: 1,
         app_version: "0.2.3",
-        scans: [
+        scans: [scan],
+        rounds: [
           {
-            started_at: "2026-12-10T12:00:00.000Z",
-            completed_at: "2026-12-10T12:00:22.000Z",
-            version: "0.2.3",
-            passed: true,
-            download_throughput: 290.5,
-            download_latency: 11.4,
-            download_retransmission: 0.2,
-            upload_throughput: 35.1,
-            upload_latency: 16.0,
-            link_type: "ethernet",
-            link_speed_mbps: 1000,
-          },
-        ],
-        pings: [
-          // 5 days earlier on the SAME boot_id (must be excluded when days=1!)
-          {
+            ...round,
             at: "2026-12-05T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 300,
-            version: "0.2.3",
-            target: "router",
-            received: true,
-            rtt_ms: 0.4,
-            ran: true,
+            uptime_us: 300e6,
+            probes: [
+              round.probes[0],
+              { ...round.probes[1], outcome: "timeout", rtt_us: null },
+            ],
           },
-          {
-            at: "2026-12-05T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 300,
-            version: "0.2.3",
-            target: "1.1.1.1",
-            received: false,
-            rtt_ms: null,
-            ran: true,
-          },
-          // Current round on the same boot_id (inside days=1)
-          {
-            at: "2026-12-10T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 5 * 86400 + 300,
-            version: "0.2.3",
-            target: "router",
-            received: true,
-            rtt_ms: 0.4,
-            ran: true,
-          },
-          {
-            at: "2026-12-10T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 5 * 86400 + 300,
-            version: "0.2.3",
-            target: "1.1.1.1",
-            received: true,
-            rtt_ms: 9.2,
-            ran: true,
-          },
-          {
-            at: "2026-12-10T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 5 * 86400 + 300,
-            version: "0.2.3",
-            target: "8.8.8.8",
-            received: true,
-            rtt_ms: 10.1,
-            ran: true,
-          },
-        ],
-        dns_lookups: [
-          {
-            at: "2026-12-10T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 5 * 86400 + 300,
-            version: "0.2.3",
-            name: "cloudflare.com",
-            resolved: true,
-            rtt_ms: 14.0,
-          },
-          {
-            at: "2026-12-10T12:04:00.000Z",
-            clock_synchronized: true,
-            boot_id: "boot-long",
-            uptime: 5 * 86400 + 300,
-            version: "0.2.3",
-            name: "google.com",
-            resolved: true,
-            rtt_ms: 15.5,
-          },
+          round,
         ],
       };
 
       const res1 = await store.ingestByTokenHash(ingestHash, batch, t1);
       assert.deepEqual(res1, {
         box_id: boxId,
-        accepted: { scans: 1, pings: 5, dns_lookups: 2 },
+        schema: 1,
+        accepted: { scans: 1, rounds: 2 },
       });
 
       // Exact retry is idempotent (0 newly accepted rows)
       const res2 = await store.ingestByTokenHash(ingestHash, batch, t1);
       assert.deepEqual(res2, {
         box_id: boxId,
-        accepted: { scans: 0, pings: 0, dns_lookups: 0 },
+        schema: 1,
+        accepted: { scans: 0, rounds: 0 },
       });
 
+      // Retry with different evidence must not append children to a stored parent.
+      const retry = await store.ingestByTokenHash(
+        ingestHash,
+        {
+          ...batch,
+          rounds: [
+            { ...batch.rounds[0], probes: [{ ...round.probes[1], seq: 2 }] },
+          ],
+        },
+        t1,
+      );
+      assert.equal(retry?.accepted.rounds, 0);
       // Window days=1 must NOT include the 5-day-old outage from the same boot
       const oneDayView = await store.getBoxViewByTokenHash(
         viewHash,
@@ -211,6 +280,8 @@ function runStoreContractTests(
         new Date("2026-12-10T12:10:00.000Z"),
       );
       assert.ok(oneDayView);
+      assert.equal(oneDayView.scans.length, 1);
+      assert.ok(!("latency" in oneDayView.scans[0]));
       assert.equal(oneDayView.status, "online");
       assert.equal(oneDayView.reachability.total_rounds, 1);
       assert.equal(oneDayView.reachability.online_rounds, 1);

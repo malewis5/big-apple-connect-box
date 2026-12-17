@@ -44,11 +44,10 @@ func runHealth(dir string, h host, out io.Writer) {
 			total.last = part.last
 		}
 		total.scans = min(maxHealthCount, total.scans+part.scans)
-		total.pings = min(maxHealthCount, total.pings+part.pings)
-		total.dns = min(maxHealthCount, total.dns+part.dns)
+		total.rounds = min(maxHealthCount, total.rounds+part.rounds)
 	}
 	if !stateOK || dirErr != nil || (unreadable > 0 && unreadable == len(months)) {
-		total.scans, total.pings, total.dns = -1, -1, -1
+		total.scans, total.rounds = -1, -1
 	}
 	if dirErr != nil {
 		unreadable = -1
@@ -70,7 +69,7 @@ func runHealth(dir string, h host, out io.Writer) {
 	}
 	fmt.Fprintf(out, "bac_measurement_age_min=%d\n", ageMinutes(now, total.last))
 	fmt.Fprintf(out, "bac_data_upload_age_min=%d\n", uploadAge)
-	fmt.Fprintf(out, "bac_new_scans=%d\nbac_new_pings=%d\nbac_new_dns_lookups=%d\n", total.scans, total.pings, total.dns)
+	fmt.Fprintf(out, "bac_new_scans=%d\nbac_new_rounds=%d\n", total.scans, total.rounds)
 	fmt.Fprintf(out, "bac_deferred_batches=%d\n", deferred)
 	fmt.Fprintf(out, "bac_unreadable_dbs=%d\n", min(maxHealthCount, unreadable))
 	fmt.Fprintf(out, "bac_clock_synchronized=%d\nbac_cpu_temp_c=%d\n", synced, temp)
@@ -84,8 +83,8 @@ func ageMinutes(now, at time.Time) int {
 }
 
 type dbHealth struct {
-	last              time.Time
-	scans, pings, dns int
+	last          time.Time
+	scans, rounds int
 }
 
 // Inspect the newest insertion in each stream, not MAX(time) across a
@@ -96,6 +95,12 @@ func readDBHealth(path string, cursor monthCursor, now time.Time) (dbHealth, err
 		return dbHealth{}, err
 	}
 	defer db.Close()
+	// A cursor saved for another generation of this file counts nothing here.
+	if generation, err := readShardGeneration(db); err != nil {
+		return dbHealth{}, err
+	} else if generation != cursor.Generation {
+		cursor = monthCursor{}
+	}
 	var result dbHealth
 	for _, stream := range []struct {
 		table, timestamp string
@@ -103,8 +108,7 @@ func readDBHealth(path string, cursor monthCursor, now time.Time) (dbHealth, err
 		count            *int
 	}{
 		{"scans", "completed_at", cursor.ScanID, &result.scans},
-		{"pings", "at", cursor.PingID, &result.pings},
-		{"dns_lookups", "at", cursor.DNSID, &result.dns},
+		{"rounds", "at", cursor.RoundID, &result.rounds},
 	} {
 		after, err := clampCursorToMaxID(db, stream.table, stream.cursor)
 		if err != nil {

@@ -19,17 +19,21 @@ func TestHealthInventory(t *testing.T) {
 	_, err := save(testDB(t, monthlyPath(dir, older)), Scan{StartedAt: older, CompletedAt: older, Error: "private\nbac_secret=1"})
 	must(t, err)
 	db := testDB(t, monthlyPath(dir, at))
-	must(t, saveRound(db, []Ping{
-		{At: at, BootID: testBootID, Target: "192.168.1.1"},
-		{At: at, Output: "private"},
-	}, []DNSLookup{{At: at, Nameservers: "secret", Error: "private"}}))
-	_, err = db.Exec("UPDATE pings SET id=100 WHERE id=2")
+	for _, bootID := range []string{"uploaded", "waiting"} {
+		r := fullRound() // with addresses, names and error text that must not be printed
+		r.At, r.BootID = at, bootID
+		must(t, saveRound(db, r))
+	}
+	generation, err := readShardGeneration(db)
 	must(t, err)
 	// Keep good shards useful alongside a broken one. A cursor beyond the
-	// last row is treated as a replay, just as in the uploader.
+	// last row is treated as a replay, just as in the uploader, and so is a
+	// cursor saved for another generation of the file: the older month's
+	// scan is counted though a cursor says it was sent.
 	must(t, os.WriteFile(monthlyPath(dir, at.AddDate(0, -2, 0)), []byte("not a database"), 0600))
 	statePath := filepath.Join(dir, uploadStateFile)
-	state := `{"months":{"scans-2026-11.db":{"ping_id":1,"dns_id":50}},"last_data_upload_at":"2026-11-20T14:41:00Z","deferred":[{"reason":"private"}]}`
+	state := `{"months":{"scans-2026-11.db":{"generation":"` + generation + `","round_id":1,"scan_id":50},"scans-2026-10.db":{"generation":"replaced","scan_id":1}},` +
+		`"last_data_upload_at":"2026-11-20T14:41:00Z","deferred":[{"reason":"private"}]}`
 	must(t, os.WriteFile(statePath, []byte(state), 0600))
 	writeUploadConfig(t, dir, "https://example.invalid", "secret-token")
 	var out strings.Builder
@@ -37,8 +41,7 @@ func TestHealthInventory(t *testing.T) {
 	const want = `bac_measurement_age_min=2
 bac_data_upload_age_min=60
 bac_new_scans=1
-bac_new_pings=1
-bac_new_dns_lookups=1
+bac_new_rounds=1
 bac_deferred_batches=1
 bac_unreadable_dbs=1
 bac_clock_synchronized=1
@@ -72,14 +75,14 @@ func TestHealthMissingAndCorruptTelemetry(t *testing.T) {
 			}
 		}
 	}
-	check("bac_measurement_age_min=-1", "bac_data_upload_age_min=-1", "bac_new_scans=0", "bac_clock_synchronized=0", "bac_cpu_temp_c=-1")
+	check("bac_measurement_age_min=-1", "bac_data_upload_age_min=-1", "bac_new_scans=0", "bac_new_rounds=0", "bac_clock_synchronized=0", "bac_cpu_temp_c=-1")
 	entries, err := os.ReadDir(dir)
 	must(t, err)
 	if len(entries) != 0 {
 		t.Fatalf("health created %v", entries)
 	}
 	must(t, os.WriteFile(monthlyPath(dir, h.now.AddDate(0, -1, 0)), []byte("broken"), 0600))
-	check("bac_new_scans=-1", "bac_unreadable_dbs=1")
+	check("bac_new_scans=-1", "bac_new_rounds=-1", "bac_unreadable_dbs=1")
 	db := testDB(t, monthlyPath(dir, h.now))
 	_, err = save(db, Scan{CompletedAt: h.now.Add(-48 * time.Hour)})
 	must(t, err)
@@ -96,7 +99,8 @@ func TestHealthBounds(t *testing.T) {
 	dir := t.TempDir()
 	db := testDB(t, monthlyPath(dir, h.now))
 	_, err := db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=10000)
-		INSERT INTO scans (started_at, completed_at, version, passed) SELECT '', 'private', '', 0 FROM n`)
+		INSERT INTO scans (started_at, completed_at, clock_synchronized, boot_id, uptime_us, duration_us, version, passed)
+		SELECT '', 'private', 0, '', 0, 0, '', 0 FROM n`)
 	must(t, err)
 	var out strings.Builder
 	runHealth(dir, h, &out)
@@ -115,7 +119,7 @@ func TestHealthDataUploadAgeExcludesHeartbeatsAndErrors(t *testing.T) {
 		if r.URL.Path == "/fail" {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":0,"pings":0,"dns_lookups":0}}`))
+		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
 	writeUploadConfig(t, dir, srv.URL, "secret")

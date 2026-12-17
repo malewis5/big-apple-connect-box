@@ -70,6 +70,12 @@ function outageInfo(
       return { title: labels.ispOutage, dotClass: "bg-red-600" };
     case "dns_outage":
       return { title: labels.dnsOutage, dotClass: "bg-amber-500" };
+    case "link_down":
+      return { title: labels.linkDown, dotClass: "bg-copy" };
+    case "no_route":
+      return { title: labels.noRoute, dotClass: "bg-copy" };
+    case "send_unreachable":
+      return { title: labels.sendUnreachable, dotClass: "bg-copy" };
     case "router_unreachable":
       return { title: labels.routerUnreachable, dotClass: "bg-copy" };
     default:
@@ -184,7 +190,11 @@ export default function MeasurementsPanel({
   const windowButtonLabel = (d: number) =>
     d === 7 ? labels.days7 : d === 14 ? labels.days14 : labels.days30;
 
-  const hasReachability = data.reachability.total_rounds > 0;
+  const { total_rounds, measured_rounds, online_rounds, uptime_pct } =
+    data.reachability;
+  const hasInternetChecks =
+    online_rounds + data.reachability.isp_outage_rounds + data.reachability.dns_outage_rounds > 0;
+  const hasReachability = total_rounds > 0;
   const noData = <span className="text-lg font-medium">{labels.metrics.noDataSpoken}</span>;
 
   return (
@@ -197,8 +207,7 @@ export default function MeasurementsPanel({
         {labels.boxIdLabel} {data.box_id} · {windowButtonLabel(data.window_days)}
       </p>
 
-      {/* 3 scannable numbers */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className={`${PANEL} p-4 sm:p-5`}>
           <p className="text-sm font-medium text-copy">
             {labels.metrics.download}
@@ -236,7 +245,7 @@ export default function MeasurementsPanel({
             {labels.metrics.outages}
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
-            {!hasReachability ? (
+            {!hasInternetChecks ? (
               noData
             ) : ispOutageSecs === 0 ? (
               labels.metrics.noOutages
@@ -245,7 +254,29 @@ export default function MeasurementsPanel({
             )}
           </p>
         </div>
-        <p className="text-sm leading-relaxed text-copy sm:col-span-3">
+        <div className={`${PANEL} p-4 sm:p-5`}>
+          <p className="text-sm font-medium text-copy">{labels.metrics.connectivity}</p>
+          {uptime_pct === null ? (
+            <p className="mt-2 text-lg font-medium">
+              {hasReachability ? labels.metrics.unverified : labels.metrics.noDataSpoken}
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
+                {new Intl.NumberFormat(locale, {
+                  style: "percent",
+                  maximumFractionDigits: 2,
+                }).format(uptime_pct / 100)}
+              </p>
+              <p className="text-sm text-copy">
+                {labels.metrics.checks
+                  .replace("{online}", online_rounds.toLocaleString(locale))
+                  .replace("{measured}", measured_rounds.toLocaleString(locale))}
+              </p>
+            </>
+          )}
+        </div>
+        <p className="text-sm leading-relaxed text-copy sm:col-span-2">
           {labels.metrics.note}
         </p>
       </section>

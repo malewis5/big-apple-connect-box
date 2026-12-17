@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
-	"path/filepath"
 	"reflect"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,6 +23,8 @@ type fakeLookup struct {
 
 // fakeHost is a box with the files, ping failures and DNS answers given.
 type fakeHost struct {
+	mu      sync.Mutex
+	dirs    map[string][]string
 	now     time.Time
 	files   map[string]string
 	pings   map[string]error      // why each address's ping fails; every other address replies
@@ -32,6 +36,8 @@ type fakeHost struct {
 
 // Now moves on a second each time it is asked, as a real clock would.
 func (h *fakeHost) Now() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.calls = append(h.calls, "clock")
 	now := h.now
 	h.now = h.now.Add(time.Second)
@@ -39,6 +45,8 @@ func (h *fakeHost) Now() time.Time {
 }
 
 func (h *fakeHost) ReadFile(path string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.calls = append(h.calls, "read "+path)
 	content, ok := h.files[path]
 	if !ok {
@@ -47,14 +55,37 @@ func (h *fakeHost) ReadFile(path string) (string, error) {
 	return content, nil
 }
 
-// Ping's replies take 283 µs, as the Raspberry Pi's router's did.
-func (h *fakeHost) Ping(target string) (time.Duration, error) {
-	h.pinged = append(h.pinged, target)
-	h.calls = append(h.calls, "ping "+target)
-	return 283 * time.Microsecond, h.pings[target]
+func (h *fakeHost) ReadDir(path string) ([]string, error) {
+	names, ok := h.dirs[path]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return names, nil
+}
+
+func (*fakeHost) InterfaceIPv4(string) ([]netip.Prefix, error) { return nil, fs.ErrNotExist }
+
+func (h *fakeHost) Ping(start time.Time, target ProbeTarget, seq int, timeout time.Duration) Probe {
+	p := Probe{Role: target.Role, Target: target.Address, Sequence: seq, OffsetUS: h.Now().Sub(start).Microseconds()}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pinged = append(h.pinged, target.Address)
+	err := h.pings[target.Address]
+	switch {
+	case err == nil:
+		p.Outcome = ProbeReply
+		p.RTTUS = new(int64(283))
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		p.Outcome = ProbeTimeout
+	default:
+		return probeFailure(p, ProbeSendError, err)
+	}
+	return p
 }
 
 func (h *fakeHost) Lookup(_ context.Context, name string) ([]string, time.Duration, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.calls = append(h.calls, "lookup "+name)
 	res, ok := h.lookups[name]
 	if !ok {
@@ -84,13 +115,16 @@ const routeTable = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMa
 // and a router. Every address it pings replies.
 func piHost() *fakeHost {
 	return &fakeHost{
-		now: time.Date(2026, 11, 20, 15, 41, 0, 0, time.UTC),
+		now:  time.Date(2026, 11, 20, 15, 41, 0, 0, time.UTC),
+		dirs: map[string][]string{"/sys/class/net": {"eth0", "lo"}},
 		files: map[string]string{
 			"/proc/sys/kernel/random/boot_id":    bootIDFile,
 			"/proc/uptime":                       uptimeFile,
 			"/run/systemd/timesync/synchronized": "",
 			"/etc/resolv.conf":                   resolvFile,
 			"/proc/net/route":                    routeTable,
+			"/sys/class/net/eth0/type":           "1\n",
+			"/sys/class/net/eth0/device/uevent":  "DRIVER=genet\n",
 			"/sys/class/net/eth0/uevent":         ethUevent,
 			"/sys/class/net/eth0/speed":          ethSpeed,
 		},
@@ -109,158 +143,48 @@ var (
 	errNotAllowed = os.NewSyscallError("socket", syscall.EACCES)
 )
 
-// Every ping without a reply is saved in one of a fixed set of wordings.
-func TestNoReply(t *testing.T) {
-	for _, c := range []struct {
-		err  error
-		want string
-	}{
-		{errTimeout, "no reply"},
-		{errNoRoute, "network unreachable"},
-		{errRefused, "network unreachable"}, // a route that turns the packet away
-		{errNotAllowed, "ping not run: socket: permission denied"},
-	} {
-		if got := noReply(c.err); got != c.want {
-			t.Errorf("%v: %q, want %q", c.err, got, c.want)
+func TestProbeTargets(t *testing.T) {
+	for _, status := range []ReadStatus{ReadOK, ReadAbsent, ReadUnavailable, ReadError, ReadAmbiguous} {
+		targets := probeTargets(NetworkState{RouteStatus: status})
+		if !reflect.DeepEqual(targets, []ProbeTarget{{TargetCloudflare, "1.1.1.1"}, {TargetGoogle, "8.8.8.8"}}) {
+			t.Errorf("%s: unexpected targets %v", status, targets)
 		}
 	}
 }
 
-// A round pings the router and two internet addresses. Every ping carries
-// the same reading of the clock, the boot id and the uptime, taken once when
-// the round began.
-func TestPingRound(t *testing.T) {
-	host := piHost()
-	host.pings = map[string]error{"1.1.1.1": errTimeout}
-	began := host.now
+type outageHost struct{ *fakeHost }
 
-	pings, err := pingRound(host, roundStamp(host))
-	must(t, err)
-
-	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version}
-	router, one, eight := round, round, round
-	router.Target, router.Received, router.RTT = "192.168.0.1", 1, new(0.283)
-	one.Target, one.Output = "1.1.1.1", "no reply"
-	eight.Target, eight.Received, eight.RTT = "8.8.8.8", 1, new(0.283)
-	if want := []Ping{router, one, eight}; !reflect.DeepEqual(pings, want) {
-		t.Errorf("pings:\n got  %+v\n want %+v", pings, want)
-	}
-	// The box's state is read once, before anything is pinged. Whether the
-	// clock has been set is read before the clock itself: read the other way
-	// round, a clock set between the two would be saved wrong and marked right.
-	want := []string{
-		"read /run/systemd/timesync/synchronized", "clock",
-		"read /proc/sys/kernel/random/boot_id", "read /proc/uptime",
-		"read /proc/net/route", "ping 192.168.0.1", "ping 1.1.1.1", "ping 8.8.8.8",
-	}
-	if !reflect.DeepEqual(host.calls, want) {
-		t.Errorf("asked of the box:\n got  %q\n want %q", host.calls, want)
-	}
+func (h outageHost) Now() time.Time { return time.Now() }
+func (h outageHost) Ping(start time.Time, target ProbeTarget, seq int, timeout time.Duration) Probe {
+	offset := time.Since(start)
+	time.Sleep(timeout)
+	return Probe{Role: target.Role, Target: target.Address, Sequence: seq, OffsetUS: offset.Microseconds(), Outcome: ProbeTimeout}
 }
 
-// With no route there is no router to ping. The two internet addresses are
-// still pinged, and why they can't be is kept.
-func TestPingRoundNoRoute(t *testing.T) {
-	host := piHost()
-	host.pings = map[string]error{"1.1.1.1": errNoRoute, "8.8.8.8": errNoRoute}
-	delete(host.files, "/proc/net/route")
-	began := host.now
-
-	pings, err := pingRound(host, roundStamp(host))
-	must(t, err)
-
-	round := Ping{At: began, ClockSynchronized: true, BootID: testBootID, Uptime: testUptime, Version: version, Output: "network unreachable"}
-	one, eight := round, round
-	one.Target, eight.Target = "1.1.1.1", "8.8.8.8"
-	if want := []Ping{one, eight}; !reflect.DeepEqual(pings, want) {
-		t.Errorf("pings:\n got  %+v\n want %+v", pings, want)
-	}
-}
-
-// Until the time service has set the clock, a round says so. It does not
-// wait.
-func TestPingRoundClockNotSynchronized(t *testing.T) {
-	host := piHost()
-	delete(host.files, "/run/systemd/timesync/synchronized")
-
-	pings, err := pingRound(host, roundStamp(host))
-	must(t, err)
-	if len(pings) != 3 {
-		t.Fatalf("%d pings, want 3", len(pings))
-	}
-	for _, p := range pings {
-		if p.ClockSynchronized {
-			t.Errorf("%s: clock synchronized, want not", p.Target)
+func TestProbeBurstOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		targets := probeTargets(NetworkState{RouteStatus: ReadOK, Gateway: new("192.168.0.1")})
+		got := probeBurst(outageHost{piHost()}, start, targets, probesPerTarget, probeInterval, probeTimeout)
+		if len(got) != 15 || time.Since(start) != 4*time.Second {
+			t.Fatalf("%d pings in %s", len(got), time.Since(start))
 		}
-	}
-}
-
-// A round that can't read the boot id or the uptime pings nothing: its rows
-// could not be placed in time.
-func TestPingRoundUnreadableBox(t *testing.T) {
-	for _, missing := range []string{"/proc/sys/kernel/random/boot_id", "/proc/uptime"} {
-		host := piHost()
-		delete(host.files, missing)
-		pings, err := pingRound(host, roundStamp(host))
-		if err == nil || len(pings) != 0 || len(host.pinged) != 0 {
-			t.Errorf("without %s: %d pings, pinged %q, error %v; want an error and nothing pinged", missing, len(pings), host.pinged, err)
+		for i, p := range got {
+			if p.Role != targets[i%3].Role || p.Sequence != i/3+1 || p.OffsetUS != int64(i/3)*500000 || p.Outcome != ProbeTimeout || p.RTTUS != nil {
+				t.Errorf("attempt %d: %+v", i, p)
+			}
 		}
-	}
+	})
 }
 
-// A run saves its round of pings and DNS lookups. Pings that got no reply or
-// lookups that failed are what it is there to record, so they are not an error.
-func TestRunPings(t *testing.T) {
-	dir := t.TempDir()
-	path := monthlyPath(dir, piHost().now)
-	host := piHost()
-	host.pings = map[string]error{"1.1.1.1": errTimeout, "8.8.8.8": errNoRoute}
-	host.lookups["google.com"] = fakeLookup{err: errors.New("i/o timeout")}
-
-	if err := runPings(dir, host); err != nil {
-		t.Errorf("error %v, want none", err)
-	}
-
-	db := testDB(t, path)
-	wantPings := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", int64(1), 0.283, nil},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "1.1.1.1", int64(0), nil, "no reply"},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "8.8.8.8", int64(0), nil, "network unreachable"},
-	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, output FROM pings ORDER BY id`); !reflect.DeepEqual(got, wantPings) {
-		t.Errorf("saved pings:\n got  %v\n want %v", got, wantPings)
-	}
-	wantDNS := [][]any{
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "cloudflare.com", int64(1), 4.2, nil},
-		{"2026-11-20T15:41:00.000Z", int64(1), testBootID, testUptime, version, "192.168.0.1", "google.com", int64(0), nil, "i/o timeout"},
-	}
-	if got := readRows(t, db, `SELECT at, clock_synchronized, boot_id, uptime, version, nameservers, name, resolved, rtt_ms, error FROM dns_lookups ORDER BY id`); !reflect.DeepEqual(got, wantDNS) {
-		t.Errorf("saved dns:\n got  %v\n want %v", got, wantDNS)
-	}
-}
-
-// When the database can't be opened there is nowhere to save a round, so
-// nothing is pinged.
-func TestRunPingsCannotOpenDatabase(t *testing.T) {
-	host := piHost()
-	err := runPings(filepath.Join(t.TempDir(), "missing", "scans.db"), host)
-	if err == nil || len(host.pinged) != 0 {
-		t.Errorf("error %v, pinged %q: want an error and nothing pinged", err, host.pinged)
-	}
-}
-
-// A round that can't be placed in time is an error, and saves nothing.
-func TestRunPingsUnreadableBox(t *testing.T) {
-	dir := t.TempDir()
-	path := monthlyPath(dir, piHost().now)
-	host := piHost()
-	delete(host.files, "/proc/uptime")
-
-	if err := runPings(dir, host); err == nil {
-		t.Error("no error, want one")
-	}
-	db := testDB(t, path)
-	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
-		t.Errorf("%d pings saved, want none", n)
-	}
+func TestStartProbes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		stop := startProbes(outageHost{piHost()}, start, probeTargets(NetworkState{}), time.Second, probeTimeout)
+		time.Sleep(2500 * time.Millisecond)
+		got := stop()
+		if len(got) != 6 || got[5].Sequence != 3 || time.Since(start) != 4*time.Second {
+			t.Fatalf("stop: %v in %s", got, time.Since(start))
+		}
+	})
 }
