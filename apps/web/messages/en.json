@@ -208,28 +208,10 @@
   },
   "NotFound": {
     "metaTitle": "Page not found",
-    "eyebrow": "Page not found",
-    "title": "We can't find that page.",
-    "back": "Back to the home page",
-    "otherPages": "Other pages",
-    "check": {
-      "title": "What happened",
-      "done": "404",
-      "internet": {
-        "label": "Your browser",
-        "value": "Page loaded",
-        "note": "You can see this message. It isn’t a test of your connection."
-      },
-      "site": {
-        "label": "This website",
-        "value": "Responded",
-        "note": "Check the address or try the home page."
-      },
-      "page": {
-        "label": "This page",
-        "value": "Not here"
-      }
-    }
+    "eyebrow": "Error 404",
+    "title": "Page not found",
+    "body": "You reached our website. This error means there’s no page at this address, not that your internet is down.",
+    "back": "Back to the home page"
   },
   "WhenToUse": {
     "recommend": {

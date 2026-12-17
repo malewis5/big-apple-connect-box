@@ -24,8 +24,6 @@ export const EYEBROW_PILL = "inline-flex rounded-full bg-mint px-3 py-1 text-sm 
 const DARK_FOCUS = "focus-visible:shadow-none focus-visible:outline-offset-4 focus-visible:outline-sun forced-colors:focus-visible:outline-[Highlight]";
 export const TEXT_LINK_DARK = `${DARK_FOCUS} font-medium text-white underline decoration-white/60 underline-offset-4 hover:text-sun hover:decoration-current`;
 
-export const NAV_LINK = "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-ink hover:underline";
-
 export const BUTTON_PRIMARY = "inline-flex min-h-12 max-w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-ink px-6 py-3 text-center text-base font-semibold text-white transition-colors hover:bg-emerald-950 data-disabled:cursor-wait data-disabled:opacity-75 data-pending:cursor-wait";
 export const BUTTON_PRIMARY_COMPACT = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-ink px-4 py-2 text-center text-sm font-semibold text-white transition-colors hover:bg-emerald-950 data-disabled:cursor-wait data-disabled:opacity-75 data-pending:cursor-wait";
 export const BUTTON_SECONDARY = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-ink/25 bg-white px-4 py-2 text-center text-sm font-semibold text-ink transition-colors hover:bg-mint/60 data-disabled:opacity-50 data-pending:cursor-wait";

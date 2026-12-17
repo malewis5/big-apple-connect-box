@@ -229,16 +229,7 @@ async function load(locale: string) {
       eyebrow: t("NotFound.eyebrow"),
       title: t("NotFound.title"),
       back: t("NotFound.back"),
-      otherPages: t("NotFound.otherPages"),
-      check: {
-        title: t("NotFound.check.title"),
-        done: t("NotFound.check.done"),
-        rows: [
-          { label: t("NotFound.check.internet.label"), value: t("NotFound.check.internet.value"), note: t("NotFound.check.internet.note"), ok: true },
-          { label: t("NotFound.check.site.label"), value: t("NotFound.check.site.value"), note: t("NotFound.check.site.note"), ok: true },
-          { label: t("NotFound.check.page.label"), value: t("NotFound.check.page.value"), note: "", ok: false },
-        ],
-      },
+      body: t("NotFound.body"),
     },
     whenToUse: {
       recommend: list("WhenToUse.recommend", (_, k) => t(k)),
