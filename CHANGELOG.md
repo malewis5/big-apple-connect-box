@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.7](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.6...v0.2.7) (2026-12-17)
+
+
+### Features
+
+* **box:** collect wired diagnostics and report observed connectivity ([#176](https://github.com/malewis5/big-apple-connect-box/issues/176)) ([4c08650](https://github.com/malewis5/big-apple-connect-box/commit/4c08650ae7dfc3b9ce42d4b16e0953def42873dd))
+
 ## [0.2.6](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.5...v0.2.6) (2026-12-16)
 
 
