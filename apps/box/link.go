@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"io/fs"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -52,19 +51,14 @@ func parseDevtype(uevent string) string {
 // no DEVTYPE in uevent (excluding wlan, wwan, bridge, vlan, etc.), and no
 // wireless sysfs directory.
 func findWiredInterface(h host) (ReadStatus, string) {
-	names, err := readDirNames(h, sysClassNetPath)
+	names, err := h.ReadDir(strings.TrimSuffix(sysClassNetPath, "/"))
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return ReadUnavailable, ""
-		}
-		return ReadError, ""
+		return readFailure(err), ""
 	}
-	sorted := slices.Clone(names)
-	slices.Sort(sorted)
 
 	var candidates []string
 	var readErr bool
-	for _, name := range sorted {
+	for _, name := range names {
 		if name == "" || name == "lo" || strings.Contains(name, "/") || name == "." || name == ".." {
 			continue
 		}
@@ -101,7 +95,7 @@ func findWiredInterface(h host) (ReadStatus, string) {
 			continue
 		}
 
-		if _, err := readDirNames(h, dev+"/wireless"); err == nil {
+		if _, err := h.ReadDir(dev + "/wireless"); err == nil {
 			continue
 		}
 
@@ -123,89 +117,58 @@ func findWiredInterface(h host) (ReadStatus, string) {
 
 func readWiredLink(h host, iface string, ns *NetworkState) {
 	dev := sysClassNetPath + iface
-	var anyOK, anyNonNotExistErr bool
-	recordErr := func(err error) {
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			anyNonNotExistErr = true
+	// A partial snapshot is still useful. Missing or invalid fields stay nil.
+	status := ReadUnavailable
+	read := func(name string) (string, bool) {
+		raw, err := h.ReadFile(dev + "/" + name)
+		if err != nil && readFailure(err) == ReadError {
+			status = ReadError
 		}
+		return strings.TrimSpace(raw), err == nil
 	}
-
-	if raw, err := h.ReadFile(dev + "/carrier"); err == nil {
-		switch strings.TrimSpace(raw) {
-		case "0":
-			ns.Carrier = new(false)
-			anyOK = true
-		case "1":
-			ns.Carrier = new(true)
-			anyOK = true
+	if raw, ok := read("carrier"); ok {
+		switch raw {
+		case "0", "1":
+			ns.Carrier = new(raw == "1")
 		default:
-			anyNonNotExistErr = true
+			status = ReadError
 		}
-	} else {
-		recordErr(err)
 	}
-
-	if raw, err := h.ReadFile(dev + "/operstate"); err == nil {
-		if state := normalizeOperState(raw); state != "" {
-			ns.OperState = text(state)
-			anyOK = true
+	if raw, ok := read("operstate"); ok {
+		ns.OperState = text(normalizeOperState(raw))
+	}
+	if raw, ok := read("duplex"); ok {
+		ns.Duplex = text(normalizeDuplex(raw))
+	}
+	if raw, ok := read("carrier_changes"); ok {
+		if v, err := parseNonNegInt64(raw); err == nil {
+			ns.CarrierChanges = new(v)
+		} else {
+			status = ReadError
 		}
-	} else {
-		recordErr(err)
 	}
-
-	if raw, err := h.ReadFile(dev + "/speed"); err == nil {
-		if mbps, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
-			anyOK = true
+	if raw, ok := read("mtu"); ok {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			ns.MTU = new(v)
+		} else {
+			status = ReadError
+		}
+	}
+	if raw, ok := read("speed"); ok {
+		if mbps, err := strconv.Atoi(raw); err != nil {
+			status = ReadError
+		} else {
+			// Linux reports -1 for an unknown speed on a readable link.
+			status = ReadOK
 			if mbps > 0 {
 				ns.SpeedMbps = new(mbps)
 			}
-		} else {
-			anyNonNotExistErr = true
 		}
-	} else {
-		recordErr(err)
 	}
-
-	if raw, err := h.ReadFile(dev + "/duplex"); err == nil {
-		if d := normalizeDuplex(raw); d != "" {
-			ns.Duplex = text(d)
-			anyOK = true
-		}
-	} else {
-		recordErr(err)
+	if ns.Carrier != nil || ns.OperState != nil || ns.Duplex != nil || ns.CarrierChanges != nil || ns.MTU != nil {
+		status = ReadOK
 	}
-
-	if raw, err := h.ReadFile(dev + "/carrier_changes"); err == nil {
-		if v, err := parseNonNegInt64(raw); err == nil {
-			ns.CarrierChanges = new(v)
-			anyOK = true
-		} else {
-			anyNonNotExistErr = true
-		}
-	} else {
-		recordErr(err)
-	}
-
-	if raw, err := h.ReadFile(dev + "/mtu"); err == nil {
-		if v, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && v > 0 {
-			ns.MTU = new(v)
-			anyOK = true
-		} else {
-			anyNonNotExistErr = true
-		}
-	} else {
-		recordErr(err)
-	}
-
-	switch {
-	case anyOK:
-		ns.LinkStatus = ReadOK
-	case anyNonNotExistErr:
-		ns.LinkStatus = ReadError
-	default:
-		ns.LinkStatus = ReadUnavailable
-	}
+	ns.LinkStatus = status
 }
 
 func readWiredCounters(h host, iface string, ns *NetworkState) {

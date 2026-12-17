@@ -23,6 +23,7 @@ type host interface {
 	Now() time.Time
 	ReadFile(path string) (string, error)
 	ReadDir(path string) ([]string, error)
+	InterfaceIPv4(iface string) ([]netip.Prefix, error)
 	Ping(start time.Time, target ProbeTarget, seq int, timeout time.Duration) Probe
 	Lookup(ctx context.Context, name string) (addrs []string, elapsed time.Duration, err error)
 }
@@ -46,13 +47,12 @@ func (system) ReadDir(path string) ([]string, error) {
 	return names, nil
 }
 
-func readDirNames(h host, path string) ([]string, error) {
-	trimmed := strings.TrimSuffix(path, "/")
-	names, err := h.ReadDir(trimmed)
-	if err != nil && trimmed != path && errors.Is(err, fs.ErrNotExist) {
-		return h.ReadDir(path)
+// A missing kernel file means the metric is unavailable, not zero.
+func readFailure(err error) ReadStatus {
+	if errors.Is(err, fs.ErrNotExist) {
+		return ReadUnavailable
 	}
-	return names, err
+	return ReadError
 }
 
 func parseNonNegInt64(raw string) (int64, error) {

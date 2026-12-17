@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"reflect"
 	"sync"
@@ -61,6 +62,8 @@ func (h *fakeHost) ReadDir(path string) ([]string, error) {
 	}
 	return names, nil
 }
+
+func (*fakeHost) InterfaceIPv4(string) ([]netip.Prefix, error) { return nil, fs.ErrNotExist }
 
 func (h *fakeHost) Ping(start time.Time, target ProbeTarget, seq int, timeout time.Duration) Probe {
 	p := Probe{Role: target.Role, Target: target.Address, Sequence: seq, OffsetUS: h.Now().Sub(start).Microseconds()}

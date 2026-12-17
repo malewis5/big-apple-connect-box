@@ -420,12 +420,11 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		return true
 	}
 
-	scans, err := loadScans(db, cursor.ScanID, math.MaxInt64, maxScansPerBatch, false)
+	scans, err := loadScans(db, cursor.ScanID, math.MaxInt64, maxScansPerBatch)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
-	for _, s := range scans {
-		w := wireScanOf(s)
+	for _, w := range scans {
 		n, err := encodedSize(w)
 		if err != nil {
 			return wireBatch{}, cursor, false, err
@@ -434,15 +433,14 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 			break
 		}
 		batch.Scans = append(batch.Scans, w)
-		next.ScanID = s.ID
+		next.ScanID = w.id
 	}
 
 	rounds, err := loadRounds(db, cursor.RoundID, math.MaxInt64, maxRoundsPerBatch)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
-	for _, r := range rounds {
-		w := wireStoredRoundOf(r)
+	for _, w := range rounds {
 		n, err := encodedSize(w)
 		if err != nil {
 			return wireBatch{}, cursor, false, err
@@ -451,7 +449,7 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 			break
 		}
 		batch.Rounds = append(batch.Rounds, w)
-		next.RoundID = r.ID
+		next.RoundID = w.id
 	}
 
 	return batch, next, len(batch.Scans)+len(batch.Rounds) > 0, nil

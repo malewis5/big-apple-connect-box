@@ -316,36 +316,6 @@ func wireNetworkOf(n *NetworkState) *wireNetwork {
 	}
 }
 
-// wireRoundOf is a round as it leaves the box. Children are never nil, so an
-// empty list is sent as [] and not as null.
-func wireRoundOf(r Round) wireRound {
-	w := wireRound{
-		BootID:            r.BootID,
-		UptimeUS:          r.UptimeUS,
-		At:                r.At.UTC().Format(timeFormat),
-		ClockSynchronized: r.ClockSynchronized,
-		Version:           r.Version,
-		DurationUS:        r.DurationUS,
-		ProbeCount:        r.ProbeCount,
-		ProbeIntervalUS:   r.ProbeIntervalUS,
-		ProbeTimeoutUS:    r.ProbeTimeoutUS,
-		Network:           wireNetworkOf(r.Network),
-		Probes:            []wireProbe{},
-		Lookups:           []wireLookup{},
-	}
-	for _, p := range r.Probes {
-		if wp, ok := wireProbeOf(p); ok {
-			w.Probes = append(w.Probes, wp)
-		}
-	}
-	for _, l := range r.Lookups {
-		if wl, ok := wireLookupOf(l); ok {
-			w.Lookups = append(w.Lookups, wl)
-		}
-	}
-	return w
-}
-
 func wirePhaseOf(p ScanPhase) (wirePhase, bool) {
 	if p.Direction != DirectionDownload && p.Direction != DirectionUpload {
 		return wirePhase{}, false
@@ -373,56 +343,6 @@ func wireLatencyProbeOf(p LatencyProbe) (wireLatencyProbe, bool) {
 		return wireLatencyProbe{}, false
 	}
 	return wireLatencyProbe{Phase: string(p.Phase), wireProbe: wp}, true
-}
-
-// wireEvidenceOf fills a scan's nested evidence and its place in the boot.
-// The caller sets the summary, times and link fields.
-func wireEvidenceOf(w *wireScan, e ScanEvidence) {
-	w.BootID = e.BootID
-	w.UptimeUS = e.UptimeUS
-	w.ClockSynchronized = e.ClockSynchronized
-	w.DurationUS = e.DurationUS
-	w.Network = wireNetworkOf(e.Network)
-	w.Phases = []wirePhase{}
-	w.Latency = []wireLatencyProbe{}
-	for _, p := range e.Phases {
-		if wp, ok := wirePhaseOf(p); ok {
-			w.Phases = append(w.Phases, wp)
-		}
-	}
-	for _, p := range e.Latency {
-		if wp, ok := wireLatencyProbeOf(p); ok {
-			w.Latency = append(w.Latency, wp)
-		}
-	}
-}
-
-func wireStoredRoundOf(r storedRound) wireRound {
-	w := wireRoundOf(r.Round)
-	w.id = r.ID
-	return w
-}
-
-// wireScanOf is a scan as it leaves the box: M-Lab's numbers, the link's
-// type and speed, and the evidence, without the server, the addresses, the
-// test ids, the error or the samples.
-func wireScanOf(s storedScan) wireScan {
-	w := wireScan{
-		id:                     s.ID,
-		StartedAt:              s.StartedAt.UTC().Format(timeFormat),
-		CompletedAt:            s.CompletedAt.UTC().Format(timeFormat),
-		Version:                s.Version,
-		Passed:                 s.Passed,
-		DownloadThroughput:     wireMetric(s.DownloadThroughput),
-		DownloadLatency:        wireMetric(s.DownloadLatency),
-		DownloadRetransmission: wireMetric(s.DownloadRetransmission),
-		UploadThroughput:       wireMetric(s.UploadThroughput),
-		UploadLatency:          wireMetric(s.UploadLatency),
-		LinkType:               wireLinkType(s.Type),
-		LinkSpeedMbps:          wireLinkSpeed(s.SpeedMbps),
-	}
-	wireEvidenceOf(&w, s.ScanEvidence)
-	return w
 }
 
 // wireMetric is null for a number JSON cannot carry or the server refuses.

@@ -2,8 +2,7 @@ package main
 
 import (
 	"encoding/binary"
-	"errors"
-	"io/fs"
+
 	"net/netip"
 	"strconv"
 	"strings"
@@ -12,19 +11,6 @@ import (
 
 // The kernel's table of IPv4 routes, one to a line.
 const routePath = "/proc/net/route"
-
-// ipv4AddrReader is an optional capability on host for injecting interface IPv4
-// prefixes in tests without touching live network interfaces.
-type ipv4AddrReader interface {
-	InterfaceIPv4(iface string) ([]netip.Prefix, error)
-}
-
-func readInterfaceIPv4(h host, iface string) ([]netip.Prefix, error) {
-	if ar, ok := h.(ipv4AddrReader); ok {
-		return ar.InterfaceIPv4(iface)
-	}
-	return nil, fs.ErrNotExist
-}
 
 // readNetworkState takes one route-independent snapshot of the wired Ethernet
 // interface, its link state and cumulative counters, its IPv4 address, and the
@@ -70,13 +56,9 @@ func readNetworkState(h host, start time.Time) NetworkState {
 }
 
 func readWiredAddress(h host, iface string, ns *NetworkState) {
-	prefixes, err := readInterfaceIPv4(h, iface)
+	prefixes, err := h.InterfaceIPv4(iface)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			ns.AddressStatus = ReadUnavailable
-		} else {
-			ns.AddressStatus = ReadError
-		}
+		ns.AddressStatus = readFailure(err)
 		return
 	}
 
@@ -109,36 +91,14 @@ func readWiredAddress(h host, iface string, ns *NetworkState) {
 	}
 }
 
-// defaultRoute reads the box's default route from the kernel's routing
-// table, whose addresses are hex in the box's own byte order:
-//
-//	Iface  Destination  Gateway   Flags  RefCnt  Use  Metric  Mask      ...
-//	eth0   00000000     0100A8C0  0003   0       0    100     00000000  ...
-//
-// The default route is the one to every address: Destination and Mask are
-// both zero. With several, the kernel uses the lowest Metric. A route that
-// only turns packets away has "*" for its interface, and is passed over.
-// router is "" when the route has no gateway, which the kernel prints as
-// zero. Both are "" when there is no default route or the table can't be
-// read.
-func defaultRoute(h host) (router, iface string) {
-	status, iface, router, _ := readDefaultRoute(h)
-	if status != ReadOK {
-		return "", ""
-	}
-	return router, iface
-}
-
 // readDefaultRoute parses /proc/net/route and distinguishes a missing route
 // table, an unreadable or malformed table, a table with no default route, and
 // a default route with or without a gateway.
+// Among default routes, prefer the lowest metric. Gateway hex is native endian.
 func readDefaultRoute(h host) (status ReadStatus, iface, gateway string, hasGateway bool) {
 	table, err := h.ReadFile(routePath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return ReadUnavailable, "", "", false
-		}
-		return ReadError, "", "", false
+		return readFailure(err), "", "", false
 	}
 	var (
 		found    bool

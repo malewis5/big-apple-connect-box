@@ -38,21 +38,15 @@ func (d deferredBatch) read(dir string) (wireBatch, error) {
 	defer db.Close()
 	b := wireBatch{Schema: wireSchema, AppVersion: version}
 	if d.Scans.First > 0 {
-		scans, err := loadScans(db, d.Scans.First-1, d.Scans.Last, maxScansPerBatch, false)
+		b.Scans, err = loadScans(db, d.Scans.First-1, d.Scans.Last, maxScansPerBatch)
 		if err != nil {
 			return wireBatch{}, err
-		}
-		for _, s := range scans {
-			b.Scans = append(b.Scans, wireScanOf(s))
 		}
 	}
 	if d.Rounds.First > 0 {
-		rounds, err := loadRounds(db, d.Rounds.First-1, d.Rounds.Last, maxRoundsPerBatch)
+		b.Rounds, err = loadRounds(db, d.Rounds.First-1, d.Rounds.Last, maxRoundsPerBatch)
 		if err != nil {
 			return wireBatch{}, err
-		}
-		for _, r := range rounds {
-			b.Rounds = append(b.Rounds, wireStoredRoundOf(r))
 		}
 	}
 	return b, nil

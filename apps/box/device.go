@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,11 +34,7 @@ func readDeviceHealth(h host, start time.Time) DeviceHealth {
 func readCPUTemp(h host, dh *DeviceHealth) {
 	raw, err := h.ReadFile(cpuTemperaturePath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			dh.TempStatus = ReadUnavailable
-		} else {
-			dh.TempStatus = ReadError
-		}
+		dh.TempStatus = readFailure(err)
 		return
 	}
 	milli, err := strconv.Atoi(strings.TrimSpace(raw))
@@ -54,11 +49,7 @@ func readCPUTemp(h host, dh *DeviceHealth) {
 func readLoad1(h host, dh *DeviceHealth) {
 	raw, err := h.ReadFile(loadAvgPath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			dh.LoadStatus = ReadUnavailable
-		} else {
-			dh.LoadStatus = ReadError
-		}
+		dh.LoadStatus = readFailure(err)
 		return
 	}
 	fields := strings.Fields(raw)
@@ -78,11 +69,7 @@ func readLoad1(h host, dh *DeviceHealth) {
 func readMemAvailable(h host, dh *DeviceHealth) {
 	raw, err := h.ReadFile(memInfoPath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			dh.MemoryStatus = ReadUnavailable
-		} else {
-			dh.MemoryStatus = ReadError
-		}
+		dh.MemoryStatus = readFailure(err)
 		return
 	}
 	for line := range strings.SplitSeq(raw, "\n") {
@@ -112,21 +99,15 @@ func readMemAvailable(h host, dh *DeviceHealth) {
 // bit is not the full firmware throttling mask and needs no device nodes or
 // external commands.
 func readPowerAlarm(h host, dh *DeviceHealth) {
-	entries, err := readDirNames(h, hwmonPath)
+	entries, err := h.ReadDir(strings.TrimSuffix(hwmonPath, "/"))
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			dh.PowerStatus = ReadUnavailable
-		} else {
-			dh.PowerStatus = ReadError
-		}
+		dh.PowerStatus = readFailure(err)
 		return
 	}
-	sorted := slices.Clone(entries)
-	slices.Sort(sorted)
 
 	var matches []string
 	var nameReadErr bool
-	for _, name := range sorted {
+	for _, name := range entries {
 		if name == "" || strings.Contains(name, "/") || name == "." || name == ".." {
 			continue
 		}

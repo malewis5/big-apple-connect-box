@@ -162,7 +162,7 @@ func TestDefaultRoute(t *testing.T) {
 		{"not a routing table", "eth0 00000000 router 0003 0 0 100 00000000\n", "", ""},
 		{"no table", "", "", ""},
 	} {
-		router, iface := defaultRoute(&fakeHost{files: map[string]string{"/proc/net/route": c.table}})
+		_, iface, router, _ := readDefaultRoute(&fakeHost{files: map[string]string{"/proc/net/route": c.table}})
 		if router != c.wantRouter || iface != c.wantIface {
 			t.Errorf("%s: (%q, %q), want (%q, %q)", c.name, router, iface, c.wantRouter, c.wantIface)
 		}
@@ -285,10 +285,10 @@ func TestReadNetworkStateAddressSelection(t *testing.T) {
 	})
 }
 
-func TestWiredAddressWithoutReader(t *testing.T) {
+func TestWiredAddressUnavailable(t *testing.T) {
 	var ns NetworkState
 	readWiredAddress(&fakeHost{}, "eth0", &ns)
 	if ns.AddressStatus != ReadUnavailable || ns.IPv4 != nil || ns.PrefixLen != nil {
-		t.Fatalf("host without IPv4 capability: %+v", ns)
+		t.Fatalf("unavailable IPv4 address source: %+v", ns)
 	}
 }

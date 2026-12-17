@@ -149,10 +149,7 @@ func failedScan() Scan {
 	}
 }
 
-// A round is read back exactly as it was saved, whatever its packets came
-// to: a reply, a timeout, a packet the kernel refused, and one for which no
-// socket could be opened are four different things afterwards.
-func TestRoundRoundtrip(t *testing.T) {
+func TestUploadRoundRange(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	full := fullRound()
@@ -171,14 +168,6 @@ func TestRoundRoundtrip(t *testing.T) {
 		must(t, saveRound(db, r))
 	}
 
-	got, err := loadRounds(db, 0, 1<<62, 10)
-	must(t, err)
-	full.At = full.At.UTC()
-	want := []storedRound{{1, full}, {2, bare}, {3, empty}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("rounds:\n got  %+v\n want %+v", got, want)
-	}
-
 	// The range is over afterID and at most throughID; the limit cuts it short.
 	for _, c := range []struct {
 		after, through int64
@@ -195,9 +184,9 @@ func TestRoundRoundtrip(t *testing.T) {
 		must(t, err)
 		var ids []int64
 		for _, r := range rounds {
-			ids = append(ids, r.ID)
-			if r.ID == 2 && !reflect.DeepEqual(r.Round, bare) {
-				t.Errorf("round 2 read with another's children: %+v", r.Round)
+			ids = append(ids, r.id)
+			if r.id == 2 && (len(r.Probes) != 1 || r.Probes[0].Outcome != "send_error" || r.Network != nil || len(r.Lookups) != 0) {
+				t.Errorf("round 2 read with another's children: %+v", r)
 			}
 		}
 		if !reflect.DeepEqual(ids, c.want) {
@@ -207,8 +196,7 @@ func TestRoundRoundtrip(t *testing.T) {
 }
 
 // Every column of a round and its children holds the field it is named
-// for. Reading back through loadRounds alone would not show two columns
-// swapped the same way in both directions.
+// for, including the local-only fields deliberately omitted by the uploader.
 func TestRoundColumns(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 	must(t, saveRound(db, fullRound()))
@@ -251,36 +239,26 @@ func TestRoundColumns(t *testing.T) {
 	}
 }
 
-// A scan is read back exactly as it was saved, failed or not, and its
-// samples only when they are asked for.
-func TestScanRoundtrip(t *testing.T) {
+// Uploads must not require access to local-only diagnostics. Exercise the
+// same bounded range used for a retry, excluding adjacent scans on both sides.
+func TestUploadProjection(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
-
-	full, failed := fullScan(), failedScan()
-	for i, scan := range []Scan{full, failed} {
-		id, err := save(db, scan)
+	must(t, saveRound(db, fullRound()))
+	for _, scan := range []Scan{fullScan(), failedScan(), fullScan()} {
+		_, err := save(db, scan)
 		must(t, err)
-		if id != int64(i+1) {
-			t.Errorf("scan %d saved as %d", i+1, id)
-		}
 	}
-	full.StartedAt, full.CompletedAt = full.StartedAt.UTC(), full.CompletedAt.UTC()
-
-	got, err := loadScans(db, 0, 1<<62, 10, true)
+	_, err := db.Exec(`DROP TABLE device_health; DROP TABLE scan_samples`)
 	must(t, err)
-	if want := []storedScan{{1, full}, {2, failed}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("scans:\n got  %+v\n want %+v", got, want)
-	}
-
-	// Without its samples, a scan is otherwise the same.
-	got, err = loadScans(db, 0, 1, 10, false)
+	rounds, err := loadRounds(db, 0, 1, 1)
 	must(t, err)
-	full.Samples = nil
-	if want := []storedScan{{1, full}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("scan without samples:\n got  %+v\n want %+v", got, want)
+	if len(rounds) != 1 || len(rounds[0].Probes) != 6 {
+		t.Fatalf("unexpected rounds: %+v", rounds)
 	}
-	if got, err := loadScans(db, 2, 99, 10, true); err != nil || got != nil {
-		t.Errorf("scans over 2: %v, %v, want none", got, err)
+	scans, err := loadScans(db, 1, 3, 1)
+	must(t, err)
+	if len(scans) != 1 || scans[0].id != 2 || scans[0].Passed || scans[0].Network != nil || len(scans[0].Latency) != 1 || len(scans[0].Phases) != 2 {
+		t.Fatalf("wrong scan or children: %+v", scans)
 	}
 }
 
@@ -353,9 +331,9 @@ func TestDetailIsCut(t *testing.T) {
 	r := Round{Probes: []Probe{{Role: TargetGoogle, Target: "8.8.8.8", Sequence: 1, Outcome: ProbeUnknown,
 		Detail: strings.Repeat("é", maxDetailBytes) + "\xff"}}}
 	must(t, saveRound(db, r))
-	got, err := loadRounds(db, 0, 1, 1)
-	must(t, err)
-	if d := got[0].Probes[0].Detail; d != strings.Repeat("é", maxDetailBytes/2) {
+	var d string
+	must(t, db.QueryRow(`SELECT detail FROM pings`).Scan(&d))
+	if d != strings.Repeat("é", maxDetailBytes/2) {
 		t.Errorf("detail is %d bytes: %q", len(d), d)
 	}
 }
