@@ -223,6 +223,25 @@ CREATE TABLE device_health (
 -- One random id for this file, which tells it from a file that later
 -- replaces it under the same name.
 CREATE TABLE shard_generation AS SELECT hex(randomblob(16)) AS id;
+` + httpsSchema
+
+// An optional child, not a change to the required v1 tables. The first
+// round with HTTPS data also creates it in an existing monthly database.
+const httpsSchema = `
+CREATE TABLE IF NOT EXISTS https_checks (
+	round_id      INTEGER NOT NULL REFERENCES rounds(id),
+	target        TEXT NOT NULL CHECK (target IN ('cloudflare', 'google')),
+	offset_us     INTEGER NOT NULL CHECK (offset_us >= 0),
+	duration_us   INTEGER NOT NULL CHECK (duration_us >= 0),
+	dns_us        INTEGER CHECK (dns_us BETWEEN 0 AND duration_us),
+	tcp_us        INTEGER CHECK (tcp_us BETWEEN 0 AND duration_us),
+	tls_us        INTEGER CHECK (tls_us BETWEEN 0 AND duration_us),
+	ttfb_us       INTEGER CHECK (ttfb_us BETWEEN 0 AND duration_us),
+	status        INTEGER CHECK (status BETWEEN 100 AND 599),
+	failure_stage TEXT CHECK (failure_stage IN ('dns', 'tcp', 'tls', 'http', 'status')),
+	timed_out     INTEGER NOT NULL CHECK (timed_out IN (0, 1)),
+	PRIMARY KEY (round_id, target)
+) STRICT, WITHOUT ROWID;
 `
 
 // errEarlierSchema is a monthly database written before rounds were stored
@@ -262,7 +281,7 @@ func whileBusy(try func() error) error {
 }
 
 // schemaVersion is the PRAGMA user_version of a monthly database this build
-// writes. It changes whenever the tables do. There is no migration: a
+// writes. It changes when the required tables do. There is no migration: a
 // database of any other version is refused and left as it is.
 const schemaVersion = 1
 

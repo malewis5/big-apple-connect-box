@@ -98,6 +98,32 @@
           "outcome": "timeout",
           "address_count": null
         }
+      ],
+      "https_checks": [
+        {
+          "target": "cloudflare",
+          "offset_us": 210,
+          "duration_us": 25000,
+          "dns_us": 0,
+          "tcp_us": 4300,
+          "tls_us": 10999,
+          "ttfb_us": 24900,
+          "status": 204,
+          "failure_stage": null,
+          "timed_out": false
+        },
+        {
+          "target": "google",
+          "offset_us": 220,
+          "duration_us": 4000000,
+          "dns_us": 3100,
+          "tcp_us": 5300,
+          "tls_us": null,
+          "ttfb_us": null,
+          "status": null,
+          "failure_stage": "tls",
+          "timed_out": true
+        }
       ]
     }
   ],

@@ -8,7 +8,7 @@ import (
 // The wire contract of POST /api/v1/ingest, schema 1.
 //
 // A batch holds parents, each with its children nested inside it: a round
-// with its probes, lookups and network reading; a scan with its phases and
+// with its probes, DNS, HTTPS and network reading; a scan with its phases and
 // loaded-latency probes. The server stores a parent and all of its children
 // in one transaction, or, when it already holds that parent's key, none of
 // them. A retry is therefore safe, and a parent never arrives without its
@@ -67,6 +67,7 @@ type wireRound struct {
 	Network *wireNetwork `json:"network"`
 	Probes  []wireProbe  `json:"probes"`
 	Lookups []wireLookup `json:"lookups"`
+	HTTPS   []HTTPSCheck `json:"https_checks,omitempty"`
 }
 
 // wireProbe is one packet. target is router, 1.1.1.1 or 8.8.8.8. outcome is
@@ -213,6 +214,20 @@ func (l *wireLookup) sanitize() bool {
 		l.Outcome = LookupUnknown
 	}
 	return true
+}
+
+func (c HTTPSCheck) uploadable() bool {
+	if c.Target != "cloudflare" && c.Target != "google" {
+		return false
+	}
+	if c.FailureStage == nil {
+		return true
+	}
+	switch *c.FailureStage {
+	case "dns", "tcp", "tls", "http", "status":
+		return true
+	}
+	return false
 }
 
 func wireStatus(s ReadStatus) ReadStatus {

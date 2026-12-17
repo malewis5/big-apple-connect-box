@@ -59,6 +59,7 @@ func simulateMonth(t *testing.T, failure bool) {
 	counts := map[string]int{
 		"rounds": minutes, "pings": minutes * 3 * probesPerTarget,
 		"dns_lookups":   minutes * 2,
+		"https_checks":  minutes * 2,
 		"network_state": minutes + scans, "device_health": minutes,
 		"scans": scans, "scan_phases": scans * 2,
 		"scan_samples": samples, "latency_probes": latency,
@@ -168,6 +169,17 @@ func volumeRound(epoch time.Time, minute int, outage, failure bool) Round {
 		}
 		r.Lookups = append(r.Lookups, l)
 		offset += l.DurationUS
+	}
+	for _, target := range httpsTargets {
+		c := HTTPSCheck{
+			Target: target.name, OffsetUS: 3500, DurationUS: 51000,
+			DNSUS: new(int64(4000)), TCPUS: new(int64(12100)), TLSUS: new(int64(21300)),
+			TTFBUS: new(int64(50999)), Status: new(204),
+		}
+		if failure || outage {
+			c = HTTPSCheck{Target: target.name, OffsetUS: 3500, DurationUS: 4000000, FailureStage: new("dns"), TimedOut: true}
+		}
+		r.HTTPS = append(r.HTTPS, c)
 	}
 	return r
 }

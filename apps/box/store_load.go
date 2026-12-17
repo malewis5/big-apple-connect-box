@@ -68,6 +68,28 @@ func loadRounds(db *sql.DB, afterID, throughID int64, limit int) ([]wireRound, e
 	if err != nil {
 		return nil, fmt.Errorf("load dns lookups: %w", err)
 	}
+	// Older monthly files remain readable without opening them for writes.
+	var hasHTTPS bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='https_checks')`).Scan(&hasHTTPS); err != nil {
+		return nil, err
+	}
+	if hasHTTPS {
+		err = queryRows(db, `SELECT round_id, target, offset_us, duration_us, dns_us, tcp_us, tls_us, ttfb_us, status, failure_stage, timed_out
+	  FROM https_checks WHERE round_id BETWEEN ? AND ? ORDER BY round_id, target`, func(row *sql.Rows) error {
+			var id int64
+			var c HTTPSCheck
+			if err := row.Scan(&id, &c.Target, &c.OffsetUS, &c.DurationUS, &c.DNSUS, &c.TCPUS, &c.TLSUS, &c.TTFBUS, &c.Status, &c.FailureStage, &c.TimedOut); err != nil {
+				return err
+			}
+			if i, ok := at[id]; ok && c.uploadable() {
+				rounds[i].HTTPS = append(rounds[i].HTTPS, c)
+			}
+			return nil
+		}, first, last)
+		if err != nil {
+			return nil, fmt.Errorf("load https checks: %w", err)
+		}
+	}
 	err = loadNetwork(db, "round_id", first, last, func(id int64, n *wireNetwork) {
 		if i, ok := at[id]; ok {
 			rounds[i].Network = n

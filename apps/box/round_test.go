@@ -52,6 +52,12 @@ func (h outageHost) Lookup(ctx context.Context, name string) ([]string, time.Dur
 	return nil, time.Since(start), ctx.Err()
 }
 
+func (outageHost) HTTPS(ctx context.Context, target httpsTarget) HTTPSCheck {
+	start := time.Now()
+	<-ctx.Done()
+	return HTTPSCheck{Target: target.name, DurationUS: time.Since(start).Microseconds(), FailureStage: new("dns"), TimedOut: true}
+}
+
 func TestCollectRoundOutage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := outageHost{piHost()}
@@ -62,6 +68,14 @@ func TestCollectRoundOutage(t *testing.T) {
 		r := collectRound(h, stamp)
 		if r.DurationUS != 4000000 || r.ProbeCount != 5 || r.ProbeIntervalUS != 500000 || r.ProbeTimeoutUS != 2000000 || len(r.Probes) != 15 || len(r.Lookups) != 2 || r.Network == nil || r.Device == nil {
 			t.Fatalf("round %+v", r)
+		}
+		if len(r.HTTPS) != 2 || r.HTTPS[0].Target != "cloudflare" || r.HTTPS[1].Target != "google" {
+			t.Fatalf("missing HTTPS checks: %+v", r.HTTPS)
+		}
+		for _, c := range r.HTTPS {
+			if c.OffsetUS != 0 || c.DurationUS != 4_000_000 || !c.TimedOut {
+				t.Errorf("HTTPS did not run alongside pings: %+v", c)
+			}
 		}
 		for i, l := range r.Lookups {
 			if l.Outcome != LookupTimeout || l.OffsetUS != int64(i)*2000000 || l.DurationUS != 2000000 {
@@ -86,6 +100,7 @@ func TestRunPings(t *testing.T) {
 	}
 	defer db.Close()
 	for query, want := range map[string]int{
+		`SELECT count(*) FROM https_checks WHERE status=204 AND failure_stage IS NULL AND ttfb_us=18000`:             2,
 		`SELECT count(*) FROM rounds WHERE uptime_us=57630620000 AND probe_count=5`:                                  1,
 		`SELECT count(*) FROM pings WHERE outcome='reply' AND rtt_us=283`:                                            5,
 		`SELECT count(*) FROM pings WHERE outcome='timeout' AND error IS NULL AND rtt_us IS NULL`:                    5,

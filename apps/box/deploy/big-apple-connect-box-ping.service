@@ -1,5 +1,5 @@
 [Unit]
-Description=Big Apple Connect Box: ping the router and the internet once and save what came back
+Description=Big Apple Connect Box: save a round of pings, DNS lookups and HTTPS checks
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 # Nothing to wait for. Unlike the speed test, a round runs without the network
@@ -45,5 +45,5 @@ LimitFSIZE=512M
 
 # A round captures local link/device state, sends five-packet bursts at 500 ms
 # intervals per target (2 s timeout each) concurrently with two DNS lookups
-# (2 s timeout each), and saves them atomically. Stop one that hangs.
+# (2 s timeout each) and two HTTPS checks (4 s each), and saves them atomically.
 TimeoutStartSec=30s

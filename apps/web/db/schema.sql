@@ -95,6 +95,23 @@ CREATE TABLE IF NOT EXISTS lookups (
   PRIMARY KEY (round_id, ordinal)
 );
 
+-- Optional round evidence. Only the two fixed endpoints and typed outcomes;
+-- no URL, IP address, headers, certificate, body or error text.
+CREATE TABLE IF NOT EXISTS https_checks (
+  round_id bigint NOT NULL REFERENCES rounds ON DELETE CASCADE,
+  target text NOT NULL CHECK (target IN ('cloudflare','google')),
+  offset_us bigint NOT NULL CHECK (offset_us >= 0),
+  duration_us bigint NOT NULL CHECK (duration_us >= 0),
+  dns_us bigint CHECK (dns_us BETWEEN 0 AND duration_us),
+  tcp_us bigint CHECK (tcp_us BETWEEN 0 AND duration_us),
+  tls_us bigint CHECK (tls_us BETWEEN 0 AND duration_us),
+  ttfb_us bigint CHECK (ttfb_us BETWEEN 0 AND duration_us),
+  status integer CHECK (status BETWEEN 100 AND 599),
+  failure_stage text CHECK (failure_stage IN ('dns','tcp','tls','http','status')),
+  timed_out boolean NOT NULL,
+  PRIMARY KEY (round_id, target)
+);
+
 CREATE TABLE IF NOT EXISTS scan_phases (
   scan_id bigint NOT NULL REFERENCES scans ON DELETE CASCADE,
   direction text NOT NULL CHECK (direction IN ('download','upload')),

@@ -26,6 +26,7 @@ type host interface {
 	InterfaceIPv4(iface string) ([]netip.Prefix, error)
 	Ping(start time.Time, target ProbeTarget, seq int, timeout time.Duration) Probe
 	Lookup(ctx context.Context, name string) (addrs []string, elapsed time.Duration, err error)
+	HTTPS(ctx context.Context, target httpsTarget) HTTPSCheck
 }
 
 type system struct{}

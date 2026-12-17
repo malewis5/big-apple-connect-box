@@ -30,6 +30,17 @@ func TestWireClosedSets(t *testing.T) {
 	}
 }
 
+func TestWireHTTPSClosedSets(t *testing.T) {
+	for _, c := range []HTTPSCheck{
+		{Target: "router.local"},
+		{Target: "cloudflare", FailureStage: new("private error message")},
+	} {
+		if c.uploadable() {
+			t.Errorf("allowed a private value: %+v", c)
+		}
+	}
+}
+
 func TestWireNetworkSpeed(t *testing.T) {
 	for _, speed := range []*int{nil, new(-1), new(0), new(1000), new(maxLinkSpeedMbps), new(maxLinkSpeedMbps + 1)} {
 		n := wireNetwork{SpeedMbps: speed}

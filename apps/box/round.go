@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,6 +71,9 @@ func runPings(dir string, h host) error {
 	for _, l := range round.Lookups {
 		fmt.Printf("dns %s %s %s\n", l.Name, l.Outcome, time.Duration(l.DurationUS)*time.Microsecond)
 	}
+	for _, c := range round.HTTPS {
+		fmt.Printf("https %s status=%s failure=%s timeout=%t %s\n", c.Target, intStr(c.Status), str(c.FailureStage), c.TimedOut, time.Duration(c.DurationUS)*time.Microsecond)
+	}
 	return record(dir, path, stamp.At, stamp.ClockSynchronized, func(db *sql.DB) error { return saveRound(db, round) })
 }
 
@@ -83,10 +88,21 @@ func collectRound(h host, stamp RoundStamp) Round {
 		Network:         &network,
 		Device:          &device,
 	}
-	lookups := make(chan []Lookup, 1)
-	go func() { lookups <- lookupRound(h, stamp.At) }()
+	var pending sync.WaitGroup
+	pending.Go(func() { round.Lookups = lookupRound(h, stamp.At) })
+	round.HTTPS = make([]HTTPSCheck, len(httpsTargets))
+	for i, target := range httpsTargets {
+		pending.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), httpsTimeout)
+			defer cancel()
+			offset := h.Now().Sub(stamp.At).Microseconds()
+			check := h.HTTPS(ctx, target)
+			check.OffsetUS = offset
+			round.HTTPS[i] = check
+		})
+	}
 	round.Probes = probeBurst(h, stamp.At, probeTargets(network), probesPerTarget, probeInterval, probeTimeout)
-	round.Lookups = <-lookups
+	pending.Wait()
 	round.DurationUS = h.Now().Sub(stamp.At).Microseconds()
 	return round
 }

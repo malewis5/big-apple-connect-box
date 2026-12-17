@@ -64,9 +64,8 @@ type RoundStamp struct {
 	Version           string    // the build of this program
 }
 
-// A Round is one minute's measurements: a burst of pings to each target, the
-// DNS lookups, and one reading of the network and of the box itself. It is
-// saved whole or not at all.
+// A Round is one minute's pings, DNS and HTTPS checks and one snapshot of
+// the network and the box itself. It is saved whole or not at all.
 type Round struct {
 	RoundStamp
 	DurationUS int64 // from the stamp to the last observation
@@ -78,8 +77,25 @@ type Round struct {
 
 	Probes  []Probe
 	Lookups []Lookup
+	HTTPS   []HTTPSCheck
 	Network *NetworkState // nil when the reading was not attempted
 	Device  *DeviceHealth // nil when the reading was not attempted; never uploaded
+}
+
+// HTTPSCheck is also the complete wire allowlist. No addresses, response
+// content, headers, certificate details or free-text errors are recorded.
+// TTFB is measured from request start, including connection setup.
+type HTTPSCheck struct {
+	Target       string  `json:"target"`
+	OffsetUS     int64   `json:"offset_us"`
+	DurationUS   int64   `json:"duration_us"`
+	DNSUS        *int64  `json:"dns_us"`
+	TCPUS        *int64  `json:"tcp_us"`
+	TLSUS        *int64  `json:"tls_us"`
+	TTFBUS       *int64  `json:"ttfb_us"`
+	Status       *int    `json:"status"`
+	FailureStage *string `json:"failure_stage"` // nil only for the expected HTTP 204
+	TimedOut     bool    `json:"timed_out"`
 }
 
 // A TargetRole says what a ping was aimed at. It is the only form of the
