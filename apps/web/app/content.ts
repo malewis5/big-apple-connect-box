@@ -88,7 +88,6 @@ async function load(locale: string) {
         body: t("Header.notice.body"),
         link: t("Header.notice.link"),
       },
-      signIn: t("Header.signIn"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
