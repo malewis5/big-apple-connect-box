@@ -1,11 +1,13 @@
 import { ChicagoHomes } from "../chicago-homes";
 import { getContent } from "../content";
 import { publicMetadata } from "../metadata";
+import { ChicagoDetails, HomeFaq } from "./home-disclosures";
 import { ApartmentWindow, LitWindow, StepArt } from "../neighborhood";
+import { Link } from "../link";
 import SignupForm from "../signup/signup-form";
 import { CONTACT_EMAIL, HOME_UPDATED, REPO, SITE_NAME, SITE_URL } from "../site";
 import { TrackedLink } from "../tracked-link";
-import { CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK } from "../ui";
+import { BUTTON_PRIMARY, CARD, CONTAINER, SECTION, SECTION_LEAD, SECTION_TITLE, TEXT_LINK, TEXT_LINK_DARK } from "../ui";
 
 // The maker's own public profiles. They tell search engines and AI answer
 // engines which Matt Lewis this is. Each one is a profile he links to from
@@ -16,9 +18,6 @@ const AUTHOR_PROFILES = [
   "https://twitter.com/mttlws",
   "https://www.mattech.fyi",
 ];
-
-const PRIMARY_BUTTON =
-  "inline-flex min-h-12 max-w-full items-center justify-center rounded-full bg-emerald-800 px-6 py-3 text-center font-semibold text-white hover:bg-ink";
 
 export async function generateMetadata() {
   const { site } = await getContent();
@@ -141,7 +140,7 @@ export default async function Home() {
               </h1>
               <p className={`${SECTION_LEAD} text-copy max-[370px]:text-base`}>{hero.body}</p>
               <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:justify-between sm:mt-8 sm:gap-x-6">
-                <TrackedLink href="#updates" event="Get updates clicked" place="hero" className={`${PRIMARY_BUTTON} max-sm:w-full`}>
+                <TrackedLink href="#updates" event="Get updates clicked" place="hero" className={`${BUTTON_PRIMARY} max-sm:w-full`}>
                   {hero.primary}
                 </TrackedLink>
                 <TrackedLink href="#how-it-works" event="How it works clicked" place="hero" className={`${TEXT_LINK} inline-flex min-h-11 items-center gap-1.5 max-sm:text-sm`}>
@@ -203,44 +202,47 @@ export default async function Home() {
               <ChicagoHomes />
               <figcaption className="mt-2">
                 <strong className="block text-3xl font-semibold tracking-tight sm:text-4xl">{chicago.scale}</strong>
-                <a href={chicago.report.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.report.label}</a>
+                <Link href={chicago.report.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.report.label}</Link>
               </figcaption>
             </figure>
             <div className="max-w-[58ch]">
               <p className="text-lg leading-relaxed text-pretty text-copy sm:text-xl">{chicago.body}</p>
               <p className="mt-4 text-lg leading-relaxed font-medium text-pretty sm:text-xl">{chicago.takeaway}</p>
-              <details className="mt-3">
-                <summary className={`${TEXT_LINK} min-h-11 cursor-pointer py-2.5`}>{chicago.details.title}</summary>
-                <p className="leading-relaxed text-copy">{chicago.details.body}</p>
-                <a href={chicago.details.href} className={`${TEXT_LINK} inline-flex min-h-11 items-center`}>{chicago.details.label}</a>
-              </details>
+              <ChicagoDetails
+                title={chicago.details.title}
+                body={chicago.details.body}
+                label={chicago.details.label}
+                href={chicago.details.href}
+              />
               <p className="mt-3 text-sm leading-relaxed text-copy">{chicago.note}</p>
             </div>
           </div>
         </section>
 
         <section id="partners" aria-labelledby="partners-title" className={SECTION}>
-          <div className={`${CONTAINER} grid gap-8 lg:grid-cols-2 lg:gap-16`}>
-            <div>
-              <h2 id="partners-title" className={SECTION_TITLE}>{partners.title}</h2>
-              <p className={`${SECTION_LEAD} text-copy`}>{partners.body}</p>
-              <TrackedLink href={partners.emailHref} event="Partner email clicked" place="partners" className={`${PRIMARY_BUTTON} mt-6`}>
-                {partners.email}
-              </TrackedLink>
-            </div>
-            <div>
-              <h3 className="text-xl font-semibold tracking-tight">{partners.aimsLabel}</h3>
-              <dl className="mt-4 space-y-5">
-                {partners.aims.map((item) => (
-                  <div key={item.key} className="relative pl-6">
-                    <dt className="text-lg font-semibold">
-                      <span aria-hidden="true" className="absolute top-2 left-0 size-3 rounded-sm bg-sun ring-1 ring-ink/40" />
-                      {item.label}
-                    </dt>
-                    <dd className="mt-1 max-w-[58ch] leading-relaxed text-pretty text-copy">{item.body}</dd>
-                  </div>
-                ))}
-              </dl>
+          <div className={`${CONTAINER}`}>
+            <div className={`${CARD} grid gap-8 p-6 sm:p-9 lg:grid-cols-2 lg:gap-16`}>
+              <div>
+                <h2 id="partners-title" className={SECTION_TITLE}>{partners.title}</h2>
+                <p className={`${SECTION_LEAD} text-copy`}>{partners.body}</p>
+                <TrackedLink href={partners.emailHref} event="Partner email clicked" place="partners" className={`${BUTTON_PRIMARY} mt-6`}>
+                  {partners.email}
+                </TrackedLink>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">{partners.aimsLabel}</h3>
+                <dl className="mt-4 space-y-5">
+                  {partners.aims.map((item) => (
+                    <div key={item.key} className="relative pl-6">
+                      <dt className="text-lg font-semibold">
+                        <span aria-hidden="true" className="absolute top-2 left-0 size-3 rounded-sm bg-sun ring-1 ring-ink/40" />
+                        {item.label}
+                      </dt>
+                      <dd className="mt-1 max-w-[58ch] leading-relaxed text-pretty text-copy">{item.body}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             </div>
           </div>
         </section>
@@ -266,9 +268,9 @@ export default async function Home() {
                   submitting: signup.submitting,
                   successTitle: signup.successTitle,
                   privacy: signup.privacy((chunks) => (
-                    <a href="/privacy" className="font-medium text-white underline underline-offset-4 hover:text-sun">
+                    <Link href="/privacy" className={TEXT_LINK_DARK}>
                       {chunks}
-                    </a>
+                    </Link>
                   )),
                 }}
               />
@@ -279,26 +281,8 @@ export default async function Home() {
         <section id="faq" aria-labelledby="faq-title" className={SECTION}>
           <div className={`${CONTAINER} grid gap-6 lg:grid-cols-[1fr_2fr] lg:gap-16`}>
             <h2 id="faq-title" className={SECTION_TITLE}>{faq.title}</h2>
-            <div className="divide-y divide-ink/20 border-y border-ink/20">
-              {faq.items.map((item) => (
-                <details key={item.key} className="group">
-                  <summary className="cursor-pointer list-none py-5 text-lg font-semibold text-pretty hover:text-emerald-700 sm:py-6 [&::-webkit-details-marker]:hidden">
-                    <h3 className="flex items-center justify-between gap-5">
-                      {item.question}
-                      <svg viewBox="0 0 20 20" aria-hidden="true" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                        <path d="M3 10h14" />
-                        <path d="M10 3v14" className="group-open:hidden" />
-                      </svg>
-                    </h3>
-                  </summary>
-                  <p className="max-w-[58ch] pb-6 text-lg leading-relaxed text-pretty text-copy">
-                    {item.answer}
-                    {item.link && (
-                      <a href={item.link.href} rel="noreferrer" className={`${TEXT_LINK} mt-2 flex min-h-11 items-center`}>{item.link.label}</a>
-                    )}
-                  </p>
-                </details>
-              ))}
+            <div className={`${CARD} self-start px-6 sm:px-8`}>
+              <HomeFaq items={faq.items} />
             </div>
           </div>
         </section>

@@ -8,6 +8,8 @@ import {
 } from "@/lib/measurements/validate";
 import { getContent, type Content } from "../../content";
 import { SiteFooter } from "../../info-page";
+import { Link } from "../../link";
+import { PAGE_SHELL, PANEL, STATUS_NOTE, SUBPAGE_TITLE, TEXT_LINK } from "../../ui";
 import BoxDeletedGate from "./box-deleted-gate";
 import BoxStatusActions from "./box-status-actions";
 import DeleteBoxControl from "./delete-box-control";
@@ -72,12 +74,15 @@ export default async function ResidentBoxPage({
   const { locale, boxPage } = await getContent();
 
   return (
-    <div className="flex flex-1 flex-col bg-white text-zinc-900">
+    <div className={`${PAGE_SHELL} print:bg-white print:text-black`}>
       <main
         id="main"
         tabIndex={-1}
         className="mx-auto w-full max-w-2xl flex-1 space-y-10 px-6 pt-10 pb-24 outline-none sm:pt-16"
       >
+        <noscript>
+          <p className="text-lg leading-relaxed text-copy">{boxPage.noscript}</p>
+        </noscript>
         <BoxDeletedGate
           deletedHeading={boxPage.states.deleted.heading}
           deletedBody={boxPage.states.deleted.body}
@@ -86,16 +91,16 @@ export default async function ResidentBoxPage({
             <BoxSection params={params} locale={locale} labels={boxPage} />
           </Suspense>
 
-          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-6 text-sm text-zinc-600 print:hidden">
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-ink/15 pt-6 text-sm text-copy print:hidden">
             <Suspense fallback={<span className="h-9" />}>
               <BoxFootMeta params={params} labels={boxPage} />
             </Suspense>
-            <a
+            <Link
               href={boxPage.help.href}
-              className="text-zinc-600 underline underline-offset-4 hover:text-zinc-900"
+              className={`${TEXT_LINK} inline-flex min-h-11 items-center`}
             >
               {boxPage.help.linkLabel}
-            </a>
+            </Link>
           </footer>
         </BoxDeletedGate>
       </main>
@@ -121,10 +126,10 @@ async function BoxSection({
   if (result.kind === "not_found") {
     return (
       <section className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className={SUBPAGE_TITLE}>
           {labels.states.notFound.heading}
         </h1>
-        <p className="text-base text-zinc-600">{labels.states.notFound.body}</p>
+        <p className="text-base text-copy">{labels.states.notFound.body}</p>
       </section>
     );
   }
@@ -132,10 +137,10 @@ async function BoxSection({
   if (result.kind === "unavailable") {
     return (
       <section className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className={SUBPAGE_TITLE}>
           {labels.states.unavailable.heading}
         </h1>
-        <p className="text-base text-zinc-600">
+        <p className="text-base text-copy">
           {labels.states.unavailable.body}
         </p>
       </section>
@@ -167,7 +172,7 @@ async function BoxSection({
               className={`size-3 shrink-0 rounded-full ${dotColor}`}
               aria-hidden="true"
             />
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className={SUBPAGE_TITLE}>
               {heading}
             </h1>
           </div>
@@ -181,33 +186,33 @@ async function BoxSection({
         </div>
 
         {subtitleParts.length > 0 ? (
-          <p className="text-sm text-zinc-600">{subtitleParts.join(" · ")}</p>
+          <p className="text-sm text-copy">{subtitleParts.join(" · ")}</p>
         ) : null}
 
         {meta.status === "offline" ? (
-          <p className="text-base text-zinc-700">{labels.states.offline.note}</p>
+          <p className="text-base text-copy">{labels.states.offline.note}</p>
         ) : null}
-        <p className="text-sm leading-relaxed text-zinc-700 print:hidden">
+        <p className="text-sm leading-relaxed text-copy print:hidden">
           {labels.privateLink}
         </p>
       </section>
 
       {meta.status === "waiting" ? (
-        <section className="space-y-5">
+        <section className={`${PANEL} space-y-5 p-5 sm:p-6`}>
           <ol className="space-y-3">
             {labels.setup.steps.map((step, i) => (
               <li
                 key={step.key}
-                className="flex items-center gap-3.5 text-lg text-zinc-900"
+                className="flex items-center gap-3.5 text-lg text-ink"
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-700 tabular-nums">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sun text-sm font-bold text-ink tabular-nums">
                   {i + 1}
                 </span>
                 <span>{step.text}</span>
               </li>
             ))}
           </ol>
-          <p className="text-sm text-zinc-600">{labels.states.waiting.note}</p>
+          <p className="text-sm text-copy">{labels.states.waiting.note}</p>
         </section>
       ) : (
         <Suspense fallback={<MeasurementsSkeleton />}>
@@ -250,7 +255,7 @@ async function BoxMeasurementsSection({
     return (
       <p
         role="status"
-        className="rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-4 text-sm text-zinc-600"
+        className={STATUS_NOTE}
       >
         {labels.measurementsUnavailable}
       </p>
@@ -292,7 +297,7 @@ async function BoxFootMeta({
 
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      <span className="font-mono text-xs text-zinc-600">
+      <span className="font-mono text-xs text-copy">
         {labels.boxIdLabel} {result.meta.box_id}
       </span>
       <DeleteBoxControl token={token} labels={labels.privacy} />
@@ -303,8 +308,8 @@ async function BoxFootMeta({
 function BoxHeaderSkeleton({ label }: { label: string }) {
   return (
     <section role="status" aria-label={label} className="space-y-3">
-      <div className="h-10 w-56 rounded-xl bg-zinc-100 motion-safe:animate-pulse" />
-      <div className="h-4 w-64 rounded-lg bg-zinc-100 motion-safe:animate-pulse" />
+      <div className="h-10 w-56 rounded-xl bg-mint/60 motion-safe:animate-pulse" />
+      <div className="h-4 w-64 rounded-lg bg-mint/60 motion-safe:animate-pulse" />
     </section>
   );
 }
@@ -316,11 +321,11 @@ function MeasurementsSkeleton() {
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="h-24 rounded-2xl border border-zinc-200 bg-zinc-50 motion-safe:animate-pulse"
+            className="h-24 rounded-2xl border border-ink/15 bg-mint/60 motion-safe:animate-pulse"
           />
         ))}
       </div>
-      <div className="h-32 rounded-2xl border border-zinc-200 bg-zinc-50 motion-safe:animate-pulse" />
+      <div className="h-32 rounded-2xl border border-ink/15 bg-mint/60 motion-safe:animate-pulse" />
     </div>
   );
 }

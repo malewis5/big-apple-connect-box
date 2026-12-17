@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getContent } from "../../content";
+import { CARD, PAGE_SHELL, SUBPAGE_TITLE } from "../../ui";
 import ConfirmForm from "./confirm-form";
 
 // Where the link in the confirmation email lands: /confirm#<code>. The page
@@ -19,20 +20,25 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ConfirmPage() {
   const { confirm } = await getContent();
   return (
-    <div className="flex flex-1 flex-col bg-white text-zinc-900">
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-2xl flex-1 px-6 pt-12 pb-24 outline-none sm:pt-20">
-        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-6xl">{confirm.title}</h1>
-        <ConfirmForm
-          labels={{
-            body: confirm.body,
-            button: confirm.button,
-            confirming: confirm.confirming,
-            successTitle: confirm.successTitle,
-            successBody: confirm.successBody,
-            missing: confirm.missing,
-            back: confirm.back,
-          }}
-        />
+    <div className={PAGE_SHELL}>
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-xl flex-1 px-6 pt-12 pb-24 outline-none sm:pt-20">
+        <h1 className={SUBPAGE_TITLE}>{confirm.title}</h1>
+        <div className={`${CARD} mx-auto mt-8 p-6 sm:p-9`}>
+          <noscript>
+            <p className="text-lg leading-relaxed text-copy">{confirm.noscript}</p>
+          </noscript>
+          <ConfirmForm
+            labels={{
+              body: confirm.body,
+              button: confirm.button,
+              confirming: confirm.confirming,
+              successTitle: confirm.successTitle,
+              successBody: confirm.successBody,
+              missing: confirm.missing,
+              back: confirm.back,
+            }}
+          />
+        </div>
       </main>
     </div>
   );

@@ -36,6 +36,19 @@ folders in parentheses do not appear in URLs:
 
 QR reports under `/b/` keep their existing access and do not use account sign-in.
 
+## Shared links and tokens
+
+`app/ui.ts` holds the design tokens as Tailwind class strings: page shells and
+titles, cards and panels, buttons, field controls and link styles. `app/link.tsx`
+exports the shared `Link` that renders a UI SDK button link: an internal path
+uses Next's `Link`, and a fragment or external URL uses a native anchor, so a
+fragment keeps the next Tab's starting point and off-site links never route
+client-side. `TrackedLink` (`app/tracked-link.tsx`), `NavLink`
+(`app/nav-link.tsx`) and `AccountLink` (`app/(marketing)/account-link.tsx`) keep
+their specialized roles on top of it. `globals.css` reveals mounted UI SDK
+disclosure panels under `@media (scripting: none)`, so accordion and collapsible
+content stays reachable with JavaScript off.
+
 ## Account sign-in
 
 `/sign-in` uses Better Auth and Resend. The same form creates an account on

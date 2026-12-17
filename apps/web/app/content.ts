@@ -214,6 +214,7 @@ async function load(locale: string) {
       expired: t("Confirm.expired"),
       unavailable: t("Confirm.unavailable"),
       back: t("Confirm.back"),
+      noscript: t("Confirm.noscript"),
     },
     email: {
       subject: t("Email.subject"),
@@ -247,6 +248,7 @@ async function load(locale: string) {
     boxPage: {
       title: t("BoxPage.title"),
       description: t("BoxPage.description"),
+      noscript: t("BoxPage.noscript"),
       checking: t("BoxPage.checking"),
       boxIdLabel: t("BoxPage.boxIdLabel"),
       updated: (time: string) => t("BoxPage.updated", { time }),

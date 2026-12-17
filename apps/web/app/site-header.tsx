@@ -1,7 +1,7 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { BoxMark } from "./box-mark";
 import { getContent } from "./content";
+import { Link } from "./link";
 import { CITY_PROGRAM_URL, SITE_NAME } from "./site";
 import { TrackedLink } from "./tracked-link";
 import { CONTAINER, HEADER_CTA } from "./ui";
@@ -42,19 +42,19 @@ export async function SiteHeader({ children, showNotice = true }: {
       {/* The first stop for the Tab key: jump past the header. Hidden until focused. */}
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:max-w-[calc(100%-2rem)] focus:rounded-xl focus:bg-emerald-950 focus:px-4 focus:py-3 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:max-w-[calc(100%-2rem)] focus:rounded-xl focus:bg-ink focus:px-4 focus:py-3 focus:text-sm focus:font-medium focus:text-white"
       >
         {header.skip}
       </a>
       {showNotice && (
-        <aside className="border-b border-emerald-900/10 bg-emerald-50 text-sm leading-5 text-emerald-950">
+        <aside className="border-b border-ink/10 bg-mint text-sm leading-5 text-ink print:hidden">
           <div className={`${CONTAINER} grid items-center gap-x-5 pt-3 sm:grid-cols-[auto_1fr] md:flex md:pt-0`}>
             <p className="text-pretty md:py-2 lg:py-4">
               <strong className="block font-semibold lg:inline">{header.notice.title}</strong>{" "}
               <span className="hidden sm:inline">{header.notice.body}</span>
             </p>
             <Neighborhood />
-            <a
+            <Link
               href={CITY_PROGRAM_URL}
               rel="noreferrer"
               className="group inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-sm font-semibold text-pretty text-emerald-800 underline decoration-emerald-700/40 underline-offset-4 hover:text-emerald-950 hover:decoration-current md:ml-auto"
@@ -69,7 +69,7 @@ export async function SiteHeader({ children, showNotice = true }: {
               >
                 <path d="M3.5 12.5 12.5 3.5m-8 0h8v8" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-            </a>
+            </Link>
           </div>
         </aside>
       )}
@@ -78,7 +78,7 @@ export async function SiteHeader({ children, showNotice = true }: {
         <div className="min-w-0 flex-[1_1_8rem]">
           <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 rounded-sm text-sm font-semibold tracking-tight hover:text-emerald-800 sm:text-base">
             <BoxMark />
-            {SITE_NAME}
+            <span translate="no">{SITE_NAME}</span>
           </Link>
         </div>
         {children ?? <MarketingNavigation />}
@@ -90,13 +90,13 @@ export async function SiteHeader({ children, showNotice = true }: {
 export async function MarketingNavigation({ children }: { children?: ReactNode }) {
   const { header } = await getContent();
   return (
-    <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+    <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 print:hidden">
       {children}
       <TrackedLink
         href="/#partners"
         event="Partner clicked"
         place="header"
-        className="hidden min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-emerald-950 hover:underline sm:flex"
+        className="hidden min-h-11 items-center rounded-sm text-sm font-medium text-emerald-900 underline-offset-4 hover:text-ink hover:underline sm:flex"
       >
         {header.partners}
       </TrackedLink>

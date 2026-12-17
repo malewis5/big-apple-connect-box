@@ -13,6 +13,7 @@
   --color-paper: #fffdf7;
   --color-mint: #e5f6ed;
   --color-sun: #ffd583;
+  --shadow-card: 0 12px 36px -16px rgb(7 63 53 / 0.18);
 
   /* The 404 page's check rows appear one after another. */
   --animate-check-in: check-in 0.5s ease-out both;
@@ -30,9 +31,26 @@
 }
 
 body {
-  background: #ffffff;
-  color: #171717;
+  background: var(--color-paper);
+  color: var(--color-ink);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+}
+
+/* The disclosure buttons can't run without JavaScript, so reveal the mounted
+   panels instead of leaving them content-hidden. */
+@media (scripting: none) {
+  [data-slot="accordion-panel"][hidden],
+  [data-slot="collapsible-panel"][hidden] {
+    display: block;
+    content-visibility: visible;
+  }
 }
 
 @layer base {

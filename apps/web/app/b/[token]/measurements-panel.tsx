@@ -1,5 +1,15 @@
 "use client";
 
+import { Button } from "@ui-sdk/react/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@ui-sdk/react/collapsible";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoxViewData, RoundState } from "@/lib/measurements/model";
 import {
@@ -11,6 +21,7 @@ import {
   type DurationUnits,
 } from "@/lib/measurements/present";
 import type { Content } from "../../content";
+import { BUTTON_PRIMARY_COMPACT, BUTTON_SECONDARY, PANEL } from "../../ui";
 
 export interface MeasurementsPanelLabels {
   boxIdLabel: string;
@@ -56,13 +67,13 @@ function outageInfo(
 ): { title: string; dotClass: string } {
   switch (state) {
     case "isp_outage":
-      return { title: labels.ispOutage, dotClass: "bg-red-500" };
+      return { title: labels.ispOutage, dotClass: "bg-red-600" };
     case "dns_outage":
       return { title: labels.dnsOutage, dotClass: "bg-amber-500" };
     case "router_unreachable":
-      return { title: labels.routerUnreachable, dotClass: "bg-zinc-500" };
+      return { title: labels.routerUnreachable, dotClass: "bg-copy" };
     default:
-      return { title: labels.pingError, dotClass: "bg-zinc-400" };
+      return { title: labels.pingError, dotClass: "bg-copy/60" };
   }
 }
 
@@ -78,17 +89,19 @@ export default function MeasurementsPanel({
   labels: MeasurementsPanelLabels;
 }) {
   const [data, setData] = useState<BoxViewData>(initial);
-  const [days, setDays] = useState<number>(initial.window_days);
+  const [pendingDays, setPendingDays] = useState<number | null>(null);
   const [loadingWindow, setLoadingWindow] = useState(false);
   const [windowError, setWindowError] = useState<string | null>(null);
-  const detailsRef = useRef<HTMLDetailsElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const reqSeqRef = useRef(0);
-  const daysRef = useRef(days);
+  const daysRef = useRef(data.window_days);
 
   useEffect(() => {
-    daysRef.current = days;
-  }, [days]);
+    daysRef.current = data.window_days;
+  }, [data.window_days]);
+
+  const days = data.window_days;
+  const selected = pendingDays ?? days;
 
   const fetchWindow = useCallback(
     async (targetDays: number) => {
@@ -107,15 +120,17 @@ export default function MeasurementsPanel({
         if (seq !== reqSeqRef.current) return;
         if (!res.ok) {
           setWindowError(labels.windowError);
+          setPendingDays(null);
           return;
         }
         const next = (await res.json()) as BoxViewData;
         if (seq !== reqSeqRef.current) return;
         setData(next);
-        setDays(next.window_days);
+        setPendingDays(null);
       } catch (err) {
         if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
           setWindowError(labels.windowError);
+          setPendingDays(null);
         }
       } finally {
         if (seq === reqSeqRef.current) {
@@ -130,6 +145,7 @@ export default function MeasurementsPanel({
   useEffect(() => {
     if (daysRef.current === initial.window_days) {
       setData(initial);
+      setPendingDays(null);
       setWindowError(null);
     } else {
       void fetchWindow(daysRef.current);
@@ -140,15 +156,6 @@ export default function MeasurementsPanel({
     return () => {
       abortRef.current?.abort();
     };
-  }, []);
-
-  // Automatically expand the speed tests table when printing a proof report.
-  useEffect(() => {
-    const onBeforePrint = () => {
-      if (detailsRef.current) detailsRef.current.open = true;
-    };
-    window.addEventListener("beforeprint", onBeforePrint);
-    return () => window.removeEventListener("beforeprint", onBeforePrint);
   }, []);
 
   const speedSummary = useMemo(() => summarizeSpeeds(data.scans), [data.scans]);
@@ -186,21 +193,21 @@ export default function MeasurementsPanel({
       className={`space-y-8 transition-opacity ${loadingWindow ? "opacity-60" : ""}`}
     >
       {/* Print-only report context */}
-      <p className="hidden text-sm text-zinc-600 print:block">
+      <p className="hidden text-sm text-copy print:block">
         {labels.boxIdLabel} {data.box_id} · {windowButtonLabel(data.window_days)}
       </p>
 
       {/* 3 scannable numbers */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-zinc-200 p-4 sm:p-5">
-          <p className="text-sm font-medium text-zinc-600">
+        <div className={`${PANEL} p-4 sm:p-5`}>
+          <p className="text-sm font-medium text-copy">
             {labels.metrics.download}
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
             {speedSummary.medianDownload !== null ? (
               <>
                 {formatWhole(speedSummary.medianDownload, labels.metrics.noData)}{" "}
-                <span className="text-sm font-normal text-zinc-600">
+                <span className="text-sm font-normal text-copy">
                   {labels.metrics.mbps}
                 </span>
               </>
@@ -208,15 +215,15 @@ export default function MeasurementsPanel({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 p-4 sm:p-5">
-          <p className="text-sm font-medium text-zinc-600">
+        <div className={`${PANEL} p-4 sm:p-5`}>
+          <p className="text-sm font-medium text-copy">
             {labels.metrics.upload}
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
             {speedSummary.medianUpload !== null ? (
               <>
                 {formatWhole(speedSummary.medianUpload, labels.metrics.noData)}{" "}
-                <span className="text-sm font-normal text-zinc-600">
+                <span className="text-sm font-normal text-copy">
                   {labels.metrics.mbps}
                 </span>
               </>
@@ -224,8 +231,8 @@ export default function MeasurementsPanel({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 p-4 sm:p-5">
-          <p className="text-sm font-medium text-zinc-600">
+        <div className={`${PANEL} p-4 sm:p-5`}>
+          <p className="text-sm font-medium text-copy">
             {labels.metrics.outages}
           </p>
           <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
@@ -238,7 +245,7 @@ export default function MeasurementsPanel({
             )}
           </p>
         </div>
-        <p className="text-sm leading-relaxed text-zinc-600 sm:col-span-3">
+        <p className="text-sm leading-relaxed text-copy sm:col-span-3">
           {labels.metrics.note}
         </p>
       </section>
@@ -246,60 +253,55 @@ export default function MeasurementsPanel({
       {/* Time range and exports */}
       <div className="space-y-4 print:hidden">
         <div>
-          <div
-            role="group"
+          <SegmentedControl
             aria-label={labels.windowLabel}
-            className="inline-flex max-w-full flex-wrap rounded-3xl bg-zinc-100 p-1"
+            value={String(selected)}
+            onValueChange={(value) => {
+              if (value) {
+                setPendingDays(Number(value));
+                void fetchWindow(Number(value));
+              }
+            }}
+            className="relative isolate inline-flex max-w-full flex-wrap rounded-full bg-mint p-1 ring-1 ring-ink/10"
           >
-            {WINDOW_OPTIONS.map((option) => {
-              const active = days === option;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => void fetchWindow(option)}
-                  aria-pressed={active}
-                  className={`min-h-11 rounded-full px-4 text-sm font-medium transition ${
-                    active
-                      ? "bg-zinc-900 text-white"
-                      : "text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  {windowButtonLabel(option)}
-                </button>
-              );
-            })}
-          </div>
+            {WINDOW_OPTIONS.map((option) => (
+              <SegmentedControlItem
+                key={option}
+                value={String(option)}
+                className="min-h-11 cursor-pointer rounded-full px-4 text-sm font-semibold text-copy transition-colors hover:text-ink data-checked:bg-ink data-checked:text-white data-checked:hover:text-white"
+              >
+                {windowButtonLabel(option)}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
 
           {windowError ? (
-            <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+            <p role="alert" className="mt-2 text-sm font-medium text-red-800">
               {windowError}
             </p>
           ) : null}
         </div>
 
-        <div className="grid gap-4 text-sm leading-relaxed text-zinc-600 sm:grid-cols-2">
+        <div className="grid gap-4 text-sm leading-relaxed text-copy sm:grid-cols-2">
           <div className="flex flex-col items-start justify-between gap-2">
             <p id="csv-contents">{labels.actions.csvContents}</p>
-            <button
-              type="button"
+            <Button
               aria-describedby="csv-contents"
               onClick={handleDownloadCsv}
-              className="inline-flex min-h-11 items-center rounded-full bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-zinc-700"
+              className={BUTTON_PRIMARY_COMPACT}
             >
               {labels.actions.downloadCsv}
-            </button>
+            </Button>
           </div>
           <div className="flex flex-col items-start justify-between gap-2">
             <p id="print-warning">{labels.actions.printWarning}</p>
-            <button
-              type="button"
+            <Button
               aria-describedby="print-warning"
               onClick={() => window.print()}
-              className="inline-flex min-h-11 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50"
+              className={BUTTON_SECONDARY}
             >
               {labels.actions.print}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -309,14 +311,14 @@ export default function MeasurementsPanel({
         <h2 className="text-lg font-semibold tracking-tight">
           {labels.outages.title}
         </h2>
-        <p className="text-sm leading-relaxed text-zinc-600">{labels.outages.note}</p>
+        <p className="text-sm leading-relaxed text-copy">{labels.outages.note}</p>
 
         {!hasReachability ? (
-          <p className="text-sm text-zinc-600">{labels.metrics.noDataSpoken}</p>
+          <p className="text-sm text-copy">{labels.metrics.noDataSpoken}</p>
         ) : outages.length === 0 ? (
-          <p className="text-sm text-zinc-600">{labels.outages.empty}</p>
+          <p className="text-sm text-copy">{labels.outages.empty}</p>
         ) : (
-          <ul className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200">
+          <ul className={`${PANEL} divide-y divide-ink/10`}>
             {outages.map((st, idx) => {
               const info = outageInfo(st.state, labels.outages);
               return (
@@ -329,16 +331,16 @@ export default function MeasurementsPanel({
                       className={`size-2 shrink-0 rounded-full ${info.dotClass}`}
                       aria-hidden="true"
                     />
-                    <span className="text-sm font-medium text-zinc-900">
+                    <span className="text-sm font-medium text-ink">
                       {info.title}
                     </span>
                   </div>
                   <div className="text-right text-sm tabular-nums">
-                    <span className="font-medium text-zinc-900">
+                    <span className="font-medium text-ink">
                       {formatDurationSeconds(st.duration_seconds, labels.units)}
                     </span>
                     {" · "}
-                    <span className="text-zinc-600">
+                    <span className="text-copy">
                       {formatTimestamp(
                         st.started_at,
                         labels.outages.unsyncedTime,
@@ -355,8 +357,8 @@ export default function MeasurementsPanel({
 
       {/* Collapsible speed test list */}
       {data.scans.length > 0 ? (
-        <details ref={detailsRef} className="group rounded-2xl border border-zinc-200">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium text-zinc-900">
+        <Collapsible className={`group ${PANEL} overflow-hidden print:overflow-visible`}>
+          <CollapsibleTrigger className="flex min-h-11 w-full cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium text-ink">
             <span id="speed-tests-title">
               {labels.scans.toggleTemplate.replace(
                 "{count}",
@@ -364,20 +366,21 @@ export default function MeasurementsPanel({
               )}
             </span>
             <span
-              className="text-zinc-600 transition group-open:rotate-180 print:hidden"
+              className="text-copy transition group-data-open:rotate-180 print:hidden"
               aria-hidden="true"
             >
               ▾
             </span>
-          </summary>
-          <div
+          </CollapsibleTrigger>
+          <CollapsiblePanel
+            hiddenUntilFound
             role="region"
             aria-labelledby="speed-tests-title"
             tabIndex={0}
-            className="overflow-x-auto border-t border-zinc-200"
+            className="overflow-x-auto border-t border-ink/15 print:overflow-visible print:block! print:[content-visibility:visible]!"
           >
             <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-xs font-medium text-zinc-600">
+              <thead className="bg-mint/45 text-xs font-medium text-copy">
                 <tr>
                   <th scope="col" className="px-4 py-2.5">
                     {labels.scans.when}
@@ -390,26 +393,26 @@ export default function MeasurementsPanel({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200 tabular-nums">
+              <tbody className="divide-y divide-ink/10 tabular-nums">
                 {data.scans.map((scan) => (
                   <tr key={scan.started_at}>
-                    <td className="px-4 py-2.5 whitespace-nowrap text-zinc-600">
+                    <td className="px-4 py-2.5 whitespace-nowrap text-copy">
                       {formatTimestamp(
                         scan.started_at,
                         labels.metrics.noData,
                         locale,
                       )}
                     </td>
-                    <td className="px-4 py-2.5 whitespace-nowrap font-medium text-zinc-900">
+                    <td className="px-4 py-2.5 whitespace-nowrap font-medium text-ink">
                       {scan.passed ? (
                         `${formatWhole(scan.download_throughput, labels.metrics.noData)} ${labels.metrics.mbps}`
                       ) : (
-                        <span className="text-red-700">
+                        <span className="text-red-800">
                           {labels.scans.failed}
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 whitespace-nowrap text-zinc-600">
+                    <td className="px-4 py-2.5 whitespace-nowrap text-copy">
                       {scan.passed
                         ? `${formatWhole(scan.upload_throughput, labels.metrics.noData)} ${labels.metrics.mbps}`
                         : labels.metrics.noData}
@@ -418,8 +421,8 @@ export default function MeasurementsPanel({
                 ))}
               </tbody>
             </table>
-          </div>
-        </details>
+          </CollapsiblePanel>
+        </Collapsible>
       ) : null}
     </div>
   );

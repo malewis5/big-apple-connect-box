@@ -186,7 +186,8 @@
     "invalid": "This link doesn't work. It may have been copied only in part. Please sign up again on the home page.",
     "expired": "This link has expired. Links work for 7 days. Please sign up again on the home page.",
     "unavailable": "We couldn't confirm right now. Please try again in a few minutes, or email hello@bigappleconnect.com.",
-    "back": "Back to the home page"
+    "back": "Back to the home page",
+    "noscript": "This page uses JavaScript to read the code from your confirmation link. Please enable JavaScript and reload to finish signing up."
   },
   "Email": {
     "subject": "Confirm your email for Big Apple Connect Box updates",
@@ -500,6 +501,7 @@
   "BoxPage": {
     "title": "Your internet report",
     "description": "Speed tests and connection checks from your Big Apple Connect Box.",
+    "noscript": "This page uses JavaScript to load your results. Please enable JavaScript and reload to see your report.",
     "checking": "Checking…",
     "boxIdLabel": "Box ID",
     "updated": "Last check-in: {time} (New York time)",

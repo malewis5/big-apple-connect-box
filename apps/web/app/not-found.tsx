@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { SiteHeader } from "./site-header";
-import { SiteFooter } from "./info-page";
 import { getContent } from "./content";
+import { SiteFooter } from "./info-page";
+import { Link } from "./link";
 import { RequestedPath } from "./requested-path";
+import { SiteHeader } from "./site-header";
+import { BUTTON_PRIMARY, EYEBROW_PILL, NAV_LINK, PAGE_SHELL } from "./ui";
 
 // Missing pages have no canonical or search listing.
 export async function generateMetadata(): Promise<Metadata> {
@@ -28,7 +29,7 @@ function LiveDot({ className }: { className: string }) {
 
 function CheckIcon() {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-mint text-ink">
       <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
         <path d="m5 10.5 3.5 3.5L15 7" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -38,7 +39,7 @@ function CheckIcon() {
 
 function MissingIcon() {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink/8 text-copy">
       <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
         <path d="M6 10h8" strokeLinecap="round" />
       </svg>
@@ -56,7 +57,7 @@ export default async function NotFound() {
   const { notFound, pages } = await getContent();
   const { check } = notFound;
   return (
-    <div className="flex flex-1 flex-col bg-white text-zinc-900">
+    <div className={PAGE_SHELL}>
       <SiteHeader />
       <main
         id="main"
@@ -64,20 +65,20 @@ export default async function NotFound() {
         className="mx-auto grid w-full max-w-6xl flex-1 content-start items-center px-6 pt-12 pb-16 outline-none sm:pt-20 lg:content-center lg:grid-cols-[1.1fr_1fr] lg:gap-20 lg:pt-10 lg:pb-24"
       >
         <div className="min-w-0">
-          <p className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-sm font-medium text-zinc-600">{notFound.eyebrow}</p>
+          <p className={EYEBROW_PILL}>{notFound.eyebrow}</p>
           <h1 className="mt-5 text-4xl font-semibold tracking-tight text-balance break-words sm:text-6xl lg:mt-6 lg:text-7xl">{notFound.title}</h1>
           <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-5 lg:mt-10">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-zinc-700"
+              className={BUTTON_PRIMARY}
             >
               <span aria-hidden="true">←</span>
               {notFound.back}
             </Link>
             {/* Wide screens only: the footer has the same links. */}
-            <nav aria-label={notFound.otherPages} className="hidden gap-2 text-sm font-medium text-zinc-600 lg:flex">
+            <nav aria-label={notFound.otherPages} className="hidden gap-2 text-sm font-medium text-copy lg:flex">
               {pages.map((page) => (
-                <Link key={page.slug} href={`/${page.slug}`} className="inline-flex min-h-11 items-center px-2 underline-offset-4 hover:text-zinc-900 hover:underline">
+                <Link key={page.slug} href={`/${page.slug}`} className={`${NAV_LINK} px-2`}>
                   {page.title}
                 </Link>
               ))}
@@ -88,17 +89,17 @@ export default async function NotFound() {
         {/* The quick check. A plain list on phones, a card on wide screens. The words on the left say the same. */}
         <figure
           aria-hidden="true"
-          className="mt-12 max-w-lg min-w-0 lg:mt-0 lg:max-w-none lg:rounded-3xl lg:bg-white lg:p-8 lg:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_24px_60px_-24px_rgb(0_0_0/0.25)] lg:ring-1 lg:ring-zinc-900/5"
+          className="mt-12 max-w-lg min-w-0 lg:mt-0 lg:max-w-none lg:rounded-3xl lg:bg-white lg:p-8 lg:shadow-card lg:ring-1 lg:ring-ink/10"
         >
           <div className="flex items-center justify-between text-sm font-medium">
-            <span className="flex items-center gap-2.5 text-zinc-900">
+            <span className="flex items-center gap-2.5 text-ink">
               <LiveDot className="size-2.5" />
               {check.title}
             </span>
-            <span className="text-zinc-600 motion-safe:animate-check-in motion-safe:[animation-delay:1.6s]">{check.done}</span>
+            <span className="text-copy motion-safe:animate-check-in motion-safe:[animation-delay:1.6s]">{check.done}</span>
           </div>
 
-          <ul className="mt-4 divide-y lg:mt-6 divide-zinc-900/5 border-t border-zinc-900/5">
+          <ul className="mt-4 divide-y lg:mt-6 divide-ink/10 border-t border-ink/10">
             {check.rows.map((row, k) => (
               <li
                 key={row.label}
@@ -109,9 +110,9 @@ export default async function NotFound() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                     <span className="font-semibold lg:text-lg">{row.label}</span>
-                    <span className={`text-sm font-medium ${row.ok ? "text-emerald-800" : "text-zinc-600"}`}>{row.value}</span>
+                    <span className={`text-sm font-medium ${row.ok ? "text-emerald-800" : "text-copy"}`}>{row.value}</span>
                   </div>
-                  <p className="mt-1 hidden truncate text-zinc-600 lg:block">{row.ok ? row.note : <RequestedPath />}</p>
+                  <p className="mt-1 hidden truncate text-copy lg:block">{row.ok ? row.note : <RequestedPath />}</p>
                 </div>
               </li>
             ))}

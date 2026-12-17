@@ -1,8 +1,10 @@
 "use client";
 
+import { Button } from "@ui-sdk/react/button";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import type { BoxStatus } from "@/lib/measurements/model";
+import { BUTTON_SECONDARY } from "../../ui";
 
 const POLL_INTERVAL_MS = 10_000;
 const MAX_POLL_ATTEMPTS = 60; // 10 minutes max auto-poll
@@ -69,14 +71,14 @@ export default function BoxStatusActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2 print:hidden">
-      <button
-        type="button"
+      <Button
         onClick={() => startTransition(() => router.refresh())}
         disabled={isPending}
-        className="inline-flex min-h-11 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-50"
+        focusableWhenDisabled
+        className={BUTTON_SECONDARY}
       >
         {isPending ? refreshingLabel : refreshLabel}
-      </button>
+      </Button>
     </div>
   );
 }
