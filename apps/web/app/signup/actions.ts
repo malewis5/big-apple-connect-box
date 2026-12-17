@@ -27,6 +27,7 @@ import { signToken, verifyToken } from "./token";
 // instead of sent, and confirming only prints what would be saved.
 
 const isDev = process.env.NODE_ENV === "development";
+const isPreview = process.env.VERCEL_ENV === "preview";
 
 function config() {
   const secret = process.env.SIGNUP_SECRET || (isDev ? "development-only-signup-secret" : "");
@@ -67,6 +68,8 @@ export async function requestSignup(_: SignupState, form: FormData): Promise<Sig
   if (String(form.get("company") ?? "") !== "") return { status: "sent", email, message: signup.successBody(email) };
 
   if (email.length > 254 || !EMAIL.test(email)) return fail(signup.errors.email, "email");
+
+  if (isPreview) return fail(signup.errors.unavailable);
 
   const { ip, origin } = await clientAddress();
   if (!allow(`ip:${ip}`, 5, 10 * 60_000) || !allow(`email:${email}`, 3, 60 * 60_000)) return fail(signup.errors.tooMany);
@@ -112,6 +115,8 @@ export async function confirmSignup(_: ConfirmState, form: FormData): Promise<Co
   const { confirm } = await getContent();
   const token = String(form.get("token") ?? "");
   if (!token) return { status: "error", message: confirm.missing };
+
+  if (isPreview) return { status: "error", message: confirm.unavailable };
 
   const { ip } = await clientAddress();
   if (!allow(`confirm:${ip}`, 10, 10 * 60_000)) return { status: "error", message: confirm.unavailable };

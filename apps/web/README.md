@@ -64,7 +64,7 @@ production credentials. To migrate a local or self-hosted database, export
 ### Production rollout
 
 Use `apps/web` as the Vercel root and `main` as the production branch. Enable
-system environment variables and set `DATABASE_URL` in Production only, with
+system environment variables and scope the live `DATABASE_URL` to Production, with
 permission to create and change tables in `public`. Use separate databases for
 other environments. Keep [Vercel's Git branch queue](https://vercel.com/docs/builds/build-queues)
 enabled (at most one build per branch). Don't run a second migrator in parallel.
@@ -72,8 +72,8 @@ enabled (at most one build per branch). Don't run a second migrator in parallel.
 After a successful Next.js build, [vercel.json](vercel.json) runs
 [`drizzle-kit migrate`](https://orm.drizzle.team/docs/drizzle-kit-migrate) before
 publishing the production app and ingest API. If it fails, the deployment fails.
-Preview and local builds skip migrations. Promoting a prebuilt preview does not
-rerun the build; deploy from `main` instead.
+Local builds skip migrations. Never promote a prebuilt preview: that skips the
+production build and its migrations. Deploy from `main` instead.
 
 The baseline adopts existing v1 and Better Auth tables and creates missing
 ones without replacing rows. Back up the database first. A pre-v1 or manually
@@ -81,6 +81,32 @@ modified schema needs review: `IF NOT EXISTS` does not reconcile schema drift.
 Drizzle owns `public.__drizzle_migrations`. Never edit applied SQL or use
 `push` in production. Rollbacks do not undo SQL, so keep changes compatible
 with the previous app and ship corrections as new migrations.
+
+### Vercel previews
+
+Connect a separate, disposable Neon project to Preview only. Keep all of its
+integration variables scoped to Preview, not just `DATABASE_URL`. Set
+`PREVIEW_NEON_PROJECT_ID` in Preview independently to that project's ID. Never
+copy the live database. Give Preview its own `BETTER_AUTH_SECRET`,
+`SIGNUP_SECRET` and `PROVISION_API_KEY`. Keep `RESEND_API_KEY` and
+`RESEND_SEGMENT_ID` in Production only. Preview disables sign-in, newsletter
+mail and contact changes, even if someone adds a mail key by mistake.
+
+After the build, `pnpm run db:seed --preview` checks the project and direct host,
+then uses Drizzle's migrator and the same journal as production. All PRs share
+this **preview** database. A PostgreSQL session lock on `DATABASE_URL_UNPOOLED`
+serializes setup across branches, but incompatible schema changes on different
+PRs can still conflict. Don't run the local reset command against this database.
+
+Open these paths on a new preview to try synthetic data:
+
+- `/b/demo_online_view_token_01` — recent measurements and simulated interruptions
+- `/b/demo_offline_view_token_01` — last upload four hours before the build
+- `/b/demo_waiting_view_token_01` — provisioned without measurements
+
+Each build refreshes the sample times without deleting boxes. Status ages normally
+after the build. Changing Vercel variables requires a fresh deployment; old URLs
+keep their original bindings.
 
 ## Account sign-in
 
@@ -93,9 +119,8 @@ This does not subscribe the user to updates or change box access.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET` (generate a dedicated secret with
    `openssl rand -base64 32`) and `RESEND_API_KEY`. Reuse the verified sender
    `SIGNUP_FROM` below. Do not reuse the newsletter's `SIGNUP_SECRET`.
-3. Leave `BETTER_AUTH_URL` unset on Vercel previews. Better Auth uses the
-   deployment and branch domains (`VERCEL_URL` and `VERCEL_BRANCH_URL`) and
-   sends links back to the domain where sign-in started. Production defaults
+3. Leave `BETTER_AUTH_URL` unset on Vercel. Sign-in is disabled on previews.
+   Production defaults
    to `https://www.bigappleconnect.com`, development to `http://localhost:3000`.
    Set `BETTER_AUTH_URL` to override with one fixed origin for self-hosting.
    Use separate databases and secrets for development, previews and production.

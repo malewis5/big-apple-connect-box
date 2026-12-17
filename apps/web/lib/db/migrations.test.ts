@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
+import { promisify } from "node:util";
 import { Pool } from "pg";
 import { migrateDatabase } from "../../db/migrate.ts";
 import vercel from "../../vercel.json" with { type: "json" };
@@ -11,7 +12,7 @@ import { temporaryPostgres } from "./test-postgres.ts";
 const web = join(import.meta.dirname, "../..");
 const bin = process.env.BAC_TEST_POSTGRES_BIN;
 
-it("only starts migrations after a successful production build of main", () => {
+it("builds before migrating main or setting up a disposable preview", () => {
   // Trace the actual deployment command without building Next or contacting a database.
   function build(env: Record<string, string>) {
     return spawnSync("sh", ["-c", `pnpm() { echo "$*"; test "$2" != "$FAIL"; }\n${vercel.buildCommand}`], {
@@ -21,7 +22,10 @@ it("only starts migrations after a successful production build of main", () => {
   }
   const preview = build({ VERCEL_ENV: "preview" });
   assert.equal(preview.status, 0);
-  assert.equal(preview.stdout, "run build\n");
+  assert.equal(preview.stdout, "run build\nrun db:seed --preview\n");
+  assert.notEqual(build({ VERCEL_ENV: "preview", FAIL: "db:seed" }).status, 0);
+  assert.equal(build({ VERCEL_ENV: "preview", FAIL: "build" }).stdout, "run build\n");
+  assert.equal(build({ VERCEL_ENV: "development" }).stdout, "run build\n");
   const failed = build({ FAIL: "build" });
   assert.notEqual(failed.status, 0);
   assert.equal(failed.stdout, "run build\n");
@@ -34,6 +38,53 @@ it("only starts migrations after a successful production build of main", () => {
 
 // Only point the CLI at a private, short-lived cluster, never an existing URL.
 if (bin) {
+  it("only seeds the pinned preview project, even on concurrent builds", async (t) => {
+    const url = temporaryPostgres(bin);
+    const pool = new Pool({ connectionString: url });
+    t.after(() => pool.end());
+    const seed = (overrides = {}, args = ["--preview"]) =>
+      promisify(execFile)(process.execPath, ["db/seed.ts", ...args], {
+        cwd: web,
+        env: {
+          NODE_ENV: "production",
+          VERCEL_ENV: "preview",
+          PREVIEW_NEON_PROJECT_ID: "demo",
+          NEON_PROJECT_ID: "demo",
+          PGHOST_UNPOOLED: "localhost",
+          DATABASE_URL_UNPOOLED: url,
+          DATABASE_URL: "postgres://localhost:1/never-use-runtime-for-preview-seeding",
+          ...overrides,
+        },
+      });
+    for (const bad of [
+      { VERCEL_ENV: "production" }, { NEON_PROJECT_ID: "other" },
+      { PREVIEW_NEON_PROJECT_ID: "" }, { PGHOST_UNPOOLED: "other" },
+      { DATABASE_URL_UNPOOLED: "", DATABASE_URL: url },
+    ]) await assert.rejects(seed(bad));
+    await assert.rejects(seed({ DATABASE_URL: url }, ["--force"]));
+    assert.equal((await pool.query("SELECT to_regclass('boxes') AS name")).rows[0].name, null);
+
+    const results = await Promise.all([seed(), seed()]);
+    for (const { stdout } of results) assert.doesNotMatch(stdout, /localhost|token|postgres:/);
+    assert.equal((await pool.query("SELECT * FROM boxes")).rowCount, 3);
+    assert.equal((await pool.query("SELECT * FROM rounds")).rowCount, 150);
+    assert.equal((await pool.query("SELECT * FROM scans")).rowCount, 30);
+    const before = await pool.query("SELECT id FROM rounds ORDER BY id");
+    const journal = await pool.query("SELECT * FROM public.__drizzle_migrations");
+    assert.ok(journal.rowCount);
+    await pool.query(`INSERT INTO boxes (box_id, ingest_token_hash, view_token_hash)
+                      VALUES ('other', repeat('a',64), repeat('b',64))`);
+    await pool.query(`UPDATE rounds SET at = at - interval '2 months';
+                      UPDATE scans SET started_at = started_at - interval '2 months',
+                                       completed_at = completed_at - interval '2 months'`);
+    await seed();
+    assert.equal((await pool.query("SELECT * FROM boxes WHERE box_id='other'")).rowCount, 1);
+    assert.equal((await pool.query("SELECT id FROM rounds WHERE at > now() - interval '1 day'")).rowCount, 150);
+    assert.equal((await pool.query("SELECT id FROM scans WHERE started_at > now() - interval '7 days'")).rowCount, 30);
+    assert.deepEqual((await pool.query("SELECT id FROM rounds ORDER BY id")).rows, before.rows);
+    assert.deepEqual((await pool.query("SELECT * FROM public.__drizzle_migrations")).rows, journal.rows);
+  });
+
   it("Drizzle Kit adopts pre-HTTPS data and shares its journal with the ORM", async (t) => {
     const url = temporaryPostgres(bin);
     const pool = new Pool({ connectionString: url });

@@ -205,27 +205,62 @@ function describeDatabaseTarget(connectionString: string): {
   return { host, label: `${host}:${parsed.port || "5432"}/${dbName}` };
 }
 
+// Pin the expected project separately so reconnecting production to Preview
+// fails before any SQL. Never fall back to the application's pooled URL.
+function previewConnection() {
+  const {
+    VERCEL_ENV, PREVIEW_NEON_PROJECT_ID, NEON_PROJECT_ID,
+    DATABASE_URL_UNPOOLED, PGHOST_UNPOOLED,
+  } = process.env;
+  if (
+    VERCEL_ENV !== "preview" ||
+    !PREVIEW_NEON_PROJECT_ID || NEON_PROJECT_ID !== PREVIEW_NEON_PROJECT_ID ||
+    !DATABASE_URL_UNPOOLED || !PGHOST_UNPOOLED ||
+    new URL(DATABASE_URL_UNPOOLED).hostname !== PGHOST_UNPOOLED
+  ) {
+    throw new Error("Missing or mismatched preview database configuration");
+  }
+  return DATABASE_URL_UNPOOLED;
+}
+
 async function main() {
-  const connectionString = process.env.DATABASE_URL ?? DEFAULT_DB_URL;
+  const preview = process.argv.includes("--preview");
+  if (!preview && process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "development") {
+    throw new Error("Manual demo resets are disabled on Vercel");
+  }
+  const connectionString = preview ? previewConnection() : process.env.DATABASE_URL ?? DEFAULT_DB_URL;
   const { host, label } = describeDatabaseTarget(connectionString);
-  const force = process.argv.includes("--force");
-  if (!LOCAL_HOSTS.has(host) && !force) {
+  if (!preview && !LOCAL_HOSTS.has(host) && !process.argv.includes("--force")) {
     throw new Error(
       `Refusing to seed non-local database (${label}). Pass --force to override.`,
     );
   }
 
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, max: 1, idleTimeoutMillis: 0 });
   try {
+    // Vercel queues builds per branch, not per shared preview database. This
+    // single direct session holds the lock until pool.end(), including on error.
+    if (preview) await pool.query("SELECT pg_advisory_lock(hashtext('bac-preview-seed'))");
     await migrateDatabase(pool);
     const store = new PostgresMeasurementsStore(pool);
 
-    await pool.query("DELETE FROM boxes WHERE box_id = ANY($1::text[])", [
-      DEMO_BOXES.map((b) => b.box_id),
-    ]);
+    if (!preview) {
+      await pool.query("DELETE FROM boxes WHERE box_id = ANY($1::text[])", [
+        DEMO_BOXES.map((b) => b.box_id),
+      ]);
+    }
 
     const now = new Date();
     for (const spec of DEMO_BOXES) {
+      // Leave unrelated rows alone. A mismatched ID or token must still fail
+      // provisioning, not redirect our synthetic uploads to a different box.
+      if (preview) {
+        const existing = await pool.query(
+          `SELECT 1 FROM boxes WHERE box_id = $1 AND ingest_token_hash = $2 AND view_token_hash = $3`,
+          [spec.box_id, hashToken(spec.ingest_token), hashToken(spec.view_token)],
+        );
+        if (existing.rowCount) continue;
+      }
       await store.provisionBox(
         {
           box_id: spec.box_id,
@@ -238,20 +273,39 @@ async function main() {
       );
     }
 
-    const onlineRes = await store.ingestByTokenHash(
-      hashToken(DEMO_BOXES[0].ingest_token),
-      buildOnlineBatch(now),
-      new Date(now.getTime() - 2 * 60 * 1000),
-    );
-    const offlineRes = await store.ingestByTokenHash(
-      hashToken(DEMO_BOXES[1].ingest_token),
-      buildOfflineBatch(now),
-      new Date(now.getTime() - 4 * 3600 * 1000),
-    );
+    async function upload(spec: DemoBoxSpec, batch: IngestBatch, lastSeen: Date) {
+      const result = await store.ingestByTokenHash(hashToken(spec.ingest_token), batch, lastSeen);
+      if (result?.box_id !== spec.box_id) throw new Error("Demo ingest failed");
+      // Ingest deduplicates by boot and uptime. Keep those exact samples inside
+      // the dashboard window on later builds, without deleting or accumulating rows.
+      if (preview && result.accepted.rounds < batch.rounds.length) {
+        await pool.query(
+          `UPDATE rounds r SET at = demo.at
+             FROM jsonb_populate_recordset(NULL::rounds, $2) demo
+            WHERE r.box_id = $1 AND r.boot_id = demo.boot_id AND r.uptime_us = demo.uptime_us`,
+          [spec.box_id, JSON.stringify(batch.rounds)],
+        );
+      }
+      if (preview && result.accepted.scans < batch.scans.length) {
+        await pool.query(
+          `UPDATE scans s SET started_at = demo.started_at, completed_at = demo.completed_at
+             FROM jsonb_populate_recordset(NULL::scans, $2) demo
+            WHERE s.box_id = $1 AND s.boot_id = demo.boot_id AND s.uptime_us = demo.uptime_us`,
+          [spec.box_id, JSON.stringify(batch.scans)],
+        );
+      }
+      return result.accepted;
+    }
 
+    const online = await upload(DEMO_BOXES[0], buildOnlineBatch(now), new Date(now.getTime() - 2 * 60 * 1000));
+    const offline = await upload(DEMO_BOXES[1], buildOfflineBatch(now), new Date(now.getTime() - 4 * 3600 * 1000));
+    if (preview) {
+      console.log("Preview migrations and three synthetic boxes ready.");
+      return;
+    }
     console.log(`Seeded ${label}`);
-    console.log("  bac_demo_online :", onlineRes?.accepted);
-    console.log("  bac_demo_offline:", offlineRes?.accepted);
+    console.log("  bac_demo_online :", online);
+    console.log("  bac_demo_offline:", offline);
     console.log("  bac_demo_waiting: waiting (0 rows)");
     console.log("");
     console.log("Local API URLs (with pnpm dev running):");
@@ -265,4 +319,11 @@ async function main() {
   }
 }
 
-await main();
+try {
+  await main();
+} catch (error) {
+  // Database errors may include connection details or query parameters.
+  if (process.env.VERCEL_ENV !== "preview") throw error;
+  console.error("Preview setup failed. Check the Neon project, connection and migrations.");
+  process.exitCode = 1;
+}
