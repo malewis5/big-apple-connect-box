@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.10](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.9...v0.2.10) (2026-12-17)
+
+
+### Features
+
+* make boxes claimable and share new results only after consent ([#184](https://github.com/malewis5/big-apple-connect-box/issues/184)) ([778c300](https://github.com/malewis5/big-apple-connect-box/commit/778c30016ff1219d052055f986b9e8e0df6ea0f6))
+
 ## [0.2.9](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.8...v0.2.9) (2026-12-17)
 
 
