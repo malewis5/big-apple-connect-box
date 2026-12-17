@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
 
 // Shared observation types for wired diagnostics. They are what the
 // collectors produce, what the store saves and what the uploader reads.
@@ -30,6 +34,18 @@ const (
 	maxSamplesPerScan       = 2048 // NDT7 measurements kept locally, both directions
 	maxDetailBytes          = 200  // local-only error text
 )
+
+// Keep local errors within the storage bound without splitting a character.
+func boundedDetail(s string) string {
+	s = strings.ToValidUTF8(s, "?")
+	if len(s) > maxDetailBytes {
+		s = s[:maxDetailBytes]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+	}
+	return s
+}
 
 // The schedule of a round's bursts. A round records the values it used, so
 // rounds from two builds can be compared.
@@ -237,17 +253,25 @@ const (
 // A ScanPhase is the evidence for one half of a speed test, kept even when
 // the other half failed.
 type ScanPhase struct {
-	Direction           Direction
-	Outcome             PhaseOutcome
-	StartOffsetUS       int64  // when the start was attempted
-	SetupEndOffsetUS    *int64 // when Start returned, including failures; nil when not attempted
-	StreamStartOffsetUS *int64 // local only: when setup returned a stream; nil if it never did
-	EndOffsetUS         *int64 // when its stream ended; nil when it never started
-	ElapsedUS           *int64 // receiver counter: client AppInfo for download, server TCPInfo for upload
-	Bytes               *int64 // the bytes that counter goes with; local only
-	SampleCount         int    // samples seen, kept or not
-	Truncated           bool   // samples past the bound were dropped
-	Detail              string // the error's text, cut to maxDetailBytes; local only
+	Direction        Direction
+	Outcome          PhaseOutcome
+	StartOffsetUS    int64  // when the start was attempted
+	SetupEndOffsetUS *int64 // when Start returned, including failures; nil when not attempted
+	EndOffsetUS      *int64 // when its stream ended; nil when it never started
+	ElapsedUS        *int64 // receiver counter: client AppInfo for download, server TCPInfo for upload
+	Bytes            *int64 // the bytes that counter goes with; local only
+	SampleCount      int    // samples seen, kept or not
+	Truncated        bool   // samples past the bound were dropped
+	Detail           string // the error's text, cut to maxDetailBytes; local only
+}
+
+// Start returns an open stream or an error. Only a stream has an end.
+// Keep its start as a derived value for the local scan_phases column.
+func (p ScanPhase) streamStartUS() *int64 {
+	if p.EndOffsetUS == nil {
+		return nil
+	}
+	return p.SetupEndOffsetUS
 }
 
 // A SampleSource is which side of the test reported a sample.

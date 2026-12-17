@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   summarizeReachability,
-  aggregateRound,
-  type RoundAgg,
   type RoundRecord,
 } from "./model.ts";
 import { round } from "./wire-fixture.ts";
@@ -17,7 +15,7 @@ function makeRound(opts: {
   router: "ok" | "fail" | "omit";
   internet: "ok" | "fail" | "not_run";
   dnsResolved?: boolean;
-}): RoundAgg {
+}): RoundRecord {
   const probes: RoundRecord["probes"] = [];
   for (const target of ["router", "1.1.1.1", "8.8.8.8"] as const) {
     const state = target === "router" ? opts.router : opts.internet;
@@ -34,7 +32,7 @@ function makeRound(opts: {
       rtt_us: state === "ok" ? 1000 : null,
     });
   }
-  return aggregateRound({
+  return {
     ...round,
     boot_id: opts.bootId,
     uptime_us: opts.uptime * 1e6,
@@ -52,7 +50,7 @@ function makeRound(opts: {
               outcome: opts.dnsResolved ? "resolved" : "timeout",
             },
           ],
-  });
+  };
 }
 
 describe("summarizeReachability", () => {
@@ -60,8 +58,8 @@ describe("summarizeReachability", () => {
     const bootA = "boot-a";
     const bootAStart = Date.parse("2026-12-10T10:00:00.000Z");
 
-    const rounds: RoundAgg[] = [];
-    const push = (r: RoundAgg) => rounds.push(r);
+    const rounds: RoundRecord[] = [];
+    const push = (r: RoundRecord) => rounds.push(r);
 
     // 2 rounds before NTP sync (clock is 1 hour slow), router reachable, ISP down
     push(
@@ -169,7 +167,7 @@ describe("summarizeReachability", () => {
   it("clips rounds before cutoffMs and splits stretches across gaps > 90s", () => {
     const bootA = "boot-clip";
     const bootStart = Date.parse("2026-12-01T00:00:00.000Z");
-    const rounds: RoundAgg[] = [];
+    const rounds: RoundRecord[] = [];
 
     // Round at day 1 (outside 1-day window)
     rounds.push(
@@ -247,10 +245,8 @@ it("distinguishes router timeouts from missing, unknown and unsent probes", () =
       { ...internet, outcome: "timeout", rtt_us: null },
     ];
     if (outcome) probes.push({ ...router, outcome, rtt_us: null });
-    const agg = aggregateRound({ ...round, probes });
     const timedOut = outcome === "timeout";
-    assert.equal(agg.routerTimedOut, timedOut);
-    const summary = summarizeReachability([agg]);
+    const summary = summarizeReachability([{ ...round, probes }]);
     assert.equal(
       summary.stretches[0].state,
       timedOut ? "router_unreachable" : "ping_error",
@@ -278,12 +274,12 @@ it("counts one burst once and never infers packet loss from failed sends", () =>
     { ...internet, seq: 3, outcome: "unknown", rtt_us: null },
   ];
   const missed = summarizeReachability([
-    aggregateRound({ ...round, probes: [router, ...errors] }),
+    { ...round, probes: [router, ...errors] },
   ]);
   assert.equal(missed.ping_error_rounds, 1);
   assert.equal(missed.uptime_pct, null);
   const measured = summarizeReachability([
-    aggregateRound({
+    {
       ...round,
       probes: [
         router,
@@ -291,7 +287,7 @@ it("counts one burst once and never infers packet loss from failed sends", () =>
         { ...internet, seq: 4, outcome: "timeout", rtt_us: null },
         { ...internet, seq: 5 },
       ],
-    }),
+    },
   ]);
   assert.equal(measured.total_rounds, 1);
   assert.equal(measured.online_rounds, 1);
@@ -308,14 +304,12 @@ it("includes the full 30 days of minute bursts, clipping older rounds", () => {
       offset_us: 500000 * i,
     })),
   );
-  const observations = Array.from({ length: minutes + 1 }, (_, i) =>
-    aggregateRound({
-      ...round,
-      probes,
-      uptime_us: i * 60000000,
-      at: new Date(start + i * 60000).toISOString(),
-    }),
-  );
+  const observations = Array.from({ length: minutes + 1 }, (_, i) => ({
+    ...round,
+    probes,
+    uptime_us: i * 60000000,
+    at: new Date(start + i * 60000).toISOString(),
+  }));
   const summary = summarizeReachability(
     observations,
     start + 60000,

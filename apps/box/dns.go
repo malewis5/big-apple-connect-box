@@ -29,7 +29,7 @@ func lookupRound(h host, start time.Time) []Lookup {
 		l.DurationUS = elapsed.Microseconds()
 		if err != nil {
 			l.Outcome = lookupFailure(err)
-			l.Detail = probeDetail(err)
+			l.Detail = boundedDetail(err.Error())
 		} else {
 			l.AddressCount = new(len(addrs))
 			l.Outcome = LookupResolved

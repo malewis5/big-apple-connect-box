@@ -1,7 +1,7 @@
 import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
 import { hashToken, type IngestBatch, type RoundRecord } from "./model.ts";
@@ -33,7 +33,7 @@ function runStoreContractTests(
       await cleanup();
     });
 
-    it("counts explicit local failures but not unverified checks in box connectivity", async (t) => {
+    async function provision(t: TestContext) {
       const boxId = randomId("bac");
       const ingest = hashToken(randomId("ing"));
       const view = hashToken(randomId("view"));
@@ -47,6 +47,11 @@ function runStoreContractTests(
       t.after(async () => {
         await store.deleteBoxByViewTokenHash(view);
       });
+      return { boxId, ingest };
+    }
+
+    it("counts explicit local failures but not unverified checks in box connectivity", async (t) => {
+      const { boxId, ingest } = await provision(t);
       const network = round.network!;
       const noRoute = {
         ...network,
@@ -125,19 +130,7 @@ function runStoreContractTests(
     });
 
     it("requires an unanswered router packet to report router loss", async (t) => {
-      const boxId = randomId("bac");
-      const ingest = hashToken(randomId("ing"));
-      const view = hashToken(randomId("view"));
-      await store.provisionBox({
-        box_id: boxId,
-        ingest_token_hash: ingest,
-        view_token_hash: view,
-        development: null,
-        isp: null,
-      });
-      t.after(async () => {
-        await store.deleteBoxByViewTokenHash(view);
-      });
+      const { boxId, ingest } = await provision(t);
       const [router, internet] = round.probes;
       const timeout = { ...router, outcome: "timeout", rtt_us: null } as const;
       const routerBursts: RoundRecord["probes"][] = [
@@ -170,6 +163,64 @@ function runStoreContractTests(
           ["ping_error", 2],
         ],
       );
+    });
+
+    it("anchors a fast pre-sync clock even when the sync is outside the window", async (t) => {
+      const { boxId, ingest } = await provision(t);
+
+      // The clock read 12:01 at uptime 60s. At 120s it synced to 11:59,
+      // placing the link failure at 11:58, outside the one-day window.
+      const now = new Date("2026-12-10T12:00:00.000Z");
+      const rounds: RoundRecord[] = [
+        {
+          ...round,
+          at: "2026-12-09T12:01:00.000Z",
+          uptime_us: 60e6,
+          clock_synchronized: false,
+          network: { ...round.network!, carrier: false },
+          probes: [],
+        },
+        { ...round, at: "2026-12-09T11:59:00.000Z", uptime_us: 120e6 },
+        {
+          ...round,
+          boot_id: "00000000-0000-4000-8000-000000000002",
+          at: "2026-12-10T11:55:00.000Z",
+          uptime_us: 60e6,
+        },
+      ];
+      await store.ingestByTokenHash(
+        ingest,
+        { schema: 1, app_version: "dev", rounds, scans: [] },
+        now,
+      );
+      const day = (await store.getBoxMeasurements(boxId, 1, now)).reachability;
+      assert.equal(day.uptime_pct, 100);
+      assert.equal(day.total_rounds, 1);
+      const week = (await store.getBoxMeasurements(boxId, 7, now)).reachability;
+      assert.equal(week.total_rounds, 3);
+      assert.equal(week.stretches.at(-1)?.started_at, "2026-12-09T11:58:00.000Z");
+    });
+
+    it("includes a slow-clock round when neither raw timestamp is in the window", async (t) => {
+      const { boxId, ingest } = await provision(t);
+      const now = new Date("2026-12-10T12:00:00.000Z");
+      const rounds = [
+        { ...round, at: "2026-12-10T12:00:30.000Z", uptime_us: 120e6 },
+        {
+          ...round,
+          at: "1970-01-01T00:01:00.000Z",
+          clock_synchronized: false,
+          uptime_us: 60e6,
+        },
+      ];
+      await store.ingestByTokenHash(
+        ingest,
+        { schema: 1, app_version: "dev", rounds, scans: [] },
+        now,
+      );
+      const { reachability } = await store.getBoxMeasurements(boxId, 1, now);
+      assert.equal(reachability.total_rounds, 1);
+      assert.equal(reachability.stretches[0].started_at, "2026-12-10T11:59:30.000Z");
     });
 
     it("provisions, ingests idempotently, respects window_days on long boots, and cascades delete", async () => {

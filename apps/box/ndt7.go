@@ -36,30 +36,28 @@ type mlab struct{ *ndt7.Client }
 
 func (m mlab) ServerFQDN() string { return m.FQDN }
 
-// runTest drains each measurement stream without waiting for latency probes.
-func runTest(client tester, started time.Time, now func() time.Time) (Scan, error) {
+// runNDT records just the two streams. The enclosing scan also includes
+// baseline and recovery probes, so only it can say when the scan ended.
+func (scan *Scan) runNDT(client tester, now func() time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	scan := Scan{StartedAt: started, Version: version}
-	offset := func() int64 { return now().Sub(started).Microseconds() }
+	offset := func() int64 { return now().Sub(scan.StartedAt).Microseconds() }
 	var errs []error
 	for _, kind := range []spec.TestKind{spec.TestDownload, spec.TestUpload} {
 		phase, err := runPhase(ctx, client, kind, offset, &scan.Samples)
 		if err != nil {
-			phase.Detail = scanDetail(err.Error())
+			phase.Detail = boundedDetail(err.Error())
 			errs = append(errs, fmt.Errorf("%s: %w", kind, err))
 		}
 		scan.Phases = append(scan.Phases, phase)
 	}
-	scan.CompletedAt = now()
-	scan.DurationUS = scan.CompletedAt.Sub(started).Microseconds()
 	scan.Summary = makeSummary(client.ServerFQDN(), client.Results())
 	err := errors.Join(errs...)
 	scan.Passed = err == nil
 	if err != nil {
-		scan.Error = scanDetail(err.Error())
+		scan.Error = boundedDetail(err.Error())
 	}
-	return scan, err
+	return err
 }
 
 func runPhase(ctx context.Context, client tester, kind spec.TestKind, offset func() int64, samples *[]ScanSample) (ScanPhase, error) {
@@ -78,23 +76,22 @@ func runPhase(ctx context.Context, client tester, kind spec.TestKind, offset fun
 		phase.Outcome = PhaseStartError
 		return phase, err
 	}
-	// Discovery, retries and connection setup precede the stream.
-	phase.StreamStartOffsetUS = phase.SetupEndOffsetUS
 	for m := range stream {
 		captureSample(samples, &phase, m, offset())
 	}
 	phase.EndOffsetUS = new(offset())
-	result := client.Results()[kind]
-	phase.ElapsedUS, phase.Bytes = receiverCounters(kind, result)
-	if d := duration(kind, result); d < minDuration {
+	phase.ElapsedUS, phase.Bytes = receiverCounters(kind, client.Results()[kind])
+	var d time.Duration
+	if phase.ElapsedUS != nil {
+		d = time.Duration(*phase.ElapsedUS) * time.Microsecond
+	}
+	if d < minDuration {
 		phase.Outcome = PhaseShort
 		return phase, fmt.Errorf("stopped after %s; a complete test runs at least %s", d.Round(100*time.Millisecond), minDuration)
 	}
 	phase.Outcome = PhaseComplete
 	return phase, nil
 }
-
-func scanDetail(s string) string { return s[:min(len(s), maxDetailBytes)] }
 
 // Use exactly the receiver counters that M-Lab divides for throughput.
 func receiverCounters(kind spec.TestKind, r *ndt7.LatestMeasurements) (elapsed, bytes *int64) {
@@ -107,14 +104,6 @@ func receiverCounters(kind spec.TestKind, r *ndt7.LatestMeasurements) (elapsed, 
 		}
 	}
 	return nil, nil
-}
-
-func duration(kind spec.TestKind, r *ndt7.LatestMeasurements) time.Duration {
-	elapsed, _ := receiverCounters(kind, r)
-	if elapsed == nil {
-		return 0
-	}
-	return time.Duration(*elapsed) * time.Microsecond
 }
 
 // AppInfo and TCPInfo have independent elapsed counters. When both are

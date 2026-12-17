@@ -6,17 +6,18 @@ import "time"
 // Only wait for outstanding replies after both NDT streams have drained.
 func runLoadedTest(client tester, h host, stamp RoundStamp, network NetworkState, wait func(time.Duration)) (Scan, error) {
 	const interval, before, after = time.Second, 5 * time.Second, 5 * time.Second
+	scan := Scan{StartedAt: stamp.At, Version: stamp.Version, Link: scanLink(network)}
+	scan.ClockSynchronized, scan.BootID, scan.UptimeUS = stamp.ClockSynchronized, stamp.BootID, stamp.UptimeUS
+	scan.Network = &network
 	stop := startProbes(h, stamp.At, probeTargets(network), interval, probeTimeout)
 	wait(before)
-	scan, testErr := runTest(client, stamp.At, h.Now)
+	testErr := scan.runNDT(client, h.Now)
 	wait(after)
 	scan.LatencyIntervalUS, scan.LatencyTimeoutUS = new(interval.Microseconds()), new(probeTimeout.Microseconds())
 	scan.LatencyBeforeUS, scan.LatencyAfterUS = new(before.Microseconds()), new(after.Microseconds())
 	scan.Latency = loadedLatency(stop(), scan.Phases)
 	scan.CompletedAt = h.Now()
-	scan.DurationUS = scan.CompletedAt.Sub(stamp.At).Microseconds()
-	scan.ClockSynchronized, scan.BootID, scan.UptimeUS = stamp.ClockSynchronized, stamp.BootID, stamp.UptimeUS
-	scan.Network = &network
+	scan.DurationUS = scan.CompletedAt.Sub(scan.StartedAt).Microseconds()
 	return scan, testErr
 }
 
@@ -38,10 +39,7 @@ func loadedLatency(probes []Probe, phases []ScanPhase) []LatencyProbe {
 			if p.OffsetUS < boundary {
 				break
 			}
-			if half.StreamStartOffsetUS != nil && p.OffsetUS < *half.StreamStartOffsetUS {
-				break
-			}
-			if half.StreamStartOffsetUS != nil && half.EndOffsetUS != nil && p.OffsetUS < *half.EndOffsetUS {
+			if half.EndOffsetUS != nil && p.OffsetUS < *half.EndOffsetUS {
 				if half.Direction == DirectionDownload {
 					phase = LatencyDownload
 				} else {

@@ -98,11 +98,11 @@ func fullScan() Scan {
 			LatencyBeforeUS: new(int64(5_000_000)), LatencyAfterUS: new(int64(6_000_000)),
 			Phases: []ScanPhase{
 				{Direction: DirectionDownload, Outcome: PhaseComplete, StartOffsetUS: 5_000_001, SetupEndOffsetUS: new(int64(5_100_000)),
-					StreamStartOffsetUS: new(int64(5_100_000)), EndOffsetUS: new(int64(15_100_002)),
-					ElapsedUS: new(int64(10_000_003)), Bytes: new(int64(116_875_004)), SampleCount: 2, Truncated: true},
+					EndOffsetUS: new(int64(15_100_002)),
+					ElapsedUS:   new(int64(10_000_003)), Bytes: new(int64(116_875_004)), SampleCount: 2, Truncated: true},
 				{Direction: DirectionUpload, Outcome: PhaseShort, StartOffsetUS: 15_600_005, SetupEndOffsetUS: new(int64(15_700_000)),
-					StreamStartOffsetUS: new(int64(15_700_000)), EndOffsetUS: new(int64(19_700_006)),
-					ElapsedUS: new(int64(4_000_007)), Bytes: new(int64(10_625_008)), SampleCount: 1, Detail: "upload: stopped after 4s"},
+					EndOffsetUS: new(int64(19_700_006)),
+					ElapsedUS:   new(int64(4_000_007)), Bytes: new(int64(10_625_008)), SampleCount: 1, Detail: "upload: stopped after 4s"},
 			},
 			Samples: []ScanSample{
 				// What the client's own counter carries, and nothing of TCP.
@@ -135,7 +135,7 @@ func failedScan() Scan {
 		Version:     "5d607fc5af54+dirty",
 		Error:       "download: no route to host\nupload: no route to host",
 		ScanEvidence: ScanEvidence{
-			BootID:     "7c1e",
+			BootID:     "7c1e1234-5462-4e9b-bc1b-974a977e51de",
 			UptimeUS:   48_250_000,
 			DurationUS: 5_000_100,
 			Phases: []ScanPhase{
@@ -288,7 +288,7 @@ func TestScanColumns(t *testing.T) {
 			// M-Lab returned nothing.
 			{
 				int64(2), "2026-11-19T21:04:05.000Z", "2026-11-19T21:04:10.000Z",
-				int64(0), "7c1e", int64(48_250_000), int64(5_000_100),
+				int64(0), "7c1e1234-5462-4e9b-bc1b-974a977e51de", int64(48_250_000), int64(5_000_100),
 				"5d607fc5af54+dirty", int64(0), "download: no route to host\nupload: no route to host",
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, nil, nil,

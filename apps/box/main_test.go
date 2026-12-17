@@ -91,8 +91,8 @@ func TestRunTestComplete(t *testing.T) {
 			spec.TestUpload:   uploaded(10 * time.Second),
 		},
 	}
-	before := time.Now()
-	scan, err := runTest(client, time.Now(), time.Now)
+	scan := Scan{StartedAt: time.Now()}
+	err := scan.runNDT(client, time.Now)
 	if err != nil {
 		t.Fatalf("error %v, want none", err)
 	}
@@ -102,12 +102,6 @@ func TestRunTestComplete(t *testing.T) {
 	if !reflect.DeepEqual(client.started, both) {
 		t.Errorf("started %v, want %v", client.started, both)
 	}
-	if scan.StartedAt.Before(before) || scan.CompletedAt.Before(scan.StartedAt) {
-		t.Errorf("started %s, completed %s: want now, in that order", scan.StartedAt, scan.CompletedAt)
-	}
-	if scan.Version != version {
-		t.Errorf("version %q, want %q", scan.Version, version)
-	}
 	check(t, "ServerFQDN", scan.ServerFQDN, "ndt-mlab1-lga05.mlab-oti.measurement-lab.org")
 	check(t, "DownloadThroughput", scan.DownloadThroughput, 100)
 	check(t, "UploadThroughput", scan.UploadThroughput, 20)
@@ -115,7 +109,7 @@ func TestRunTestComplete(t *testing.T) {
 
 // A test's duration comes from the counter its throughput is computed from:
 // the client's for a download, the server's for an upload.
-func TestDuration(t *testing.T) {
+func TestReceiverCounters(t *testing.T) {
 	download := &ndt7.LatestMeasurements{
 		Client: spec.Measurement{AppInfo: &spec.AppInfo{ElapsedTime: 9_800_000}},
 		// The server's counter is not the download's duration.
@@ -140,8 +134,13 @@ func TestDuration(t *testing.T) {
 		{"upload with no measurement", spec.TestUpload, &ndt7.LatestMeasurements{}, 0},
 		{"nil measurements", spec.TestDownload, nil, 0},
 	} {
-		if got := duration(c.kind, c.results); got != c.want {
-			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		elapsed, bytes := receiverCounters(c.kind, c.results)
+		if c.want == 0 {
+			if elapsed != nil || bytes != nil {
+				t.Errorf("%s: expected missing counters", c.name)
+			}
+		} else if elapsed == nil || *elapsed != c.want.Microseconds() {
+			t.Errorf("%s: want elapsed %s", c.name, c.want)
 		}
 	}
 }
@@ -218,7 +217,8 @@ func TestRunTestFailed(t *testing.T) {
 					spec.TestUpload:   c.upload,
 				},
 			}
-			scan, err := runTest(client, time.Now(), time.Now)
+			scan := Scan{StartedAt: time.Now()}
+			err := scan.runNDT(client, time.Now)
 			if err == nil || err.Error() != c.wantError {
 				t.Errorf("error %v, want %q", err, c.wantError)
 			}
@@ -240,10 +240,11 @@ func TestRunTestFailed(t *testing.T) {
 
 // Nine seconds is the shortest complete test.
 func TestRunTestShortestComplete(t *testing.T) {
-	scan, err := runTest(&fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
+	scan := Scan{StartedAt: time.Now()}
+	err := scan.runNDT(&fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{
 		spec.TestDownload: downloaded(9 * time.Second),
 		spec.TestUpload:   uploaded(9 * time.Second),
-	}}, time.Now(), time.Now)
+	}}, time.Now)
 	if err != nil || !scan.Passed {
 		t.Errorf("passed %v, error %v: want passed", scan.Passed, err)
 	}
@@ -331,7 +332,8 @@ func TestRunTestCannotConnect(t *testing.T) {
 		return nil, errors.New("no route to host")
 	}
 
-	scan, err := runTest(mlab{client}, time.Now(), time.Now)
+	scan := Scan{StartedAt: time.Now()}
+	err := scan.runNDT(mlab{client}, time.Now)
 
 	const want = "download: no route to host\nupload: no route to host"
 	if err == nil || err.Error() != want {

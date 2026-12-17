@@ -5,7 +5,6 @@ import {
   type BoxMeta,
   type BoxRecord,
   type BoxViewData,
-  aggregateRound,
   type RoundRecord,
   type ScanUpload,
   type IngestBatch,
@@ -165,11 +164,14 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       )
       .sort((a, b) => b.started_at.localeCompare(a.started_at))
       .map(summary);
-    const rounds = [...entry.rounds.values()].map(aggregateRound);
     return {
       window_days: days,
       scans,
-      reachability: summarizeReachability(rounds, cutoffMs, now.getTime()),
+      reachability: summarizeReachability(
+        entry.rounds.values(),
+        cutoffMs,
+        now.getTime(),
+      ),
     };
   }
 

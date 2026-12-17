@@ -7,7 +7,7 @@ import {
   type BoxMeta,
   type BoxRecord,
   type BoxViewData,
-  type RoundAgg,
+  type RoundEvidence,
   type RoundRecord,
   type ScanUpload,
   type IngestBatch,
@@ -224,23 +224,10 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     // is omitted.
     const client = await this.pool.connect();
     try {
-      let cutoffIso: string;
-      let cutoffMs: number;
-      if (now) {
-        cutoffMs = now.getTime() - days * DAY_MS;
-        cutoffIso = new Date(cutoffMs).toISOString();
-      } else {
-        const tsRes = await client.query<{ cutoff: Date | string }>(
-          "SELECT (now() - $1::int * interval '24 hours') AS cutoff",
-          [days],
-        );
-        const cutoffDate =
-          tsRes.rows[0].cutoff instanceof Date
-            ? tsRes.rows[0].cutoff
-            : new Date(tsRes.rows[0].cutoff);
-        cutoffMs = cutoffDate.getTime();
-        cutoffIso = cutoffDate.toISOString();
-      }
+      const until =
+        now ?? (await client.query<{ now: Date }>("SELECT now() AS now")).rows[0].now;
+      const cutoffMs = until.getTime() - days * DAY_MS;
+      const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString()];
 
       const scansRes = await client.query<{
         started_at: Date | string;
@@ -262,52 +249,40 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
            FROM scans
           WHERE box_id = $1 AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
           ORDER BY started_at DESC`,
-        [boxId, cutoffIso, new Date(cutoffMs + days * DAY_MS).toISOString()],
+        window,
       );
 
-      // Aggregate packets and lookups independently to avoid a cross product.
-      // Bring pre-sync observations along for boots in the requested window;
-      // the monotonic reconstruction below clips them to the same window.
-      const untilMs = cutoffMs + days * DAY_MS;
-      const rounds = await client.query<RoundAgg>(
-        `WITH recent AS (
-           SELECT id, boot_id, uptime_us, at, clock_synchronized FROM rounds
-           WHERE box_id = $1 AND at BETWEEN $2::timestamptz AND $3::timestamptz
-         ), selected AS (
-           SELECT * FROM recent
-           UNION ALL
-           SELECT id, boot_id, uptime_us, at, clock_synchronized FROM rounds
-           WHERE box_id = $1 AND NOT clock_synchronized
-             AND at NOT BETWEEN $2::timestamptz AND $3::timestamptz
-             AND boot_id IN (SELECT boot_id FROM recent)
+      // Even if no raw timestamp is in the window, a later sync can place a
+      // round inside it. For each candidate boot keep its latest sync and
+      // enough uptime history to reach the cutoff. With no sync, use wall time.
+      // Only collapse identical outcomes here; model.ts clips and classifies.
+      const rounds = await client.query<RoundEvidence>(
+        `WITH boots AS (
+           SELECT DISTINCT boot_id FROM rounds WHERE box_id = $1 AND at >= $2
          )
-         SELECT r.boot_id, r.uptime_us::float8 / 1000000 AS uptime,
-           (extract(epoch FROM r.at) * 1000)::float8 AS "atMs", r.clock_synchronized AS synced,
-           (n.link_status = 'ok' AND n.carrier IS FALSE
-             AND NOT (n.route_status = 'ok' AND n.route_on_wired IS FALSE)) AS "linkDown",
-           coalesce(n.route_status = 'absent', false) AS "noRoute",
-           coalesce(p.sends_unreachable, false) AS "sendsUnreachable",
-           coalesce(p.router_reply, false) AS "routerAnswered",
-           coalesce(p.router_timeout, false) AS "routerTimedOut",
-           coalesce(p.internet_reply, false) AS "internetAnswered",
-           coalesce(p.internet_timeout, false) AS "internetTimedOut",
-           coalesce(d.failed, false) AS "dnsFailed"
-         FROM selected r
+         SELECT r.boot_id, r.uptime_us::float8, r.at, r.clock_synchronized,
+           CASE WHEN n.round_id IS NOT NULL THEN json_build_object(
+             'link_status', n.link_status, 'carrier', n.carrier,
+             'route_status', n.route_status, 'route_on_wired', n.route_on_wired
+           ) END AS network,
+           ARRAY(SELECT row_to_json(p) FROM (
+             SELECT DISTINCT target, outcome, error FROM probes WHERE round_id = r.id
+           ) p) AS probes,
+           ARRAY(SELECT row_to_json(l) FROM (
+             SELECT DISTINCT outcome FROM lookups WHERE round_id = r.id
+           ) l) AS lookups
+         FROM boots b
+         LEFT JOIN LATERAL (
+           SELECT uptime_us, at FROM rounds
+           WHERE box_id = $1 AND boot_id = b.boot_id AND clock_synchronized
+           ORDER BY uptime_us DESC LIMIT 1
+         ) anchor ON true
+         JOIN rounds r ON r.box_id = $1 AND r.boot_id = b.boot_id
          LEFT JOIN network_readings n ON n.round_id = r.id
-         CROSS JOIN LATERAL (
-           SELECT bool_and(outcome = 'send_error' AND coalesce(error IN ('network_unreachable','host_unreachable'), false))
-                    FILTER (WHERE target <> 'router') AS sends_unreachable,
-                  bool_or(target = 'router' AND outcome = 'reply') AS router_reply,
-                  bool_or(target = 'router' AND outcome = 'timeout') AS router_timeout,
-                  bool_or(target <> 'router' AND outcome = 'reply') AS internet_reply,
-                  bool_or(target <> 'router' AND outcome = 'timeout') AS internet_timeout
-           FROM probes WHERE round_id = r.id
-         ) p
-         CROSS JOIN LATERAL (
-           SELECT bool_and(outcome NOT IN ('resolved','unknown')) AS failed
-           FROM lookups WHERE round_id = r.id
-         ) d`,
-        [boxId, cutoffIso, new Date(untilMs).toISOString()],
+         WHERE (anchor.at IS NULL AND r.at BETWEEN $2 AND $3)
+            OR r.uptime_us = anchor.uptime_us
+            OR r.uptime_us >= anchor.uptime_us + (extract(epoch FROM $2::timestamptz - anchor.at) * 1000000)::bigint`,
+        window,
       );
 
       const scans: ScanRecord[] = scansRes.rows.map((r) => ({
@@ -327,7 +302,11 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       return {
         window_days: days,
         scans,
-        reachability: summarizeReachability(rounds.rows, cutoffMs, untilMs),
+        reachability: summarizeReachability(
+          rounds.rows,
+          cutoffMs,
+          until.getTime(),
+        ),
       };
     } finally {
       client.release();

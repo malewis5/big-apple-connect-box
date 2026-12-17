@@ -1,92 +1,29 @@
+import fixture from "../../../box/testdata/ingest-v1.json" with { type: "json" };
 import type { RoundRecord, ScanUpload } from "./model.ts";
+import { parseIngestBatch } from "./validate.ts";
 
-const stamp = {
-  boot_id: "550e8400-e29b-41d4-a716-446655440000",
+// The Go uploader checks its actual HTTP body against this same fixture.
+export const upload = parseIngestBatch(fixture);
+
+// Most report tests start with a healthy round and a scan four minutes earlier.
+const [sample] = upload.rounds;
+const [router] = sample.probes;
+export const round: RoundRecord = {
+  ...sample,
+  at: "2026-12-10T12:04:00.000Z",
   uptime_us: (5 * 86400 + 300) * 1e6,
-  clock_synchronized: true,
-  version: "0.2.3",
-  duration_us: 4000000,
   network: {
-    offset_us: 0,
-    interface_status: "ok",
+    ...sample.network!,
     link_status: "ok",
-    carrier: true,
-    oper_state: "up",
-    speed_mbps: 1000,
-    duplex: "full",
-    carrier_changes: 0,
-    mtu: 1500,
-    counters_status: "ok",
-    rx_errors: 0,
-    tx_errors: 0,
-    rx_dropped: 0,
-    tx_dropped: 0,
-    rx_crc_errors: null,
-    address_status: "ok",
     route_status: "ok",
     route_on_wired: true,
-    has_gateway: true,
   },
-} as const;
-export const round: RoundRecord = {
-  ...stamp,
-  at: "2026-12-10T12:04:00.000Z",
-  probe_count: 5,
-  probe_interval_us: 500000,
-  probe_timeout_us: 2000000,
-  probes: [
-    {
-      target: "router",
-      seq: 1,
-      offset_us: 0,
-      outcome: "reply",
-      error: null,
-      rtt_us: 400,
-    },
-    {
-      target: "1.1.1.1",
-      seq: 1,
-      offset_us: 10,
-      outcome: "reply",
-      error: null,
-      rtt_us: 9200,
-    },
-  ],
-  lookups: [
-    {
-      name: "cloudflare.com",
-      offset_us: 0,
-      duration_us: 13200,
-      outcome: "resolved",
-      address_count: 2,
-    },
-  ],
+  probes: [router, { ...router, target: "1.1.1.1" }],
+  lookups: [sample.lookups[0]],
 };
 export const scan: ScanUpload = {
-  ...stamp,
-  uptime_us: stamp.uptime_us - 240e6,
-  duration_us: 22e6,
+  ...upload.scans[0],
+  uptime_us: round.uptime_us - 240e6,
   started_at: "2026-12-10T12:00:00.000Z",
-  completed_at: "2026-12-10T12:00:22.000Z",
-  passed: true,
-  download_throughput: 290.5,
-  download_latency: 11.4,
-  download_retransmission: 0.2,
-  upload_throughput: 35.1,
-  upload_latency: 16,
-  link_type: "ethernet",
-  link_speed_mbps: 1000,
-  phases: [
-    {
-      direction: "download",
-      outcome: "complete",
-      start_offset_us: 0,
-      setup_end_offset_us: 100000,
-      end_offset_us: 10100000,
-      elapsed_us: 1e7,
-      sample_count: 40,
-      truncated: false,
-    },
-  ],
-  latency: [{ ...round.probes[1], offset_us: 150000, phase: "download" }],
+  completed_at: "2026-12-10T12:00:31.000Z",
 };

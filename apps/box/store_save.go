@@ -3,8 +3,6 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"strings"
-	"unicode/utf8"
 )
 
 // save stores a scan with its phases, samples, loaded-latency pings and
@@ -35,7 +33,7 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		scan.StartedAt.UTC().Format(timeFormat), scan.CompletedAt.UTC().Format(timeFormat),
 		scan.ClockSynchronized, scan.BootID, scan.UptimeUS, scan.DurationUS,
-		scan.Version, scan.Passed, text(scan.Error),
+		scan.Version, scan.Passed, text(boundedDetail(scan.Error)),
 		scan.ServerFQDN, scan.ServerIP, scan.ClientIP,
 		scan.DownloadUUID, scan.DownloadThroughput, scan.DownloadLatency, scan.DownloadRetransmission,
 		scan.UploadUUID, scan.UploadThroughput, scan.UploadLatency,
@@ -54,7 +52,7 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 		_, err := tx.Exec(`
 			INSERT INTO scan_phases (scan_id, direction, outcome, start_offset_us, setup_end_offset_us, stream_start_offset_us, end_offset_us, elapsed_us, bytes, sample_count, truncated, detail)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.Direction, p.Outcome, p.StartOffsetUS, p.SetupEndOffsetUS, p.StreamStartOffsetUS, p.EndOffsetUS, p.ElapsedUS, p.Bytes, p.SampleCount, p.Truncated, detail(p.Detail),
+			id, p.Direction, p.Outcome, p.StartOffsetUS, p.SetupEndOffsetUS, p.streamStartUS(), p.EndOffsetUS, p.ElapsedUS, p.Bytes, p.SampleCount, p.Truncated, text(boundedDetail(p.Detail)),
 		)
 		if err != nil {
 			return 0, fmt.Errorf("save scan phases: %w", err)
@@ -86,7 +84,7 @@ func save(db *sql.DB, scan Scan) (int64, error) {
 		}
 		defer insert.Close()
 		for _, p := range scan.Latency {
-			_, err := insert.Exec(id, p.Role, p.Sequence, p.Phase, p.Target, p.OffsetUS, p.Outcome, text(string(p.Error)), p.RTTUS, detail(p.Detail))
+			_, err := insert.Exec(id, p.Role, p.Sequence, p.Phase, p.Target, p.OffsetUS, p.Outcome, text(string(p.Error)), p.RTTUS, text(boundedDetail(p.Detail)))
 			if err != nil {
 				return 0, fmt.Errorf("save latency pings: %w", err)
 			}
@@ -134,7 +132,7 @@ func saveRound(db *sql.DB, r Round) error {
 		_, err := tx.Exec(`
 			INSERT INTO pings (round_id, role, seq, target, offset_us, outcome, error, rtt_us, detail)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.Role, p.Sequence, p.Target, p.OffsetUS, p.Outcome, text(string(p.Error)), p.RTTUS, detail(p.Detail),
+			id, p.Role, p.Sequence, p.Target, p.OffsetUS, p.Outcome, text(string(p.Error)), p.RTTUS, text(boundedDetail(p.Detail)),
 		)
 		if err != nil {
 			return fmt.Errorf("save pings: %w", err)
@@ -144,7 +142,7 @@ func saveRound(db *sql.DB, r Round) error {
 		_, err := tx.Exec(`
 			INSERT INTO dns_lookups (round_id, name, offset_us, duration_us, outcome, address_count, nameservers, detail)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, l.Name, l.OffsetUS, l.DurationUS, l.Outcome, l.AddressCount, text(l.Nameservers), detail(l.Detail),
+			id, l.Name, l.OffsetUS, l.DurationUS, l.Outcome, l.AddressCount, text(l.Nameservers), text(boundedDetail(l.Detail)),
 		)
 		if err != nil {
 			return fmt.Errorf("save dns lookups: %w", err)
@@ -198,17 +196,4 @@ func saveNetwork(tx *sql.Tx, roundID, scanID *int64, n *NetworkState) error {
 		return fmt.Errorf("save network state: %w", err)
 	}
 	return nil
-}
-
-// detail keeps the first maxDetailBytes of an error's text, so nothing that
-// sends a long one can fill the database with it. Empty is nil.
-func detail(v string) *string {
-	v = strings.ToValidUTF8(v, "?")
-	if len(v) > maxDetailBytes {
-		v = v[:maxDetailBytes]
-		for !utf8.ValidString(v) {
-			v = v[:len(v)-1]
-		}
-	}
-	return text(v)
 }

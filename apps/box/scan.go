@@ -23,7 +23,6 @@ func runScan(dir string, client tester, h host, wait func(time.Duration)) error 
 	}
 	network := readNetworkState(h, stamp.At)
 	scan, testErr := runLoadedTest(client, h, stamp, network, wait)
-	scan.Link = scanLink(network)
 	report(scan)
 	var id int64
 	err = record(dir, path, scan.CompletedAt, stamp.ClockSynchronized, func(db *sql.DB) error {

@@ -101,7 +101,7 @@ export interface BoxViewData extends BoxMeta, BoxMeasurements {}
 export const ONLINE_WINDOW_MS = 15 * 60 * 1000;
 
 /** Rounds are 60s apart; a gap > 90s means rounds are missing. */
-const MAX_CONSECUTIVE_ROUND_GAP_S = 90;
+const MAX_CONSECUTIVE_ROUND_GAP_US = 90e6;
 
 export function hashToken(raw: string): string {
   return createHash("sha256").update(raw, "utf8").digest("hex");
@@ -135,96 +135,61 @@ export function deriveBoxStatus(
   return now.getTime() - lastMs <= ONLINE_WINDOW_MS ? "online" : "offline";
 }
 
-// The dashboard consumes one projection per round, not the individual packets.
-export interface RoundAgg {
+// Only distinct outcomes matter. A full in-memory round and the compact
+// PostgreSQL projection both satisfy this shape.
+export interface RoundEvidence {
   boot_id: string;
-  uptime: number; // seconds, only for stretch calculations
-  atMs: number;
-  synced: boolean;
-  linkDown: boolean;
-  noRoute: boolean;
-  sendsUnreachable: boolean;
-  routerAnswered: boolean;
-  routerTimedOut: boolean;
-  internetAnswered: boolean;
-  internetTimedOut: boolean;
-  dnsFailed: boolean;
+  uptime_us: number;
+  at: string | Date;
+  clock_synchronized: boolean;
+  network: Pick<
+    NonNullable<RoundRecord["network"]>,
+    "link_status" | "carrier" | "route_status" | "route_on_wired"
+  > | null;
+  probes: Pick<RoundRecord["probes"][number], "target" | "outcome" | "error">[];
+  lookups: Pick<RoundRecord["lookups"][number], "outcome">[];
 }
 
-export function aggregateRound(r: RoundRecord): RoundAgg {
-  const external = r.probes.filter((p) => p.target !== "router");
-  return {
-    boot_id: r.boot_id,
-    uptime: r.uptime_us / 1e6,
-    atMs: Date.parse(r.at),
-    synced: r.clock_synchronized,
-    linkDown:
-      r.network?.link_status === "ok" &&
-      r.network.carrier === false &&
-      !(r.network.route_status === "ok" && r.network.route_on_wired === false),
-    noRoute: r.network?.route_status === "absent",
-    sendsUnreachable:
-      external.length > 0 &&
-      external.every(
-        (p) =>
-          p.outcome === "send_error" &&
-          (p.error === "network_unreachable" || p.error === "host_unreachable"),
-      ),
-    routerAnswered: r.probes.some(
-      (p) => p.target === "router" && p.outcome === "reply",
-    ),
-    routerTimedOut: r.probes.some(
-      (p) => p.target === "router" && p.outcome === "timeout",
-    ),
-    internetAnswered: external.some((p) => p.outcome === "reply"),
-    internetTimedOut: external.some((p) => p.outcome === "timeout"),
-    dnsFailed:
-      r.lookups.length > 0 &&
-      r.lookups.every(
-        (l) => l.outcome !== "resolved" && l.outcome !== "unknown",
-      ),
-  };
+function classify({ network, probes, lookups }: RoundEvidence): RoundState {
+  const external = probes.filter((p) => p.target !== "router");
+  if (external.some((p) => p.outcome === "reply")) {
+    return lookups.length &&
+      lookups.every((l) => l.outcome !== "resolved" && l.outcome !== "unknown")
+      ? "dns_outage"
+      : "online";
+  }
+  // An observed local failure is not evidence of provider fault.
+  if (
+    network?.link_status === "ok" &&
+    network.carrier === false &&
+    !(network.route_status === "ok" && network.route_on_wired === false)
+  )
+    return "link_down";
+  if (network?.route_status === "absent") return "no_route";
+  if (
+    external.length &&
+    external.every(
+      (p) =>
+        p.outcome === "send_error" &&
+        (p.error === "network_unreachable" || p.error === "host_unreachable"),
+    )
+  )
+    return "send_unreachable";
+  if (!external.some((p) => p.outcome === "timeout")) return "ping_error";
+  const router = probes.filter((p) => p.target === "router");
+  if (router.some((p) => p.outcome === "reply")) return "isp_outage";
+  return router.some((p) => p.outcome === "timeout")
+    ? "router_unreachable"
+    : "ping_error";
 }
 
 export function summarizeReachability(
-  observations: RoundAgg[],
-  cutoffMs?: number,
+  observations: Iterable<RoundEvidence>,
+  cutoffMs = -Infinity,
   untilMs = Infinity,
 ): ReachabilitySummary {
-  // Reconstruct each boot session's start time (epoch seconds) from its latest
-  // clock-synchronized round.
-  const bootStartedSec = new Map<
-    string,
-    { uptime: number; startedSec: number }
-  >();
-  for (const r of observations) {
-    if (!r.synced || !Number.isFinite(r.atMs)) continue;
-    const startedSec = r.atMs / 1000 - r.uptime;
-    const prev = bootStartedSec.get(r.boot_id);
-    if (!prev || r.uptime > prev.uptime) {
-      bootStartedSec.set(r.boot_id, { uptime: r.uptime, startedSec });
-    }
-  }
-
-  // Group rounds by boot_id, filtering out rounds before cutoffMs once true
-  // timestamps are reconstructed.
-  const byBoot = new Map<string, RoundAgg[]>();
+  const byBoot = Map.groupBy(observations, (r) => r.boot_id);
   let includedRounds = 0;
-  for (const r of observations) {
-    const bootAnchor = bootStartedSec.get(r.boot_id)?.startedSec ?? null;
-    const trueMs =
-      bootAnchor === null ? r.atMs : (bootAnchor + r.uptime) * 1000;
-    if ((cutoffMs !== undefined && trueMs < cutoffMs) || trueMs > untilMs)
-      continue;
-    includedRounds += 1;
-    let list = byBoot.get(r.boot_id);
-    if (!list) {
-      list = [];
-      byBoot.set(r.boot_id, list);
-    }
-    list.push(r);
-  }
-
   const counts = {
     online: 0,
     dns_outage: 0,
@@ -238,90 +203,46 @@ export function summarizeReachability(
 
   const stretches: ReachabilityStretch[] = [];
 
-  for (const [bootId, rounds] of byBoot) {
-    rounds.sort((a, b) => a.uptime - b.uptime);
-    const bootAnchor = bootStartedSec.get(bootId)?.startedSec ?? null;
-
-    const toIso = (uptime: number): string | null =>
-      bootAnchor === null
+  for (const [bootId, boot] of byBoot) {
+    // Pick the anchor before clipping. A fast or slow pre-sync clock can put
+    // the anchor and the observation on opposite sides of the cutoff.
+    boot.sort((a, b) => a.uptime_us - b.uptime_us);
+    const anchor = boot.findLast((r) => r.clock_synchronized);
+    const bootUs = anchor
+      ? new Date(anchor.at).getTime() * 1000 - anchor.uptime_us
+      : null;
+    const rounds = boot.filter((r) => {
+      const atUs =
+        bootUs === null ? new Date(r.at).getTime() * 1000 : bootUs + r.uptime_us;
+      return atUs >= cutoffMs * 1000 && atUs <= untilMs * 1000;
+    });
+    includedRounds += rounds.length;
+    const toIso = (uptimeUs: number) =>
+      bootUs === null
         ? null
-        : new Date(Math.round((bootAnchor + uptime) * 1000)).toISOString();
+        : new Date(Math.round((bootUs + uptimeUs) / 1000)).toISOString();
 
-    const classify = (r: RoundAgg): RoundState => {
-      if (r.internetAnswered) {
-        if (r.dnsFailed) return "dns_outage";
-        return "online";
-      }
-      // A local failure is evidence of box connectivity, not provider fault.
-      if (r.linkDown) return "link_down";
-      if (r.noRoute) return "no_route";
-      if (r.sendsUnreachable) return "send_unreachable";
-      if (!r.internetTimedOut) return "ping_error";
-      if (r.routerAnswered) return "isp_outage";
-      return r.routerTimedOut ? "router_unreachable" : "ping_error";
-    };
-
-    let current: {
-      state: RoundState;
-      startUptime: number;
-      lastUptime: number;
-      endUptime: number;
-      rounds: number;
-    } | null = null;
-
-    for (let i = 0; i < rounds.length; i += 1) {
-      const r = rounds[i];
-      const state = classify(r);
+    // A stretch ends at the next check, but never crosses a gap or reboot.
+    let start = 0;
+    const states = rounds.map(classify);
+    for (const [i, r] of rounds.entries()) {
+      const state = states[i];
       counts[state] += 1;
-
       const next = rounds[i + 1];
-      const nextUptime =
-        next && next.uptime - r.uptime <= MAX_CONSECUTIVE_ROUND_GAP_S
-          ? next.uptime
-          : r.uptime;
-
-      if (
-        current &&
-        current.state === state &&
-        r.uptime - current.lastUptime <= MAX_CONSECUTIVE_ROUND_GAP_S
-      ) {
-        current.lastUptime = r.uptime;
-        current.endUptime = nextUptime;
-        current.rounds += 1;
-      } else {
-        if (current) {
-          stretches.push({
-            state: current.state,
-            boot_id: bootId,
-            started_at: toIso(current.startUptime),
-            ended_at: toIso(current.endUptime),
-            duration_seconds: Math.round(
-              Math.max(0, current.endUptime - current.startUptime),
-            ),
-            rounds: current.rounds,
-          });
-        }
-        current = {
-          state,
-          startUptime: r.uptime,
-          lastUptime: r.uptime,
-          endUptime: nextUptime,
-          rounds: 1,
-        };
-      }
-    }
-
-    if (current) {
+      const adjacent =
+        next && next.uptime_us - r.uptime_us <= MAX_CONSECUTIVE_ROUND_GAP_US;
+      if (adjacent && states[i + 1] === state) continue;
+      const startUs = rounds[start].uptime_us;
+      const endUs = adjacent ? next.uptime_us : r.uptime_us;
       stretches.push({
-        state: current.state,
+        state,
         boot_id: bootId,
-        started_at: toIso(current.startUptime),
-        ended_at: toIso(current.endUptime),
-        duration_seconds: Math.round(
-          Math.max(0, current.endUptime - current.startUptime),
-        ),
-        rounds: current.rounds,
+        started_at: toIso(startUs),
+        ended_at: toIso(endUs),
+        duration_seconds: Math.round((endUs - startUs) / 1e6),
+        rounds: i - start + 1,
       });
+      start = i + 1;
     }
   }
 

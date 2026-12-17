@@ -35,18 +35,17 @@ func loadRounds(db *sql.DB, afterID, throughID int64, limit int) ([]wireRound, e
 		return nil, nil
 	}
 	first, last := rounds[0].id, rounds[len(rounds)-1].id
-	err = queryRows(db, `SELECT round_id, role, seq, offset_us, outcome, coalesce(error,''), rtt_us
+	err = queryRows(db, `SELECT round_id, role, seq, offset_us, outcome, error, rtt_us
 	  FROM pings WHERE round_id BETWEEN ? AND ?
 	 ORDER BY round_id, role != 'router', role, seq`, func(row *sql.Rows) error {
 		var id int64
-		var p Probe
-		if err := row.Scan(&id, &p.Role, &p.Sequence, &p.OffsetUS, &p.Outcome, &p.Error, &p.RTTUS); err != nil {
+		var p wireProbe
+		if err := row.Scan(&id, &p.Target, &p.Sequence, &p.OffsetUS, &p.Outcome, &p.Error, &p.RTTUS); err != nil {
 			return err
 		}
-		index, found := at[id]
-		if w, ok := wireProbeOf(p); found && ok {
+		if index, found := at[id]; found && p.sanitize() {
 			r := &rounds[index]
-			r.Probes = append(r.Probes, w)
+			r.Probes = append(r.Probes, p)
 		}
 		return nil
 	}, first, last)
@@ -56,14 +55,13 @@ func loadRounds(db *sql.DB, afterID, throughID int64, limit int) ([]wireRound, e
 	err = queryRows(db, `SELECT round_id, name, offset_us, duration_us, outcome, address_count
 	  FROM dns_lookups WHERE round_id BETWEEN ? AND ? ORDER BY round_id, offset_us, name`, func(row *sql.Rows) error {
 		var id int64
-		var l Lookup
+		var l wireLookup
 		if err := row.Scan(&id, &l.Name, &l.OffsetUS, &l.DurationUS, &l.Outcome, &l.AddressCount); err != nil {
 			return err
 		}
-		index, found := at[id]
-		if w, ok := wireLookupOf(l); found && ok {
+		if index, found := at[id]; found && l.sanitize() {
 			r := &rounds[index]
-			r.Lookups = append(r.Lookups, w)
+			r.Lookups = append(r.Lookups, l)
 		}
 		return nil
 	}, first, last)
@@ -118,33 +116,31 @@ func loadScans(db *sql.DB, afterID, throughID int64, limit int) ([]wireScan, err
 	       end_offset_us, elapsed_us, sample_count, truncated
 	  FROM scan_phases WHERE scan_id BETWEEN ? AND ? ORDER BY scan_id, direction`, func(row *sql.Rows) error {
 		var id int64
-		var p ScanPhase
+		var p wirePhase
 		if err := row.Scan(&id, &p.Direction, &p.Outcome, &p.StartOffsetUS, &p.SetupEndOffsetUS,
 			&p.EndOffsetUS, &p.ElapsedUS, &p.SampleCount, &p.Truncated); err != nil {
 			return err
 		}
-		index, found := at[id]
-		if w, ok := wirePhaseOf(p); found && ok {
+		if index, found := at[id]; found && p.sanitize() {
 			s := &scans[index]
-			s.Phases = append(s.Phases, w)
+			s.Phases = append(s.Phases, p)
 		}
 		return nil
 	}, first, last)
 	if err != nil {
 		return nil, fmt.Errorf("load scan phases: %w", err)
 	}
-	err = queryRows(db, `SELECT scan_id, role, seq, phase, offset_us, outcome, coalesce(error,''), rtt_us
+	err = queryRows(db, `SELECT scan_id, role, seq, phase, offset_us, outcome, error, rtt_us
 	  FROM latency_probes WHERE scan_id BETWEEN ? AND ?
 	 ORDER BY scan_id, role != 'router', role, seq`, func(row *sql.Rows) error {
 		var id int64
-		var p LatencyProbe
-		if err := row.Scan(&id, &p.Role, &p.Sequence, &p.Phase, &p.OffsetUS, &p.Outcome, &p.Error, &p.RTTUS); err != nil {
+		var p wireLatencyProbe
+		if err := row.Scan(&id, &p.Target, &p.Sequence, &p.Phase, &p.OffsetUS, &p.Outcome, &p.Error, &p.RTTUS); err != nil {
 			return err
 		}
-		index, found := at[id]
-		if w, ok := wireLatencyProbeOf(p); found && ok {
+		if index, found := at[id]; found && p.sanitize() {
 			s := &scans[index]
-			s.Latency = append(s.Latency, w)
+			s.Latency = append(s.Latency, p)
 		}
 		return nil
 	}, first, last)
@@ -166,14 +162,15 @@ func loadNetwork(db *sql.DB, parent string, first, last int64, attach func(int64
 	       address_status, route_status, route_on_wired, has_gateway
 	  FROM network_state WHERE `+parent+` BETWEEN ? AND ?`, func(row *sql.Rows) error {
 		var id int64
-		var n NetworkState
+		var n wireNetwork
 		if err := row.Scan(&id, &n.OffsetUS, &n.InterfaceStatus,
 			&n.LinkStatus, &n.Carrier, &n.OperState, &n.SpeedMbps, &n.Duplex, &n.CarrierChanges, &n.MTU,
 			&n.CountersStatus, &n.RxErrors, &n.TxErrors, &n.RxDropped, &n.TxDropped, &n.RxCRCErrors,
 			&n.AddressStatus, &n.RouteStatus, &n.RouteOnWired, &n.HasGateway); err != nil {
 			return err
 		}
-		attach(id, wireNetworkOf(&n))
+		n.sanitize()
+		attach(id, &n)
 		return nil
 	}, first, last)
 }

@@ -73,23 +73,23 @@ type wireRound struct {
 // reply, timeout, send_error, socket_error or unknown. error is null or
 // network_unreachable, host_unreachable, permission or other.
 type wireProbe struct {
-	Target   string  `json:"target"`
-	Sequence int     `json:"seq"`
-	OffsetUS int64   `json:"offset_us"`
-	Outcome  string  `json:"outcome"`
-	Error    *string `json:"error"`
-	RTTUS    *int64  `json:"rtt_us"`
+	Target   TargetRole   `json:"target"`
+	Sequence int          `json:"seq"`
+	OffsetUS int64        `json:"offset_us"`
+	Outcome  ProbeOutcome `json:"outcome"`
+	Error    *ProbeError  `json:"error"`
+	RTTUS    *int64       `json:"rtt_us"`
 }
 
 // wireLookup is one name lookup. name is cloudflare.com or google.com.
 // outcome is resolved, no_addresses, not_found, timeout, temporary, error or
 // unknown.
 type wireLookup struct {
-	Name         string `json:"name"`
-	OffsetUS     int64  `json:"offset_us"`
-	DurationUS   int64  `json:"duration_us"`
-	Outcome      string `json:"outcome"`
-	AddressCount *int   `json:"address_count"`
+	Name         string        `json:"name"`
+	OffsetUS     int64         `json:"offset_us"`
+	DurationUS   int64         `json:"duration_us"`
+	Outcome      LookupOutcome `json:"outcome"`
+	AddressCount *int          `json:"address_count"`
 }
 
 // wireNetwork is a network reading without its names and addresses. Each
@@ -99,28 +99,28 @@ type wireLookup struct {
 type wireNetwork struct {
 	OffsetUS int64 `json:"offset_us"`
 
-	InterfaceStatus string `json:"interface_status"`
+	InterfaceStatus ReadStatus `json:"interface_status"`
 
-	LinkStatus     string  `json:"link_status"`
-	Carrier        *bool   `json:"carrier"`
-	OperState      *string `json:"oper_state"`
-	SpeedMbps      *int    `json:"speed_mbps"`
-	Duplex         *string `json:"duplex"`
-	CarrierChanges *int64  `json:"carrier_changes"`
-	MTU            *int    `json:"mtu"`
+	LinkStatus     ReadStatus `json:"link_status"`
+	Carrier        *bool      `json:"carrier"`
+	OperState      *string    `json:"oper_state"`
+	SpeedMbps      *int       `json:"speed_mbps"`
+	Duplex         *string    `json:"duplex"`
+	CarrierChanges *int64     `json:"carrier_changes"`
+	MTU            *int       `json:"mtu"`
 
-	CountersStatus string `json:"counters_status"`
-	RxErrors       *int64 `json:"rx_errors"`
-	TxErrors       *int64 `json:"tx_errors"`
-	RxDropped      *int64 `json:"rx_dropped"`
-	TxDropped      *int64 `json:"tx_dropped"`
-	RxCRCErrors    *int64 `json:"rx_crc_errors"`
+	CountersStatus ReadStatus `json:"counters_status"`
+	RxErrors       *int64     `json:"rx_errors"`
+	TxErrors       *int64     `json:"tx_errors"`
+	RxDropped      *int64     `json:"rx_dropped"`
+	TxDropped      *int64     `json:"tx_dropped"`
+	RxCRCErrors    *int64     `json:"rx_crc_errors"`
 
-	AddressStatus string `json:"address_status"`
+	AddressStatus ReadStatus `json:"address_status"`
 
-	RouteStatus  string `json:"route_status"`
-	RouteOnWired *bool  `json:"route_on_wired"`
-	HasGateway   *bool  `json:"has_gateway"`
+	RouteStatus  ReadStatus `json:"route_status"`
+	RouteOnWired *bool      `json:"route_on_wired"`
+	HasGateway   *bool      `json:"has_gateway"`
 }
 
 type wireScan struct {
@@ -154,195 +154,104 @@ type wireScan struct {
 // wirePhase is one half of a speed test. direction is download or upload.
 // outcome is complete, short, start_error, not_started or unknown.
 type wirePhase struct {
-	Direction        string `json:"direction"`
-	Outcome          string `json:"outcome"`
-	StartOffsetUS    int64  `json:"start_offset_us"`
-	SetupEndOffsetUS *int64 `json:"setup_end_offset_us"`
-	EndOffsetUS      *int64 `json:"end_offset_us"`
-	ElapsedUS        *int64 `json:"elapsed_us"`
-	SampleCount      int    `json:"sample_count"`
-	Truncated        bool   `json:"truncated"`
+	Direction        Direction    `json:"direction"`
+	Outcome          PhaseOutcome `json:"outcome"`
+	StartOffsetUS    int64        `json:"start_offset_us"`
+	SetupEndOffsetUS *int64       `json:"setup_end_offset_us"`
+	EndOffsetUS      *int64       `json:"end_offset_us"`
+	ElapsedUS        *int64       `json:"elapsed_us"`
+	SampleCount      int          `json:"sample_count"`
+	Truncated        bool         `json:"truncated"`
 }
 
 // wireLatencyProbe is one ping sent around or during a speed test. phase is
 // before, download, between, upload or after. The rest is as wireProbe, with
 // seq running per target across the scan.
 type wireLatencyProbe struct {
-	Phase string `json:"phase"`
+	Phase LatencyPhase `json:"phase"`
 	wireProbe
 }
 
-// Each closed set below is the whole of what its field may say on the wire.
-// A word outside its set is sent as unknown, never as it stands.
-
-func wireTarget(r TargetRole) (string, bool) {
-	switch r {
+// The SQLite projection reads directly into these allowlisted fields. Check
+// their values too: omit children with an unknown identity, and never pass
+// through an unrecognized word from a local database.
+func (p *wireProbe) sanitize() bool {
+	switch p.Target {
 	case TargetRouter, TargetCloudflare, TargetGoogle:
-		return string(r), true
+	default:
+		return false
 	}
-	return "", false
-}
-
-func wireLookupName(name string) (string, bool) {
-	switch name {
-	case "cloudflare.com", "google.com":
-		return name, true
-	}
-	return "", false
-}
-
-func wireProbeOutcome(o ProbeOutcome) string {
-	switch o {
+	switch p.Outcome {
 	case ProbeReply, ProbeTimeout, ProbeSendError, ProbeSocketError:
-		return string(o)
+	default:
+		p.Outcome = ProbeUnknown
 	}
-	return string(ProbeUnknown)
-}
-
-// wireProbeError is the kernel's reason, which only a packet that never left
-// the box has.
-func wireProbeError(o ProbeOutcome, e ProbeError) *string {
-	if o != ProbeSendError && o != ProbeSocketError {
-		return nil
+	if p.Outcome != ProbeReply || (p.RTTUS != nil && *p.RTTUS < 0) {
+		p.RTTUS = nil
 	}
-	switch e {
-	case ProbeErrNone:
-		return nil
-	case ProbeErrNetworkUnreachable, ProbeErrHostUnreachable, ProbeErrPermission:
-		s := string(e)
-		return &s
-	}
-	s := string(ProbeErrOther)
-	return &s
-}
-
-func wireLookupOutcome(o LookupOutcome) string {
-	switch o {
-	case LookupResolved, LookupNoAddresses, LookupNotFound, LookupTimeout, LookupTemporary, LookupError:
-		return string(o)
-	}
-	return string(LookupUnknown)
-}
-
-func wireStatus(s ReadStatus) string {
-	switch s {
-	case ReadOK, ReadAbsent, ReadUnavailable, ReadError, ReadAmbiguous:
-		return string(s)
-	}
-	// An unset status is a reading that was not made.
-	return string(ReadUnavailable)
-}
-
-func wireWord(v *string, allowed ...string) *string {
-	if v == nil {
-		return nil
-	}
-	for _, a := range allowed {
-		if *v == a {
-			return &a
+	if p.Outcome != ProbeSendError && p.Outcome != ProbeSocketError {
+		p.Error = nil
+	} else if p.Error != nil {
+		switch *p.Error {
+		case ProbeErrNone:
+			p.Error = nil
+		case ProbeErrNetworkUnreachable, ProbeErrHostUnreachable, ProbeErrPermission:
+		default:
+			p.Error = new(ProbeErrOther)
 		}
 	}
-	unknown := "unknown"
-	return &unknown
+	return true
 }
 
-func wirePhaseOutcome(o PhaseOutcome) string {
-	switch o {
-	case PhaseComplete, PhaseShort, PhaseStartError, PhaseNotStarted:
-		return string(o)
+func (l *wireLookup) sanitize() bool {
+	if l.Name != "cloudflare.com" && l.Name != "google.com" {
+		return false
 	}
-	return string(PhaseUnknown)
+	switch l.Outcome {
+	case LookupResolved, LookupNoAddresses, LookupNotFound, LookupTimeout, LookupTemporary, LookupError:
+	default:
+		l.Outcome = LookupUnknown
+	}
+	return true
 }
 
-// wireProbeOf returns false for a probe that cannot be sent: one whose
-// target is outside the allowlist.
-func wireProbeOf(p Probe) (wireProbe, bool) {
-	target, ok := wireTarget(p.Role)
-	if !ok {
-		return wireProbe{}, false
+func wireStatus(s ReadStatus) ReadStatus {
+	switch s {
+	case ReadOK, ReadAbsent, ReadUnavailable, ReadError, ReadAmbiguous:
+		return s
 	}
-	w := wireProbe{
-		Target:   target,
-		Sequence: p.Sequence,
-		OffsetUS: p.OffsetUS,
-		Outcome:  wireProbeOutcome(p.Outcome),
-		Error:    wireProbeError(p.Outcome, p.Error),
-	}
-	// A round-trip time belongs to a reply and to nothing else.
-	if p.Outcome == ProbeReply && p.RTTUS != nil && *p.RTTUS >= 0 {
-		w.RTTUS = p.RTTUS
-	}
-	return w, true
+	return ReadUnavailable
 }
 
-func wireLookupOf(l Lookup) (wireLookup, bool) {
-	name, ok := wireLookupName(l.Name)
-	if !ok {
-		return wireLookup{}, false
-	}
-	return wireLookup{
-		Name:         name,
-		OffsetUS:     l.OffsetUS,
-		DurationUS:   l.DurationUS,
-		Outcome:      wireLookupOutcome(l.Outcome),
-		AddressCount: l.AddressCount,
-	}, true
+func (n *wireNetwork) sanitize() {
+	n.InterfaceStatus = wireStatus(n.InterfaceStatus)
+	n.LinkStatus = wireStatus(n.LinkStatus)
+	n.CountersStatus = wireStatus(n.CountersStatus)
+	n.AddressStatus = wireStatus(n.AddressStatus)
+	n.RouteStatus = wireStatus(n.RouteStatus)
+	n.OperState = operState(n.OperState)
+	n.Duplex = duplex(n.Duplex)
+	n.SpeedMbps = wireLinkSpeed(n.SpeedMbps)
 }
 
-func wireNetworkOf(n *NetworkState) *wireNetwork {
-	if n == nil {
-		return nil
-	}
-	return &wireNetwork{
-		OffsetUS:        n.OffsetUS,
-		InterfaceStatus: wireStatus(n.InterfaceStatus),
-		LinkStatus:      wireStatus(n.LinkStatus),
-		Carrier:         n.Carrier,
-		OperState:       wireWord(n.OperState, "up", "down", "dormant", "lowerlayerdown", "notpresent", "testing"),
-		SpeedMbps:       wireLinkSpeed(n.SpeedMbps),
-		Duplex:          wireWord(n.Duplex, "full", "half"),
-		CarrierChanges:  n.CarrierChanges,
-		MTU:             n.MTU,
-		CountersStatus:  wireStatus(n.CountersStatus),
-		RxErrors:        n.RxErrors,
-		TxErrors:        n.TxErrors,
-		RxDropped:       n.RxDropped,
-		TxDropped:       n.TxDropped,
-		RxCRCErrors:     n.RxCRCErrors,
-		AddressStatus:   wireStatus(n.AddressStatus),
-		RouteStatus:     wireStatus(n.RouteStatus),
-		RouteOnWired:    n.RouteOnWired,
-		HasGateway:      n.HasGateway,
-	}
-}
-
-func wirePhaseOf(p ScanPhase) (wirePhase, bool) {
+func (p *wirePhase) sanitize() bool {
 	if p.Direction != DirectionDownload && p.Direction != DirectionUpload {
-		return wirePhase{}, false
+		return false
 	}
-	return wirePhase{
-		Direction:        string(p.Direction),
-		Outcome:          wirePhaseOutcome(p.Outcome),
-		StartOffsetUS:    p.StartOffsetUS,
-		SetupEndOffsetUS: p.SetupEndOffsetUS,
-		EndOffsetUS:      p.EndOffsetUS,
-		ElapsedUS:        p.ElapsedUS,
-		SampleCount:      p.SampleCount,
-		Truncated:        p.Truncated,
-	}, true
+	switch p.Outcome {
+	case PhaseComplete, PhaseShort, PhaseStartError, PhaseNotStarted:
+	default:
+		p.Outcome = PhaseUnknown
+	}
+	return true
 }
 
-func wireLatencyProbeOf(p LatencyProbe) (wireLatencyProbe, bool) {
+func (p *wireLatencyProbe) sanitize() bool {
 	switch p.Phase {
 	case LatencyBefore, LatencyDownload, LatencyBetween, LatencyUpload, LatencyAfter:
-	default:
-		return wireLatencyProbe{}, false
+		return p.wireProbe.sanitize()
 	}
-	wp, ok := wireProbeOf(p.Probe)
-	if !ok {
-		return wireLatencyProbe{}, false
-	}
-	return wireLatencyProbe{Phase: string(p.Phase), wireProbe: wp}, true
+	return false
 }
 
 // wireMetric is null for a number JSON cannot carry or the server refuses.
