@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.8](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.7...v0.2.8) (2026-12-17)
+
+
+### Features
+
+* **box:** add lightweight HTTPS checks to each measurement round ([#180](https://github.com/malewis5/big-apple-connect-box/issues/180)) ([a63047a](https://github.com/malewis5/big-apple-connect-box/commit/a63047a2dd2900973d5fc9f64bab0b7a775a832e))
+
+
+### Bug Fixes
+
+* correct connectivity reports across clock sync and simplify wired diagnostics ([#178](https://github.com/malewis5/big-apple-connect-box/issues/178)) ([04b8015](https://github.com/malewis5/big-apple-connect-box/commit/04b80153628ae5378054025aff6f6d38433c7936))
+
 ## [0.2.7](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.6...v0.2.7) (2026-12-17)
 
 
