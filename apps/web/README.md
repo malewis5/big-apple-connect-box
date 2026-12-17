@@ -32,11 +32,11 @@ folders in parentheses do not appear in URLs:
 
 ## Provision and claim a box
 
-For managed Pis, use the [activation-aware build](../box/README.md#activation-and-standalone-use) and a fresh identity per card. The flasher prepares files locally, then registers the box after a successful flash and ejection. The CLI also supports those stages separately.
+For managed Pis, use the [build with upload permission checks](../box/README.md#local-measurements-and-uploads) and a fresh identity per card. The flasher prepares files locally, then registers the box after a successful flash and ejection. The CLI also supports those stages separately.
 
 ### Operator workflow
 
-1. Choose a fresh Claim Key in your flasher or let the CLI generate it. Preparation runs offline and writes a private `provisioned/<box_id>/` directory. Never include the Claim Key, `label.svg`, `registration.json` or an activation marker on the Pi.
+1. Choose a fresh Claim Key in your flasher or let the CLI generate it. Preparation runs offline and writes a private `provisioned/<box_id>/` directory. Never include the Claim Key, `label.svg` or `registration.json` on the Pi.
 2. Flash the card and install only `upload.json` at `/data/big-apple-connect-box/upload.json` (owner `big-apple-connect-box`, mode `0600`). Verify the flash and eject the card.
 3. Register the prepared identity. For API registration, set `PROVISION_API_KEY` in the operator’s environment. Without `--api-url`, the CLI uses `DATABASE_URL` directly. On an uncertain response, retry registration with the same directory, not a new key.
 4. Print `label.svg` and pack it privately with the matching box. The QR opens `/claim`, not a private report. Keep the printed key and provisioning files out of Git and support logs.
@@ -53,17 +53,17 @@ Use `--claim-key-stdin` with a private file or pipe to supply a custom key. Neve
 
 ### Resident workflow
 
-Open `/claim` from the setup card. If you’re signed out, use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or starts measurements.
+Open `/claim` from the setup card. If you’re signed out, use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or enables uploads.
 
 Check the displayed account, enter the printed Claim Key, review the measurement and privacy notice, and consent. Only **Claim this box** submits the key. The server rechecks the verified session and consent and limits attempts per account and network address. The key never travels in an email or URL.
 
-A single database update assigns the first verified owner. The key hash stays unique to prevent reissue, but can no longer claim a box. The owner can claim more boxes. The dashboard distinguishes a claimed box awaiting activation, a heartbeat without data, measurement history and an offline device.
+A single database update assigns the first verified owner and sets `upload_since` to the consent time. A null timestamp disables uploads without removing ownership or history. Resuming sets a new boundary. The key hash stays unique to prevent reissue, but can no longer claim a box. The owner can claim more boxes. The dashboard distinguishes a claimed box awaiting its first check-in, a heartbeat without data, measurement history and an offline device.
 
 ### Rollout and existing boxes
 
-Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 can still run local tests without consent. Reprovision with a fresh identity and an activation-aware build. Don’t reuse old credentials or clone an activated card.
+Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
 
-Verify the [activation endpoint](db/API.md#post-apiv1activation) on a bench Pi. Before claiming, expect no measurements, check-ins or application health metrics. Claim while unplugged, connect the Pi, then check for a heartbeat and a real round in the dashboard. A heartbeat alone is not proof of measurement.
+Verify the [activation endpoint](db/API.md#post-apiv1activation) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
 
 ## Shared links and tokens
 

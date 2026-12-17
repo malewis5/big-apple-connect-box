@@ -50,13 +50,13 @@ Example registration with illustrative hashes:
 
 ### `POST /api/v1/activation`
 
-Send an empty request with `Authorization: Bearer <ingest_token>`. The server returns `200` with `{"active":false}` for an unclaimed or legacy device, or `{"active":true}` for a claimed device. The response contains no account details. Missing or unknown credentials return `401`. Unavailable storage returns `503`. Polling never updates `last_seen_at` or saves measurements.
+Send an empty request with `Authorization: Bearer <ingest_token>`. The server returns `200` with `{"active":false}` for an unclaimed, paused or legacy device, or `{"active":true,"upload_since":"2026-12-17T14:28:09.123Z"}` when sharing is enabled. The response contains no account details. Missing or unknown credentials return `401`. Unavailable storage returns `503`. Polling never updates `last_seen_at` or saves measurements.
 
-Only a positive response enables local measurement. Cache activation with the matching device identity so outages don’t stop tests. See [Pi activation](../../box/README.md#activation-and-standalone-use).
+Check permission on every upload run, not when measuring. `upload_since` is the inclusive UTC millisecond cutoff for the current consent window. A pause disables uploads. Resuming starts a fresh window; an outage alone does not. See [local measurements and uploads](../../box/README.md#local-measurements-and-uploads).
 
 ### `POST /api/v1/ingest`
 
-Send `Authorization: Bearer <ingest_token>` and `Content-Type: application/json`. The server checks ownership before it reads the request body and again when writing. An unclaimed device cannot even register a heartbeat.
+Send `Authorization: Bearer <ingest_token>` and `Content-Type: application/json`. The server checks upload permission before reading the request body and again when writing. Only send synchronized rounds (`at`) and scans (`started_at`) starting within the current window. A single ineligible row rejects the entire batch, including on retries.
 
 Send `schema: 1` and `app_version` on every request. Omit `rounds` and `scans` for a heartbeat:
 
@@ -85,7 +85,7 @@ Error responses:
 
 - `400 Bad Request`: unsupported schema, unknown field or invalid value
 - `401 Unauthorized`: missing or invalid bearer token
-- `403 Forbidden`: no owner has claimed this box
+- `403 Forbidden`: sharing is disabled, or the batch contains results outside the upload window or without clock sync
 - `413 Content Too Large`: request body over 512 KiB
 - `415 Unsupported Media Type`: content type other than JSON
 

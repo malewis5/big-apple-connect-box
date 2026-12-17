@@ -1,1 +1,1 @@
-This release requires activation before managed measurements.
+This release measures locally and checks sharing permission before each upload.

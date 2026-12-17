@@ -1,9 +1,9 @@
 [Unit]
-Description=Check activation or upload new measurements every 5 minutes
+Description=Check sharing permission before uploading new measurements every 5 minutes
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Timer]
-# Give claimed boxes a chance to activate before the first ping round.
+# Check in soon after boot, then look for changes in sharing every five minutes.
 OnBootSec=15s
 OnUnitActiveSec=5min
 AccuracySec=1s

@@ -1,5 +1,5 @@
 [Unit]
-Description=Big Apple Connect Box: check activation or upload PII-stripped measurements
+Description=Big Apple Connect Box: check sharing permission before uploading PII-stripped measurements
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 # Wait for the network, not time-sync.target: bearer auth works on first boot
@@ -26,7 +26,7 @@ SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 InaccessiblePaths=-/boot
 
-# Checks upload.json and activation.json on /data before reading any measurements.
+# Checks sharing permission before reading monthly databases on /data.
 WorkingDirectory=/data/big-apple-connect-box
 ReadWritePaths=/data/big-apple-connect-box
 UMask=0077

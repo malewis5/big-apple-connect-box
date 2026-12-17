@@ -23,24 +23,20 @@ func writeUploadConfig(t *testing.T, dir, endpoint, token string) {
 	must(t, os.WriteFile(filepath.Join(dir, uploadConfigFile), data, 0o600))
 }
 
-// Existing uploader tests start with data in a provisioned, active box.
-const testDataDir = "measurements-test"
+const testUploadSince = "1970-01-01T00:00:00.000Z"
 
-func uploadTestDirs(t *testing.T) (root, dir string) {
+func newIngestServer(t *testing.T, ingest http.Handler) *httptest.Server {
 	t.Helper()
-	root = t.TempDir()
-	dir = filepath.Join(root, testDataDir)
-	must(t, os.Mkdir(dir, 0o700))
-	return root, dir
-}
-
-func writeActiveConfig(t *testing.T, root, origin, token string) {
-	t.Helper()
-	cfg := uploadConfig{Endpoint: origin + ingestPath, IngestToken: token}
-	writeUploadConfig(t, root, cfg.Endpoint, token)
-	data, err := json.Marshal(activation{Dir: testDataDir, Tag: cfg.tag(testDataDir)})
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(root, activationFile), data, 0o600))
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI == activationPath {
+			fmt.Fprintf(w, `{"active":true,"upload_since":%q}`, testUploadSince)
+			return
+		}
+		if r.RequestURI != ingestPath || r.Header.Get("X-Collection-Epoch") != "" {
+			t.Error("unexpected ingest request")
+		}
+		ingest.ServeHTTP(w, r)
+	}))
 }
 
 const ackZero = `{"box_id":"bac_test","schema":1,"accepted":{"rounds":0,"scans":0}}`
@@ -99,7 +95,7 @@ func TestLoadUploadConfigRejectsPlaintextRemoteHTTP(t *testing.T) {
 }
 
 func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 
 	// Seed a passing and a failing scan and a round that between them hold
@@ -108,6 +104,7 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 	// box's own health.
 	db := testDB(t, monthlyPath(dir, at))
 	failed := failedScan()
+	failed.ClockSynchronized = true
 	failed.Error = "download: x509: certificate valid for router.home on [2603:7000:abcd::1]:443"
 	for _, scan := range []Scan{fullScan(), failed} {
 		_, err := save(db, scan)
@@ -117,7 +114,7 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 
 	var receivedBodies []string
 	var authHeaders []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
 		b, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -132,9 +129,9 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
 
-	must(t, runUpload(root, srv.Client()))
+	must(t, runUpload(dir, srv.Client()))
 	if len(receivedBodies) != 1 {
 		t.Fatalf("got %d requests, want 1", len(receivedBodies))
 	}
@@ -170,7 +167,7 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 	}
 
 	// Second upload has no new rows -> sends heartbeat only.
-	must(t, runUpload(root, srv.Client()))
+	must(t, runUpload(dir, srv.Client()))
 	if len(receivedBodies) != 2 {
 		t.Fatalf("got %d requests, want 2", len(receivedBodies))
 	}
@@ -182,7 +179,7 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 // A long time offline leaves more than one request can carry. Batches are
 // cut by their encoded size on whole rounds, in order, with none sent twice.
 func TestRunUploadSizesBatchesByBytes(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	db := testDB(t, monthlyPath(dir, at))
 	// Rounds as large as a round can be: every packet a round may hold.
@@ -200,7 +197,7 @@ func TestRunUploadSizesBatchesByBytes(t *testing.T) {
 
 	var uptimes []int64
 	requests := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		must(t, err)
 		var b wireBatch
@@ -219,8 +216,8 @@ func TestRunUploadSizesBatchesByBytes(t *testing.T) {
 		writeIngestAck(w, b)
 	}))
 	defer srv.Close()
-	writeActiveConfig(t, root, srv.URL, "test")
-	must(t, runUpload(root, srv.Client()))
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "test")
+	must(t, runUpload(dir, srv.Client()))
 
 	if len(uptimes) != rounds || requests <= 3 || requests > maxBatchesPerRun {
 		t.Fatalf("%d rounds in %d requests, want %d cut by size into more than 3", len(uptimes), requests, rounds)
@@ -236,20 +233,20 @@ func TestRunUploadSizesBatchesByBytes(t *testing.T) {
 }
 
 func TestRunUploadFromRelativeDotDir(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	db := testDB(t, monthlyPath(dir, at))
 	must(t, saveRound(db, roundAt(at, "b-rel")))
 
 	var got wireBatch
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
 		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
-	t.Chdir(root)
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
+	t.Chdir(dir)
 
 	// Production main.go invokes runUpload(".", nil); verify relative paths work with mode=ro.
 	must(t, runUpload(".", srv.Client()))
@@ -259,7 +256,7 @@ func TestRunUploadFromRelativeDotDir(t *testing.T) {
 }
 
 func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	oct := time.Date(2026, 10, 10, 14, 0, 0, 0, time.UTC)
 	nov := time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)
 
@@ -272,7 +269,7 @@ func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 
 	reject400 := true
 	var heartbeats, dataOK int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload wireBatch
 		must(t, json.NewDecoder(r.Body).Decode(&payload))
 		if len(payload.Rounds) == 0 && len(payload.Scans) == 0 {
@@ -290,10 +287,10 @@ func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
 
 	// On 400: returns error, sends best-effort heartbeat, and keeps the rejected row for retry.
-	if err := runUpload(root, srv.Client()); err == nil {
+	if err := runUpload(dir, srv.Client()); err == nil {
 		t.Fatal("expected error on HTTP 400")
 	}
 	if heartbeats != 1 {
@@ -303,7 +300,7 @@ func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 	// Once server accepts the schema: November retries the queued row, and
 	// runUpload still reports the corrupt October shard as an error.
 	reject400 = false
-	err := runUpload(root, srv.Client())
+	err := runUpload(dir, srv.Client())
 	if err == nil || !strings.Contains(err.Error(), "scans-2026-10.db") {
 		t.Fatalf("got err %v, want corrupt October shard error", err)
 	}
@@ -313,7 +310,7 @@ func TestRunUploadPreservesRowsOn400AndContinuesPastCorruptShard(t *testing.T) {
 }
 
 func TestRunUploadResetsCursorOnRecreatedShard(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 
 	// Stale cursor higher than MAX(id) in recreated shard.
@@ -327,21 +324,21 @@ func TestRunUploadResetsCursorOnRecreatedShard(t *testing.T) {
 	must(t, saveRound(db, roundAt(at, "b-new")))
 
 	var got wireBatch
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
 		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
-	must(t, runUpload(root, srv.Client()))
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
+	must(t, runUpload(dir, srv.Client()))
 	if !slices.Equal(bootIDs(got), []string{"b-new"}) {
 		t.Fatalf("expected recreated shard row to upload, got %+v", got.Rounds)
 	}
 }
 
 func TestRunUploadRefusesRedirects(t *testing.T) {
-	root, _ := uploadTestDirs(t)
+	dir := t.TempDir()
 	redirected := false
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		redirected = true
@@ -349,14 +346,14 @@ func TestRunUploadRefusesRedirects(t *testing.T) {
 	}))
 	defer target.Close()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
 
-	err := runUpload(root, srv.Client())
+	err := runUpload(dir, srv.Client())
 	if err == nil || !strings.Contains(err.Error(), "HTTP 307") {
 		t.Fatalf("got err %v, want HTTP 307 rejection", err)
 	}
@@ -366,7 +363,7 @@ func TestRunUploadRefusesRedirects(t *testing.T) {
 }
 
 func TestRunUploadPrunesDeletedMonthsAndKeepsBackwardScanClock(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 
 	must(t, saveUploadState(filepath.Join(dir, uploadStateFile), uploadState{
@@ -377,23 +374,24 @@ func TestRunUploadPrunesDeletedMonthsAndKeepsBackwardScanClock(t *testing.T) {
 
 	db := testDB(t, monthlyPath(dir, at))
 	_, err := save(db, Scan{
-		StartedAt:   at,
-		CompletedAt: at.Add(-5 * time.Second),
-		Version:     "0.2.3",
-		Passed:      false,
-		Error:       "clock step",
+		StartedAt:    at,
+		CompletedAt:  at.Add(-5 * time.Second),
+		Version:      "0.2.3",
+		Passed:       false,
+		Error:        "clock step",
+		ScanEvidence: ScanEvidence{ClockSynchronized: true},
 	})
 	must(t, err)
 
 	var got wireBatch
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		must(t, json.NewDecoder(r.Body).Decode(&got))
 		writeIngestAck(w, got)
 	}))
 	defer srv.Close()
 
-	writeActiveConfig(t, root, srv.URL, "ingest_secret_token_123")
-	must(t, runUpload(root, srv.Client()))
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "ingest_secret_token_123")
+	must(t, runUpload(dir, srv.Client()))
 
 	if len(got.Scans) != 1 {
 		t.Fatalf("got %d scans, want 1", len(got.Scans))

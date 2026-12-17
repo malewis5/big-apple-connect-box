@@ -28,7 +28,7 @@ func TestHealthInventoryWrapper(t *testing.T) {
 		cmd := exec.Command("sh", "-c", `
 			timeout() {
 				case "$*" in
-					*"runuser -u big-apple-connect-box -- /bin/sh -c "*"cd /data/big-apple-connect-box"*"exec /usr/bin/big-apple-connect-box health"*) ;;
+					*"runuser -u big-apple-connect-box -- /bin/sh -c "*"cd /data/big-apple-connect-box"*"exec /usr/bin/big-apple-connect-box inventory"*) ;;
 					*) return 99 ;;
 				esac
 				echo "private diagnostic" >&2
@@ -71,17 +71,11 @@ func TestManagedInventoryLifecycle(t *testing.T) {
 	stageReleaseDir(t, archive, "standalone")
 	env.runScript(t, filepath.Join(archive, "install.sh"))
 	absent()
-	if got, err := standaloneDir(env.root, env.root+managedWrapper); err != nil || got != env.root {
-		t.Fatalf("standalone installation rejected local mode: %v", err)
-	}
 	// Managed first boot, then a repeat signed update.
 	if out, err := env.runCommand(t, `sh "`+filepath.Join(archive, "install.sh")+`" --mender`); err != nil {
 		t.Fatalf("managed install: %v: %s", err, out)
 	}
 	assertSymlink(t, link, target)
-	if got, err := standaloneDir(env.root, env.root+managedWrapper); err == nil || got != "" {
-		t.Fatal("managed installation permitted standalone mode")
-	}
 	assertMode(t, env.root+target, 0o755)
 	stageReleaseDir(t, dest, "new")
 	env.runScript(t, install)

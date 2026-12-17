@@ -9,7 +9,7 @@ import { temporaryPostgres } from "../db/test-postgres.ts";
 import { handleActivation, handleDeleteBoxView, handleIngest, handleProvisionBox } from "../measurements/handlers.ts";
 import { hashToken } from "../measurements/model.ts";
 import { PostgresMeasurementsStore } from "../measurements/postgres-store.ts";
-import { round } from "../measurements/wire-fixture.ts";
+import { round, scan } from "../measurements/wire-fixture.ts";
 import { claimBox } from "./claim.ts";
 import { generateClaimKey, formatClaimKey } from "./key.ts";
 
@@ -66,7 +66,10 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const owner = await makeAccount(), other = await makeAccount();
     assert.deepEqual(await signedIn(formatClaimKey(key).toLowerCase(), owner), { status: "claimed", boxId: id });
     assert.equal((await register()).status, 201);
-    assert.deepEqual(await (await handleActivation(req(ingest), ctx)).json(), { active: true });
+    const permission = await (await handleActivation(req(ingest), ctx)).json();
+    assert.equal(permission.active, true);
+    assert.equal((await handleIngest(req(ingest, batch), ctx)).status, 403);
+    batch.rounds[0].at = permission.upload_since;
     assert.equal((await store.listOwnedBoxes(owner.id))[0].status, "waiting");
     assert.equal((await handleIngest(req(ingest, heartbeat), ctx)).status, 200);
     assert.equal((await store.listOwnedBoxes(owner.id))[0].has_measurements, false);
@@ -83,6 +86,56 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const second = await provision();
     assert.equal((await signedIn(second.key, owner)).status, "claimed");
     assert.deepEqual((await store.listOwnedBoxes(owner.id)).map(b => b.box_id).sort(), [id, second.id].sort());
+  });
+
+  it("only shares synchronized measurements that started in the current consent window", async () => {
+    const { id, key, ingest, register } = await provision();
+    const owner = await makeAccount(), other = await makeAccount();
+    const poll = async () => (await handleActivation(req(ingest), ctx)).json();
+    const heartbeat = { schema: 1 as const, app_version: "dev", rounds: [], scans: [] };
+    const send = async (rows: object) => (await handleIngest(req(ingest, { ...heartbeat, ...rows }), ctx)).status;
+    assert.equal(await store.setUploadsEnabled(owner.id, id, true), false);
+    assert.equal((await signedIn(key, owner)).status, "claimed");
+    assert.equal((await pool.query("SELECT upload_since = claimed_at AS ok FROM boxes WHERE box_id=$1", [id])).rows[0].ok, true);
+
+    // Include a fractional millisecond: the wire cutoff must round up, not down.
+    await pool.query(`UPDATE boxes SET claimed_at = '2026-01-01 00:00:00.123456Z', upload_since = '2026-01-01 00:00:00.123456Z'
+                      WHERE box_id=$1`, [id]);
+    const at = "2026-01-01T00:00:00.124Z", before = "2026-01-01T00:00:00.123Z";
+    assert.deepEqual(await poll(), { active: true, upload_since: at });
+    const current = { ...round, at };
+    const spanning = { ...scan, started_at: before, completed_at: at };
+    assert.equal(await send({ rounds: [current], scans: [spanning] }), 403);
+    assert.equal(await send({ rounds: [{ ...current, clock_synchronized: false }] }), 403);
+    assert.equal(await send({ scans: [{ ...spanning, started_at: at, clock_synchronized: false }] }), 403);
+    assert.equal((await store.listOwnedBoxes(owner.id))[0].status, "waiting");
+    assert.equal(await send({ rounds: [current] }), 200);
+    assert.equal(await store.setUploadsEnabled(other.id, id, false), false);
+    assert.equal(await store.setUploadsEnabled(owner.id, id, false), true);
+    assert.equal(await store.setUploadsEnabled(owner.id, id, false), true);
+    assert.equal((await signedIn(key, owner)).status, "owned");
+    assert.equal((await register()).status, 201);
+    assert.deepEqual(await poll(), { active: false });
+    assert.equal(await send({}), 403);
+    assert.equal(await store.ingestByTokenHash(hashToken(ingest), heartbeat), null);
+    assert.equal((await store.listOwnedBoxes(owner.id))[0].has_measurements, true);
+    assert.equal(await store.setUploadsEnabled(other.id, id, true), false);
+
+    // The Pi can miss this entire pause offline. A stale batch reaching the
+    // write lock after resume must still be rejected, without losing history.
+    const paused = { ...round, at: (await pool.query("SELECT clock_timestamp() AS t")).rows[0].t.toISOString() };
+    assert.equal(await send({ rounds: [paused] }), 403);
+    assert.equal(await store.setUploadsEnabled(owner.id, id, true), true);
+    const resumed = await poll();
+    assert.ok(resumed.active && resumed.upload_since > paused.at);
+    assert.equal(await store.setUploadsEnabled(owner.id, id, true), true);
+    assert.deepEqual(await poll(), resumed);
+    assert.equal(await store.ingestByTokenHash(hashToken(ingest), { ...heartbeat, rounds: [paused] }), null);
+    assert.equal(await send({ rounds: [current] }), 403);
+    assert.equal(await send({ scans: [{ ...scan, started_at: resumed.upload_since, completed_at: resumed.upload_since }] }), 200);
+    const counts = await pool.query(`SELECT (SELECT count(*)::int FROM rounds WHERE box_id=$1) AS rounds,
+      (SELECT count(*)::int FROM scans WHERE box_id=$1) AS scans`, [id]);
+    assert.deepEqual(counts.rows, [{ rounds: 1, scans: 1 }]);
   });
 
   it("keeps old reports readable and deletable without authorizing new data or claims", async () => {
@@ -122,7 +175,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal(expired.pathname, "/claim");
     assert.equal(expired.hash, "#expired");
     assert.deepEqual(await store.listOwnedBoxes(session.user.id), []);
-    assert.equal(await store.activationStatus(hashToken(ingest)), false);
+    assert.deepEqual(await store.uploadPermission(hashToken(ingest)), { active: false });
     assert.equal((await signedIn(key, session.user)).status, "claimed");
   });
 
@@ -131,7 +184,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const unverified = await makeAccount();
     await pool.query(`UPDATE auth_user SET "emailVerified" = false WHERE id=$1`, [unverified.id]);
     assert.equal((await signedIn(key, unverified)).status, "changed");
-    assert.equal(await store.activationStatus(hashToken(ingest)), false);
+    assert.deepEqual(await store.uploadPermission(hashToken(ingest)), { active: false });
     const a = await makeAccount(), b = await makeAccount();
     const results = await Promise.all([signedIn(key, a), signedIn(key, b)]);
     assert.deepEqual(results.map(r => r.status).sort(), ["claimed", "taken"]);

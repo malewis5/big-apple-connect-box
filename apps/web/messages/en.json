@@ -42,7 +42,7 @@
         },
         "checks": {
           "title": "Claim your box",
-          "body": "Scan the QR code on your setup card and sign in. Enter your Claim Key to start the checks."
+          "body": "Scan the QR code on your setup card and sign in. Enter your Claim Key to send new results to your dashboard."
         },
         "proof": {
           "title": "See your results",
@@ -181,15 +181,15 @@
     "privacy": "How we use your data",
     "signedIn": "You’re signed in as",
     "consentTitle": "Before you start",
-    "consentBody": "Your box checks connectivity every minute and runs periodic speed tests. It saves results locally and uploads them to your account. It doesn’t track browsing.",
+    "consentBody": "Your box checks connectivity every minute and runs periodic speed tests. It saves results on the box. Only new results go to your account after you claim it. It doesn’t track browsing.",
     "disclosure": "Measurement Lab publishes speed test results, including your public IP address and the test time. Unplug the box to stop future tests.",
-    "agree": "I agree to start these checks and upload my results.",
+    "agree": "I agree to upload new results to my account.",
     "confirm": "Claim this box",
     "busy": "Please wait…",
     "invalid": "We couldn’t find that Claim Key. Check the card and try again.",
     "taken": "This box is already linked to another account.",
     "limited": "Too many tries. Please wait 10 minutes and try again.",
-    "consent": "Please review and agree to the checks before continuing.",
+    "consent": "Please agree to upload new results before continuing.",
     "failed": "We couldn’t claim this box. Please try again.",
     "changed": "Your sign-in changed or expired. Reload the page and check your account before claiming.",
     "unavailable": "Claiming is unavailable right now. Please try again later.",
@@ -437,7 +437,7 @@
         "short": {
           "title": "Before you plug in the box",
           "paragraphs": {
-            "p1": "A box with a Claim Key waits for you to claim it before measuring your connection. It can check for activation and receive updates while it waits. It doesn’t read your browsing history or monitor what people do online.",
+            "p1": "The box checks your connection while it’s on. When you claim it, it starts sending new results to your account. It doesn’t read your browsing history or monitor what people do online.",
             "p2": "Measurement Lab publishes your connection’s public IP address and the time of each speed test. This happens even if the box sends no results to this project. Unplug the box to stop future checks."
           }
         },
@@ -465,7 +465,7 @@
         "uploads": {
           "title": "What the project receives",
           "paragraphs": {
-            "p1": "If uploads are on, the box checks in about every 5 minutes over an encrypted connection. It can send earlier results when service returns. We keep uploaded records until someone deletes them.",
+            "p1": "If uploads are on, the box checks in about every 5 minutes over an encrypted connection. After an outage, it can send results from checks that ran while uploads were on. We keep uploaded records until someone deletes them.",
             "p2": "We record when each check ran, what it tested, whether it worked and how long it took. This includes individual replies, timeouts, error categories and how many addresses a lookup returned. We record download and upload speeds, the percentage of download data sent again and response times before, during and after speed tests. The box reports its connection type and speed, cable status, network error counts and whether it found an address and a route to the internet.",
             "p3": "We record the software version, time since restart and whether the clock has synced. A new ID marks each restart. We record the last check-in and group results under a random box ID instead of your name or apartment number.",
             "p4": "Your housing development and internet provider may appear alongside that ID. These records aren’t anonymous. Our web host sees the public IP address and request time even though the measurement records omit the address."

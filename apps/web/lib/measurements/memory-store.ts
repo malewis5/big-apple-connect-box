@@ -12,7 +12,7 @@ import {
   type ProvisionBoxInput,
   type ScanRecord,
 } from "./model.ts";
-import { ConflictError, type MeasurementsStore } from "./store.ts";
+import { ConflictError, type MeasurementsStore, type UploadPermission } from "./store.ts";
 
 interface StoredBox {
   record: BoxRecord;
@@ -106,10 +106,12 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     return { ...record };
   }
 
-  async activationStatus(ingestTokenHash: string): Promise<boolean | null> {
+  async uploadPermission(ingestTokenHash: string): Promise<UploadPermission | null> {
     const id = this.byIngestHash.get(ingestTokenHash);
     if (!id) return null;
-    return this.allowLegacyFixtures && !!this.boxes.get(id)?.record.view_token_hash;
+    return this.allowLegacyFixtures && this.boxes.get(id)?.record.view_token_hash
+      ? { active: true, upload_since: new Date(0).toISOString() }
+      : { active: false };
   }
 
   async ingestByTokenHash(

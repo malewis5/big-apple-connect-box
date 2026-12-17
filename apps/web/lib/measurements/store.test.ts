@@ -245,8 +245,8 @@ function runStoreContractTests(
       );
       assert.equal(provisioned.box_id, boxId);
       assert.equal(provisioned.last_seen_at, null);
-      assert.equal(await store.activationStatus(ingestHash), true);
-      assert.equal(await store.activationStatus(hashToken("unknown")), null);
+      assert.deepEqual(await store.uploadPermission(ingestHash), { active: true, upload_since: new Date(0).toISOString() });
+      assert.equal(await store.uploadPermission(hashToken("unknown")), null);
 
       // Duplicate box_id fails with ConflictError
       await assert.rejects(

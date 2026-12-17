@@ -24,6 +24,8 @@ export const boxes = pgTable("boxes", {
   claim_key_hash: text(),
   owner_id: uuid(),
   claimed_at: timestamp({ withTimezone: true }),
+  // Null when unclaimed or paused. Resuming starts a new upload window.
+  upload_since: timestamp({ withTimezone: true }),
   development: text(),
   isp: text(),
   app_version: text(),
@@ -35,6 +37,7 @@ export const boxes = pgTable("boxes", {
   unique("boxes_claim_key_hash_key").on(table.claim_key_hash),
   index("boxes_owner_idx").on(table.owner_id),
   foreignKey({ name: "boxes_owner_fk", columns: [table.owner_id], foreignColumns: [auth_user.id] }).onDelete("restrict"),
+  check("boxes_upload_window", sql`upload_since IS NULL OR (owner_id IS NOT NULL AND upload_since >= claimed_at)`),
   check("boxes_claim_hash_hex", sql`claim_key_hash ~ '^[0-9a-f]{64}$' AND claim_key_hash <> ingest_token_hash`),
   check("boxes_access_mode", sql`(view_token_hash IS NOT NULL AND claim_key_hash IS NULL AND owner_id IS NULL AND claimed_at IS NULL)
     OR (view_token_hash IS NULL AND claim_key_hash IS NOT NULL AND (owner_id IS NULL) = (claimed_at IS NULL))`),

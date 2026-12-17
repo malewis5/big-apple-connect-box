@@ -15,10 +15,12 @@ export class ConflictError extends Error {
   }
 }
 
+export type UploadPermission = { active: false } | { active: true; upload_since: string };
+
 export interface MeasurementsStore {
   provisionBox(input: ProvisionBoxInput, now?: Date): Promise<BoxRecord>;
-  // null: unknown device, false: known but not authorized to measure.
-  activationStatus(ingestTokenHash: string): Promise<boolean | null>;
+  // null: unknown device. A known device can measure locally in either state.
+  uploadPermission(ingestTokenHash: string): Promise<UploadPermission | null>;
   ingestByTokenHash(
     ingestTokenHash: string,
     batch: IngestBatch,

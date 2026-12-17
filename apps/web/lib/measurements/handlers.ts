@@ -172,8 +172,8 @@ export async function handleActivation(request: Request, ctx: HandlerContext) {
   if (!bearer) return unauthorizedResponse();
   if (!ctx.store) return errorResponse("Activation unavailable", 503);
   try {
-    const active = await ctx.store.activationStatus(hashToken(bearer));
-    return active === null ? unauthorizedResponse() : jsonResponse({ active }, 200);
+    const permission = await ctx.store.uploadPermission(hashToken(bearer));
+    return permission === null ? unauthorizedResponse() : jsonResponse(permission, 200);
   } catch {
     return errorResponse("Activation unavailable", 503);
   }
@@ -195,9 +195,9 @@ export async function handleIngest(
   // Authenticate before reading or validating up to 512 KiB of request body.
   const tokenHash = hashToken(bearer);
   try {
-    const active = await ctx.store.activationStatus(tokenHash);
-    if (active === null) return unauthorizedResponse();
-    if (!active) return errorResponse("Box not activated", 403);
+    const permission = await ctx.store.uploadPermission(tokenHash);
+    if (permission === null) return unauthorizedResponse();
+    if (!permission.active) return errorResponse("Uploads disabled", 403);
   } catch {
     console.error("handleIngest auth lookup error");
     return errorResponse("Internal server error", 500);
@@ -227,9 +227,7 @@ export async function handleIngest(
       batch,
       ctx.now?.(),
     );
-    if (!result) {
-      return unauthorizedResponse();
-    }
+    if (!result) return errorResponse("Outside upload window", 403);
     return jsonResponse(result, 200);
   } catch {
     console.error("handleIngest write error");

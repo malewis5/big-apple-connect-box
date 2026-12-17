@@ -140,7 +140,7 @@ func TestReadNetworkStatePartialCountersAndWireContract(t *testing.T) {
 	r := fullRound()
 	r.Network = &got
 	must(t, saveRound(db, r))
-	rounds, err := loadRounds(db, 0, 1, 1)
+	rounds, err := loadRounds(db, 0, 1, 1, testUploadSince)
 	must(t, err)
 	wn := rounds[0].Network
 	if wn == nil || wn.InterfaceStatus != "ok" || wn.LinkStatus != "ok" || wn.CountersStatus != "ok" || wn.RouteStatus != "ok" {

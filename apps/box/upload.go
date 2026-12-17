@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -72,33 +71,18 @@ func runUpload(dir string, client *http.Client) error {
 	if err != nil {
 		return fmt.Errorf("resolve data directory: %w", err)
 	}
-	cfg, ok, err := loadUploadConfig(filepath.Join(absDir, uploadConfigFile))
-	if err != nil || !ok || cfg.LocalOnly {
-		return err
-	}
-	dataDir, err := activatedDir(absDir, cfg)
-	if err != nil {
-		return err
-	}
 	// Even a caller-provided client must not send cookies or forward a bearer
 	// token to a redirect target. Keep its transport for local test servers.
 	client = uploadClient(client)
 	runCtx, cancel := context.WithTimeout(context.Background(), uploadRunTimeout)
 	defer cancel()
-	if dataDir == "" {
-		active, err := pollActivation(runCtx, client, cfg)
-		if err != nil || !active {
-			return err
-		}
-		dataDir, err = activate(absDir, cfg)
-		if err != nil {
-			return err
-		}
+	checkCtx, stop := context.WithTimeout(runCtx, uploadRequestTimeout)
+	cfg, since, err := checkSharing(checkCtx, absDir, client)
+	stop()
+	if err != nil || since == "" {
+		return err
 	}
-	return uploadMeasurements(runCtx, dataDir, client, cfg)
-}
 
-func uploadMeasurements(runCtx context.Context, absDir string, client *http.Client, cfg uploadConfig) error {
 	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
 	postIngest := state.postIngest
@@ -126,7 +110,7 @@ func uploadMeasurements(runCtx context.Context, absDir string, client *http.Clie
 	state.Deferred = slices.DeleteFunc(state.Deferred, func(d deferredBatch) bool { return !existing[d.Month] })
 	stateDirty = stateDirty || before != len(state.Deferred)
 	// Give new measurements priority. Only retry ranges from previous runs.
-	retries := min(len(state.Deferred), maxRetriesPerRun)
+	previousRanges := len(state.Deferred)
 	u := batchSender{send: func(batch wireBatch) error { return postIngest(runCtx, client, cfg, batch) }}
 	var shardErrs []error
 	processed := 0
@@ -139,7 +123,7 @@ func uploadMeasurements(runCtx context.Context, absDir string, client *http.Clie
 		cursor := state.Months[month]
 
 		for processed < maxBatchesPerRun && runCtx.Err() == nil {
-			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor)
+			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor, since)
 			if err != nil {
 				// Skip an unreadable or racing-pruned shard so newer months
 				// still upload, and record the error so systemd surfaces it.
@@ -173,9 +157,17 @@ func uploadMeasurements(runCtx context.Context, absDir string, client *http.Clie
 		}
 	}
 
-	for i := 0; i < retries && runCtx.Err() == nil; i++ {
+	for attempts := 0; previousRanges > 0 && attempts < maxRetriesPerRun && runCtx.Err() == nil; previousRanges-- {
 		d := state.Deferred[0]
-		batch, err := d.read(absDir)
+		batch, err := d.read(absDir, since)
+		// Old ranges can be entirely outside the new sharing window. Retire
+		// them without spending a retry slot or sending an empty batch.
+		if err == nil && len(batch.Scans)+len(batch.Rounds) == 0 {
+			state.Deferred = state.Deferred[1:]
+			stateDirty = true
+			continue
+		}
+		attempts++
 		if err != nil {
 			shardErrs = append(shardErrs, fmt.Errorf("retry %s: %w", d.Month, err))
 			state.Deferred = append(state.Deferred[1:], d)
@@ -333,7 +325,7 @@ func clampCursorToMaxID(db *sql.DB, table string, cursor int64) (int64, error) {
 // database: scans first, then rounds, each parent whole, until the batch
 // would pass maxBatchBytes encoded. It always takes at least one parent
 // when there is one, and returns the cursor that follows what it took.
-func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor, bool, error) {
+func readUploadBatch(dbPath string, cursor monthCursor, since string) (wireBatch, monthCursor, bool, error) {
 	db, err := openReadOnlyDB(dbPath)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
@@ -350,11 +342,18 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 	if cursor.Generation != generation {
 		cursor = monthCursor{Generation: generation}
 	}
-	if cursor.ScanID, err = clampCursorToMaxID(db, "scans", cursor.ScanID); err != nil {
+	// Capture upper bounds before selecting eligible rows. This lets us skip
+	// entire ineligible tails once without skipping concurrent inserts.
+	var maxScan, maxRound int64
+	if err := db.QueryRow(`SELECT coalesce((SELECT max(id) FROM scans), 0),
+		coalesce((SELECT max(id) FROM rounds), 0)`).Scan(&maxScan, &maxRound); err != nil {
 		return wireBatch{}, cursor, false, err
 	}
-	if cursor.RoundID, err = clampCursorToMaxID(db, "rounds", cursor.RoundID); err != nil {
-		return wireBatch{}, cursor, false, err
+	if cursor.ScanID < 0 || cursor.ScanID > maxScan {
+		cursor.ScanID = 0
+	}
+	if cursor.RoundID < 0 || cursor.RoundID > maxRound {
+		cursor.RoundID = 0
 	}
 
 	next := cursor
@@ -369,7 +368,7 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		return true
 	}
 
-	scans, err := loadScans(db, cursor.ScanID, math.MaxInt64, maxScansPerBatch)
+	scans, err := loadScans(db, cursor.ScanID, maxScan, maxScansPerBatch, since)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
@@ -384,8 +383,11 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		batch.Scans = append(batch.Scans, w)
 		next.ScanID = w.id
 	}
+	if len(scans) < maxScansPerBatch && len(scans) == len(batch.Scans) {
+		next.ScanID = maxScan
+	}
 
-	rounds, err := loadRounds(db, cursor.RoundID, math.MaxInt64, maxRoundsPerBatch)
+	rounds, err := loadRounds(db, cursor.RoundID, maxRound, maxRoundsPerBatch, since)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
@@ -399,6 +401,9 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		}
 		batch.Rounds = append(batch.Rounds, w)
 		next.RoundID = w.id
+	}
+	if len(rounds) < maxRoundsPerBatch && len(rounds) == len(batch.Rounds) {
+		next.RoundID = maxRound
 	}
 
 	return batch, next, len(batch.Scans)+len(batch.Rounds) > 0, nil

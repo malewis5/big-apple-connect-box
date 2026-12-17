@@ -2,32 +2,43 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
 
+// The lexical cutoff is valid only for fixed-width UTC timestamps. Parse
+// alone also accepts e.g. a single-digit hour, which could sort too late.
+func canonicalUploadTime(stamp string) bool {
+	at, err := time.Parse(timeFormat, stamp)
+	return err == nil && at.Format(timeFormat) == stamp
+}
+
+// Filter parents before LIMIT for both fresh data and retries. IDs need not
+// be ordered by time. Child rows belong only to the selected parent IDs.
 // The uploader is the only reader of complete batches. Project only the
 // fields it may send. Local addresses, device readings, error text and NDT
 // samples never need to enter the upload path. database/sql scans a nullable
 // column into **T as nil for NULL and a pointer for an observed value.
-func loadRounds(db *sql.DB, afterID, throughID int64, limit int) ([]wireRound, error) {
+func loadRounds(db *sql.DB, afterID, throughID int64, limit int, since string) ([]wireRound, error) {
 	var rounds []wireRound
 	at := make(map[int64]int)
 	err := queryRows(db, `SELECT id, at, clock_synchronized, boot_id, uptime_us, version,
 	       duration_us, probe_count, probe_interval_us, probe_timeout_us
-	  FROM rounds WHERE id > ? AND id <= ? ORDER BY id LIMIT ?`, func(row *sql.Rows) error {
+	  FROM rounds WHERE id > ? AND id <= ? AND clock_synchronized = 1 AND at >= ?
+	 ORDER BY id LIMIT ?`, func(row *sql.Rows) error {
 		r := wireRound{Probes: []wireProbe{}, Lookups: []wireLookup{}}
 		if err := row.Scan(&r.id, &r.At, &r.ClockSynchronized, &r.BootID, &r.UptimeUS, &r.Version,
 			&r.DurationUS, &r.ProbeCount, &r.ProbeIntervalUS, &r.ProbeTimeoutUS); err != nil {
 			return err
 		}
-		if _, err := time.Parse(timeFormat, r.At); err != nil {
-			return err
+		if !canonicalUploadTime(r.At) {
+			return errors.New("invalid round timestamp")
 		}
 		at[r.id] = len(rounds)
 		rounds = append(rounds, r)
 		return nil
-	}, afterID, throughID, limit)
+	}, afterID, throughID, since, limit)
 	if err != nil {
 		return nil, fmt.Errorf("load rounds: %w", err)
 	}
@@ -98,13 +109,14 @@ func loadRounds(db *sql.DB, afterID, throughID int64, limit int) ([]wireRound, e
 	return rounds, err
 }
 
-func loadScans(db *sql.DB, afterID, throughID int64, limit int) ([]wireScan, error) {
+func loadScans(db *sql.DB, afterID, throughID int64, limit int, since string) ([]wireScan, error) {
 	var scans []wireScan
 	at := make(map[int64]int)
 	err := queryRows(db, `SELECT id, started_at, completed_at, clock_synchronized, boot_id, uptime_us, duration_us,
 	       version, passed, DownloadThroughput, DownloadLatency, DownloadRetransmission,
 	       UploadThroughput, UploadLatency, link_type, link_speed_mbps
-	  FROM scans WHERE id > ? AND id <= ? ORDER BY id LIMIT ?`, func(row *sql.Rows) error {
+	  FROM scans WHERE id > ? AND id <= ? AND clock_synchronized = 1 AND started_at >= ?
+	 ORDER BY id LIMIT ?`, func(row *sql.Rows) error {
 		s := wireScan{Phases: []wirePhase{}, Latency: []wireLatencyProbe{}}
 		if err := row.Scan(&s.id, &s.StartedAt, &s.CompletedAt, &s.ClockSynchronized, &s.BootID, &s.UptimeUS, &s.DurationUS,
 			&s.Version, &s.Passed, &s.DownloadThroughput, &s.DownloadLatency, &s.DownloadRetransmission,
@@ -112,8 +124,8 @@ func loadScans(db *sql.DB, afterID, throughID int64, limit int) ([]wireScan, err
 			return err
 		}
 		for _, stamp := range []string{s.StartedAt, s.CompletedAt} {
-			if _, err := time.Parse(timeFormat, stamp); err != nil {
-				return err
+			if !canonicalUploadTime(stamp) {
+				return errors.New("invalid scan timestamp")
 			}
 		}
 		s.DownloadThroughput = wireMetric(s.DownloadThroughput)
@@ -126,7 +138,7 @@ func loadScans(db *sql.DB, afterID, throughID int64, limit int) ([]wireScan, err
 		at[s.id] = len(scans)
 		scans = append(scans, s)
 		return nil
-	}, afterID, throughID, limit)
+	}, afterID, throughID, since, limit)
 	if err != nil {
 		return nil, fmt.Errorf("load scans: %w", err)
 	}

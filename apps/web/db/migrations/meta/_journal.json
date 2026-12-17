@@ -22,6 +22,13 @@
       "when": 1797548551817,
       "tag": "0002_remove_pending_box_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797549223687,
+      "tag": "0003_upload_window",
+      "breakpoints": true
     }
   ]
 }

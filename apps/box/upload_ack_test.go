@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -75,7 +74,7 @@ func TestIngestAckSizeLimit(t *testing.T) {
 }
 
 func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	db := testDB(t, path)
@@ -98,7 +97,7 @@ func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
 		{"impossible heartbeat counts", oneRound, false, 0, 1, true},
 		{"valid heartbeat", zero, false, 0, 1, false},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var payload wireBatch
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Errorf("%s: decode request: %v", step.name, err)
@@ -111,8 +110,8 @@ func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, step.body)
 		}))
-		writeActiveConfig(t, root, srv.URL, "test-token")
-		err := runUpload(root, srv.Client())
+		writeUploadConfig(t, dir, srv.URL+ingestPath, "test-token")
+		err := runUpload(dir, srv.Client())
 		srv.Close()
 		if (err != nil) != step.wantError {
 			t.Fatalf("%s: runUpload() = %v, want error=%t", step.name, err, step.wantError)

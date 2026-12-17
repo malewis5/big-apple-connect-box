@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,12 +110,12 @@ func TestHealthBounds(t *testing.T) {
 }
 
 func TestHealthDataUploadAgeExcludesHeartbeatsAndErrors(t *testing.T) {
-	root, dir := uploadTestDirs(t)
+	dir := t.TempDir()
 	db := testDB(t, monthlyPath(dir, time.Now()))
-	_, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
+	_, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now(), ScanEvidence: ScanEvidence{ClockSynchronized: true}})
 	must(t, err)
 	var fail atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if fail.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -124,22 +123,22 @@ func TestHealthDataUploadAgeExcludesHeartbeatsAndErrors(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeActiveConfig(t, root, srv.URL, "secret")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "secret")
 	before := time.Now()
-	must(t, runUpload(root, srv.Client()))
+	must(t, runUpload(dir, srv.Client()))
 	path := filepath.Join(dir, uploadStateFile)
 	uploaded := loadUploadStateOrReset(path).LastDataUploadAt
 	if uploaded.Before(before) || uploaded.After(time.Now()) {
 		t.Fatalf("data upload time = %v, want time of this upload", uploaded)
 	}
-	must(t, runUpload(root, srv.Client())) // only a heartbeat
+	must(t, runUpload(dir, srv.Client())) // only a heartbeat
 	if !loadUploadStateOrReset(path).LastDataUploadAt.Equal(uploaded) {
 		t.Fatal("heartbeat changed last data upload time")
 	}
-	_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
+	_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now(), ScanEvidence: ScanEvidence{ClockSynchronized: true}})
 	must(t, err)
 	fail.Store(true)
-	if err := runUpload(root, srv.Client()); err == nil {
+	if err := runUpload(dir, srv.Client()); err == nil {
 		t.Fatal("expected upload failure")
 	}
 	if !loadUploadStateOrReset(path).LastDataUploadAt.Equal(uploaded) {

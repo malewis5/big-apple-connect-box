@@ -37,7 +37,7 @@ export async function claimBox(
   // PostgreSQL rechecks owner_id under the row lock. Keep the unique fingerprint
   // after assignment so the printed key can never be issued to another box.
   const { rows: [claimed] } = await pool.query<{ box_id: string }>(`
-    UPDATE boxes SET owner_id = $1, claimed_at = now()
+    UPDATE boxes SET owner_id = $1, claimed_at = now(), upload_since = now()
     WHERE claim_key_hash = $2 AND owner_id IS NULL
       AND EXISTS (SELECT 1 FROM auth_user WHERE id = $1 AND "emailVerified")
     RETURNING box_id`, [accountId, hash]);
