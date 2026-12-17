@@ -11,7 +11,8 @@
       "tags": ["ci"]
     },
     "test": {
-      "env": ["DATABASE_URL"],
+      "cache": false,
+      "passThroughEnv": ["BAC_TEST_POSTGRES_BIN", "TEST_DATABASE_URL"],
       "tags": ["ci"]
     },
     "dev": {

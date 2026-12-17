@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { temporaryPostgres } from "../db/test-postgres.ts";
 import { it } from "node:test";
 import { Pool } from "pg";
 import { hashToken } from "./model.ts";
-import { applySchema, PostgresMeasurementsStore } from "./postgres-store.ts";
+import { migrateDatabase } from "../../db/migrate.ts";
+import { PostgresMeasurementsStore } from "./postgres-store.ts";
 import { MAX_BODY_BYTES, parseIngestBatch } from "./validate.ts";
 import { round, upload } from "./wire-fixture.ts";
 
@@ -13,58 +12,16 @@ import { round, upload } from "./wire-fixture.ts";
 // running server. Use a short private socket path even on macOS.
 const bin = process.env.BAC_TEST_POSTGRES_BIN;
 if (bin) {
-  it("persists and reads 43,200 rounds with 648,000 packets on ephemeral PostgreSQL", async (t) => {
-    const dir = mkdtempSync("/tmp/bac-proof.");
-    const data = join(dir, "db");
-    const run = (tool: string, args: string[]) =>
-      execFileSync(join(bin, tool), args, {
-        env: {
-          HOME: dir,
-          LC_ALL: "C",
-          PATH: "/usr/bin:/bin",
-          NODE_ENV: "test",
-        },
-      });
-    t.after(() => {
-      if (existsSync(join(data, "postmaster.pid")))
-        run("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
-      rmSync(dir, { recursive: true });
-    });
-    run("initdb", [
-      "-D",
-      data,
-      "-U",
-      "proof",
-      "--auth-local=trust",
-      "--auth-host=reject",
-      "--no-locale",
-      "--encoding=UTF8",
-      "--no-sync",
-    ]);
-    run("pg_ctl", [
-      "-D",
-      data,
-      "-l",
-      join(dir, "log"),
-      "-o",
-      `-F -c listen_addresses='' -k ${dir} -p 55432`,
-      "-w",
-      "start",
-    ]);
-    const pool = new Pool({
-      host: dir,
-      port: 55432,
-      user: "proof",
-      database: "postgres",
-      ssl: false,
-      statement_timeout: 10000,
-    });
+  it("persists and reads 43,200 rounds with 648,000 packets on ephemeral PostgreSQL", async () => {
+    const url = temporaryPostgres(bin);
+    const pool = new Pool({ connectionString: url, statement_timeout: 10000 });
     try {
       const identity = await pool.query(
         "SELECT current_setting('data_directory') AS dir, current_setting('listen_addresses') AS listeners",
       );
-      assert.deepEqual(identity.rows, [{ dir: data, listeners: "" }]);
-      await applySchema(pool);
+      const socket = new URL(url).searchParams.get("host");
+      assert.deepEqual(identity.rows, [{ dir: `${socket}/db`, listeners: "" }]);
+      await migrateDatabase(pool);
       const store = new PostgresMeasurementsStore(pool);
       const ingest = hashToken("synthetic-ingest"),
         view = hashToken("synthetic-view");

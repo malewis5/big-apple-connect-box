@@ -12,6 +12,35 @@ concurrency:
 permissions: {}
 
 jobs:
+  web-database:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the workspace's pinned pnpm
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - name: Check Drizzle snapshots and require a migration for schema changes
+        run: |
+          pnpm --filter web db:check
+          pnpm --filter web db:generate
+          git diff --exit-code -- apps/web/db/migrations
+      - name: Exercise migrations, sign-in and ingest on disposable PostgreSQL
+        run: |
+          export BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)"
+          test -x "$BAC_TEST_POSTGRES_BIN/initdb"
+          pnpm --filter web test
+
   box:
     timeout-minutes: 15
     runs-on: ubuntu-latest

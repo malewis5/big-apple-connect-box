@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm run build && case \"${VERCEL_ENV:?}\" in production) test \"$VERCEL_GIT_COMMIT_REF\" = main && pnpm run db:migrate ;; preview) pnpm run db:seed --preview ;; esac"
+}

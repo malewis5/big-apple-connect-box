@@ -1,3 +1,4 @@
+import { testDatabaseURL } from "../db/test-postgres.ts";
 import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -5,7 +6,8 @@ import { after, before, describe, it, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
 import { hashToken, type IngestBatch, type RoundRecord } from "./model.ts";
-import { applySchema, PostgresMeasurementsStore } from "./postgres-store.ts";
+import { migrateDatabase } from "../../db/migrate.ts";
+import { PostgresMeasurementsStore } from "./postgres-store.ts";
 import { ConflictError, type MeasurementsStore } from "./store.ts";
 
 function randomId(prefix: string): string {
@@ -376,10 +378,11 @@ runStoreContractTests("MemoryMeasurementsStore", async () => ({
   cleanup: async () => {},
 }));
 
-if (process.env.DATABASE_URL) {
+const connectionString = testDatabaseURL();
+if (connectionString) {
   runStoreContractTests("PostgresMeasurementsStore", async () => {
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    await applySchema(pool);
+    const pool = new Pool({ connectionString });
+    await migrateDatabase(pool);
     return {
       store: new PostgresMeasurementsStore(pool),
       cleanup: async () => {

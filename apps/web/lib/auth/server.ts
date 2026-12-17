@@ -11,7 +11,8 @@ import { CONTACT_EMAIL, SITE_NAME } from "@/app/site";
 import { authBaseURL, createAuth } from "./create";
 
 const { DATABASE_URL, BETTER_AUTH_SECRET } = process.env;
-const database = DATABASE_URL && BETTER_AUTH_SECRET
+// Preview has no mail provider. Disable sign-in before storing verification data.
+const database = process.env.VERCEL_ENV !== "preview" && DATABASE_URL && BETTER_AUTH_SECRET
   ? new Pool({ connectionString: DATABASE_URL, max: 4, connectionTimeoutMillis: 5000 })
   : null;
 database?.on("error", () => console.error("[auth] Idle database connection failed"));

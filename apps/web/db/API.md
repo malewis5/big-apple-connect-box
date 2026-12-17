@@ -2,7 +2,7 @@
 
 Portable HTTP + PostgreSQL contract for ingesting and viewing Big Apple Connect Box measurements.
 
-This API is served inside `apps/web` for single-deploy simplicity, but its database schema (`schema.sql`) and storage layer (`lib/measurements/`) depend only on standard PostgreSQL (`DATABASE_URL`). Any municipality, agency, or community group can either self-host `apps/web` against their own Postgres instance or implement these endpoints in their own stack.
+This API is served inside `apps/web` for single-deploy simplicity, but its database schema ([Drizzle migrations](migrations)) and storage layer (`lib/measurements/`) depend only on standard PostgreSQL (`DATABASE_URL`). Any municipality, agency, or community group can either self-host `apps/web` against their own Postgres instance or implement these endpoints in their own stack.
 
 ## Privacy model
 
@@ -20,11 +20,9 @@ This API is served inside `apps/web` for single-deploy simplicity, but its datab
 | `DATABASE_URL` | Yes (for API routes) | Standard PostgreSQL connection string (`postgres://...`) |
 | `PROVISION_API_KEY` | For `POST /api/v1/boxes` | Bearer secret authorizing bench provisioning |
 
-Apply the schema to any PostgreSQL 14+ database:
-
-```sh
-psql "$DATABASE_URL" -f apps/web/db/schema.sql
-```
+Production builds apply [versioned migrations](../README.md#postgresql-migrations)
+before deploying the website and API. For local or self-hosted PostgreSQL 14+,
+export `DATABASE_URL` and run `pnpm --filter web db:migrate` from the repository root.
 
 ## Endpoints
 
@@ -124,9 +122,9 @@ for HTTP 204, `status` for other responses, or `dns`, `tcp`, `tls` or `http`
 when no valid status was received. `timed_out` distinguishes a deadline from
 other failures. The resident API does not expose or score these observations.
 
-For boxes with uploads enabled, apply `schema.sql` to the v1 PostgreSQL database
-and deploy the updated ingest endpoint **before** updating the boxes. Older
-validators reject the new field.
+Deploy the updated web app **before** updating upload-enabled boxes. The
+production migration adds `https_checks` if missing; older ingest validators
+reject the new field.
 
 ### `GET /api/v1/boxes/:viewToken?days=7`
 

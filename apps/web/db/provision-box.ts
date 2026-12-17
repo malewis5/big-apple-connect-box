@@ -4,10 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { Pool } from "pg";
 import { hashToken, type ProvisionBoxInput } from "../lib/measurements/model.ts";
-import {
-  applySchema,
-  PostgresMeasurementsStore,
-} from "../lib/measurements/postgres-store.ts";
+import { PostgresMeasurementsStore } from "../lib/measurements/postgres-store.ts";
 import { renderBoxLabelSvg } from "../lib/measurements/qr.ts";
 import { ConflictError } from "../lib/measurements/store.ts";
 import { parseProvisionBox } from "../lib/measurements/validate.ts";
@@ -117,14 +114,14 @@ async function registerViaDatabase(
 ): Promise<void> {
   const pool = new Pool({ connectionString });
   try {
-    await applySchema(pool);
     const store = new PostgresMeasurementsStore(pool);
     await store.provisionBox(payload);
   } catch (err) {
     if (err instanceof ConflictError) {
       throw new DefinitiveRegistrationError(err.message);
     }
-    throw err;
+    // A Drizzle error can include the query parameters. Do not print them.
+    throw new Error("Database registration failed; check the connection and migrations");
   } finally {
     await pool.end();
   }
