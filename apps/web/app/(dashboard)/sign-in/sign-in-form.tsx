@@ -11,12 +11,14 @@ import { authClient } from "@/lib/auth/client";
 type Result = "sent" | "invalid" | "limited" | "failed";
 const TITLE = "text-3xl leading-tight font-semibold tracking-[-0.035em] text-balance";
 
-async function requestLink(email: string): Promise<Result> {
+type Destination = "/dashboard" | "/claim";
+
+async function requestLink(email: string, callbackURL: Destination): Promise<Result> {
   try {
     const { error } = await authClient.signIn.magicLink({
       email,
-      callbackURL: "/dashboard",
-      errorCallbackURL: "/sign-in",
+      callbackURL,
+      errorCallbackURL: callbackURL === "/claim" ? "/claim#expired" : "/sign-in",
     });
     if (!error) return "sent";
     if (error.status === 429) return "limited";
@@ -27,7 +29,8 @@ async function requestLink(email: string): Promise<Result> {
   }
 }
 
-export default function SignInForm({ labels, children }: {
+export default function SignInForm({ labels, children, destination = "/dashboard" }: {
+  destination?: Destination;
   labels: Content["signIn"]["form"];
   children: ReactNode;
 }) {
@@ -69,7 +72,7 @@ export default function SignInForm({ labels, children }: {
           const address = String(new FormData(event.currentTarget).get("email")).trim().toLowerCase();
           setEmail(address);
           setState("sending");
-          setState(await requestLink(address));
+          setState(await requestLink(address, destination));
         }}
       >
         <Field name="email" data-agent-secret invalid={state === "invalid" || undefined}>

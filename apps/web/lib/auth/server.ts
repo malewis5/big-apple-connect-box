@@ -28,24 +28,21 @@ export const auth = database && BETTER_AUTH_SECRET ? createAuth({
     if (!allow(`auth-email:${email.toLowerCase()}`, 5, 10 * 60_000)) {
       throw new APIError("TOO_MANY_REQUESTS");
     }
-    const { signInEmail, claimEmail, site } = await getContent();
-    const callback = new URL(url).searchParams.get("callbackURL");
-    const forClaim = callback?.startsWith("/claim/finish#");
+    const { signInEmail, site } = await getContent();
     const resend = new Resend(process.env.RESEND_API_KEY);
     const result = await resend.emails.send({
       from: process.env.SIGNUP_FROM || `${SITE_NAME} <${CONTACT_EMAIL}>`,
       to: email,
-      ...confirmationEmail(forClaim ? claimEmail : signInEmail, site.disclaimer, url),
+      ...confirmationEmail(signInEmail, site.disclaimer, url),
     });
     if (result.error) throw new APIError("BAD_GATEWAY");
   },
 }) : null;
 
-export const currentAccount = cache(async () => {
+export const currentUserId = cache(async () => {
+  // Read the request even when build-time credentials are absent. Otherwise
+  // Next can prerender the signed-out redirect for every dashboard visit.
   const requestHeaders = await headers();
   const session = await auth?.api.getSession({ headers: requestHeaders });
-  if (!session?.user.emailVerified) return null;
-  return { id: session.user.id, email: session.user.email };
+  return session?.user.emailVerified ? session.user.id : null;
 });
-
-export const currentUserId = async () => (await currentAccount())?.id ?? null;

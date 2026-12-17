@@ -15,6 +15,13 @@
       "when": 1797544753422,
       "tag": "0001_box_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797548551817,
+      "tag": "0002_remove_pending_box_claims",
+      "breakpoints": true
     }
   ]
 }

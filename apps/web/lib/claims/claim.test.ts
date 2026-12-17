@@ -10,7 +10,7 @@ import { handleActivation, handleDeleteBoxView, handleIngest, handleProvisionBox
 import { hashToken } from "../measurements/model.ts";
 import { PostgresMeasurementsStore } from "../measurements/postgres-store.ts";
 import { round } from "../measurements/wire-fixture.ts";
-import { claimService, type Account } from "./claim.ts";
+import { claimBox } from "./claim.ts";
 import { generateClaimKey, formatClaimKey } from "./key.ts";
 
 const bin = process.env.BAC_TEST_POSTGRES_BIN;
@@ -20,16 +20,14 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
   const pool = new Pool({ connectionString: url ?? undefined });
   const store = new PostgresMeasurementsStore(pool);
   const secret = randomBytes(32).toString("hex");
-  const claims = claimService(pool, secret);
   const ctx = { store, provisionApiKey: "local-bench" };
   const baseURL = "http://localhost:3000";
-  const makeAccount = async (): Promise<Account> => {
+  const makeAccount = async (): Promise<{ id: string; email: string }> => {
     const email = `${randomUUID()}@example.com`;
     const { rows } = await pool.query(`INSERT INTO auth_user (name, email, "emailVerified")
       VALUES ('Test', $1, true) RETURNING id, email`, [email]);
     return rows[0];
   };
-  const noEmail = async () => { assert.fail("Should not send email"); };
   const req = (token: string, body?: unknown) => new Request(baseURL, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? null : JSON.stringify(body),
@@ -45,9 +43,8 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal("claim_key_hash" in json, false);
     return { key, ingest, id, payload, register };
   };
-  const signedIn = (key: string, account: Account) => claims.submit(
-    { key, email: account.email, consent: true, signedIn: true }, randomUUID(), account, noEmail,
-  );
+  const signedIn = (key: string, account: { id: string }, ip: string = randomUUID()) =>
+    claimBox(pool, secret, account.id, ip, key);
   before(async () => { await migrateDatabase(pool); });
   after(async () => { await pool.end(); });
 
@@ -67,10 +64,6 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.deepEqual((await pool.query(`SELECT last_seen_at, app_version, owner_id FROM boxes WHERE box_id=$1`, [id])).rows,
       [{ last_seen_at: null, app_version: null, owner_id: null }]);
     const owner = await makeAccount(), other = await makeAccount();
-    assert.deepEqual(await claims.inspect(key, "guest", null), { status: "available", accountEmail: null });
-    assert.deepEqual(await claims.inspect(key, "signed-in", owner), { status: "available", accountEmail: owner.email });
-    assert.equal((await claims.submit({key, email: owner.email, consent: false, signedIn: true}, "one", owner, noEmail)).status, "consent");
-    assert.equal((await claims.submit({key, email: other.email, consent: true, signedIn: true}, "two", owner, noEmail)).status, "changed");
     assert.deepEqual(await signedIn(formatClaimKey(key).toLowerCase(), owner), { status: "claimed", boxId: id });
     assert.equal((await register()).status, 201);
     assert.deepEqual(await (await handleActivation(req(ingest), ctx)).json(), { active: true });
@@ -101,65 +94,66 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.deepEqual(await (await handleActivation(req(ingest), ctx)).json(), { active: false });
     assert.equal((await handleIngest(req(ingest, { schema: 1, app_version: "old" }), ctx)).status, 403);
     assert.equal(await store.ingestByTokenHash(tokenHash, { schema: 1, app_version: "old", rounds: [], scans: [] }), null);
-    assert.equal((await claims.inspect(view, "old-link", null)).status, "invalid");
+    assert.equal((await signedIn(view, await makeAccount())).status, "invalid");
     assert.equal((await store.getBoxViewByTokenHash(hashToken(view), 7))?.box_id, id);
     assert.equal(await store.deleteBoxByViewTokenHash(hashToken(view)), true);
     assert.equal(await store.getBoxViewByTokenHash(hashToken(view), 7), null);
   });
 
-  it("binds a pending claim to the verified mailbox across browsers, without exposing the key", async () => {
-    const { key, id } = await provision();
+  it("signs in on another device without assigning a box or activating it", async () => {
+    const { key, ingest } = await provision();
     const email = `${randomUUID()}@example.com`;
     const links: string[] = [];
     const auth = createAuth({ database: pool, baseURL, secret, sendMagicLink: ({ url }) => { links.push(url); } });
-    const result = await claims.submit({ key, email, consent: true, signedIn: false }, "device-one", null, async body => {
-      await auth.api.signInMagicLink({ body, headers: new Headers({ origin: baseURL }) });
+    await auth.api.signInMagicLink({
+      body: { email, callbackURL: "/claim", errorCallbackURL: "/claim#expired" },
+      headers: new Headers({ origin: baseURL }),
     });
-    assert.equal(result.status, "sent");
-    const link = links[0];
+    const [link] = links;
     assert.ok(link && !link.includes(key) && !link.includes(hashToken(key)) && !link.includes(email));
-    const response = await toNextJsHandler(auth).GET(new Request(link));
-    const target = new URL(response.headers.get("location")!);
-    assert.equal(target.pathname, "/claim/finish");
-    const ticket = target.hash.slice(1);
+    const { GET } = toNextJsHandler(auth);
+    const response = await GET(new Request(link));
+    assert.equal(response.headers.get("location"), `${baseURL}/claim`);
     const cookie = response.headers.get("set-cookie")!.split(";")[0];
     const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
     assert.ok(session?.user.emailVerified);
-    assert.equal((await claims.finish(ticket, null)).status, "expired");
-    assert.equal((await claims.finish(ticket, await makeAccount())).status, "expired");
-    assert.equal((await claims.inspect(key, "another", null)).status, "available");
-    assert.deepEqual(await claims.finish(ticket, session.user), { status: "claimed", boxId: id });
-    assert.equal((await claims.finish(ticket, session.user)).status, "expired");
-    const reused = await toNextJsHandler(auth).GET(new Request(link));
+    const reused = await GET(new Request(link));
     const expired = new URL(reused.headers.get("location")!);
     assert.equal(expired.pathname, "/claim");
     assert.equal(expired.hash, "#expired");
+    assert.deepEqual(await store.listOwnedBoxes(session.user.id), []);
+    assert.equal(await store.activationStatus(hashToken(ingest)), false);
+    assert.equal((await signedIn(key, session.user)).status, "claimed");
   });
 
-  it("never reserves a key for an abandoned, expired or undelivered link", async () => {
-    const { key, id } = await provision();
-    const a = await makeAccount();
-    const input = { key, email: a.email, consent: true, signedIn: false };
-    assert.equal((await claims.submit(input, "request", null, async () => { throw Error(); })).status, "failed");
-    assert.equal((await pool.query("SELECT 1 FROM pending_box_claims WHERE box_id=$1", [id])).rowCount, 0);
-    let ticket = "";
-    const send = async (body: {callbackURL: string}) => { ticket = body.callbackURL.split("#")[1]; };
-    await claims.submit(input, "request", null, send);
-    await pool.query("UPDATE pending_box_claims SET expires_at = now() - interval '1 second' WHERE box_id=$1", [id]);
-    assert.equal((await claims.finish(ticket, a)).status, "expired");
-    await claims.prune();
-    await claims.submit(input, "retry", null, send);
-    const b = await makeAccount();
-    const results = await Promise.all([claims.finish(ticket, a), signedIn(key, b)]);
-    assert.equal(results.filter(r => r.status === "claimed").length, 1);
-    assert.equal((await store.listOwnedBoxes(a.id)).length + (await store.listOwnedBoxes(b.id)).length, 1);
-    assert.equal((await pool.query("SELECT 1 FROM pending_box_claims WHERE box_id=$1", [id])).rowCount, 0);
+  it("rejects unverified users and lets only one concurrent claimant win", async () => {
+    const { key, id, ingest } = await provision();
+    const unverified = await makeAccount();
+    await pool.query(`UPDATE auth_user SET "emailVerified" = false WHERE id=$1`, [unverified.id]);
+    assert.equal((await signedIn(key, unverified)).status, "changed");
+    assert.equal(await store.activationStatus(hashToken(ingest)), false);
+    const a = await makeAccount(), b = await makeAccount();
+    const results = await Promise.all([signedIn(key, a), signedIn(key, b)]);
+    assert.deepEqual(results.map(r => r.status).sort(), ["claimed", "taken"]);
+    const winner = results[0].status === "claimed" ? a : b;
+    const before = await pool.query("SELECT owner_id, claimed_at FROM boxes WHERE box_id=$1", [id]);
+    assert.equal(before.rows[0].owner_id, winner.id);
+    assert.ok(before.rows[0].claimed_at);
+    assert.deepEqual(await signedIn(key, winner), { status: "owned", boxId: id });
+    assert.deepEqual((await pool.query("SELECT owner_id, claimed_at FROM boxes WHERE box_id=$1", [id])).rows, before.rows);
   });
 
-  it("limits attempts across server instances without storing a raw address", async () => {
+  it("limits by account and address separately, with no raw identifiers or pending tickets", async () => {
     const ip = "192.0.2.32";
-    for (let i = 0; i < 20; i++) assert.equal((await claims.inspect("bad", ip, null)).status, "invalid");
-    assert.equal((await claimService(pool, secret).inspect("bad", ip, null)).status, "limited");
-    assert.equal((await pool.query("SELECT 1 FROM box_claim_limits WHERE bucket LIKE $1", [`%${ip}%`])).rowCount, 0);
+    const owner = await makeAccount(), other = await makeAccount();
+    for (let i = 0; i < 20; i++) assert.equal((await signedIn("bad", owner, ip)).status, "invalid");
+    assert.equal((await signedIn("bad", owner, "192.0.2.33")).status, "limited");
+    assert.equal((await signedIn("bad", other, ip)).status, "limited");
+    const { key } = await provision();
+    assert.equal((await signedIn(key, owner, ip)).status, "limited");
+    assert.equal((await pool.query("SELECT 1 FROM box_claim_limits WHERE bucket LIKE $1 OR bucket LIKE $2", [`%${ip}%`, `%${owner.id}%`])).rowCount, 0);
+    assert.equal((await pool.query("SELECT to_regclass('public.pending_box_claims') AS tickets")).rows[0].tickets, null);
+    await pool.query("UPDATE box_claim_limits SET expires_at = now() - interval '1 second'");
+    assert.equal((await signedIn(key, owner, ip)).status, "claimed");
   });
 });

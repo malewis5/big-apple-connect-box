@@ -53,7 +53,9 @@ Use `--claim-key-stdin` with a private file or pipe to supply a custom key. Neve
 
 ### Resident workflow
 
-Enter the key at `/claim`, review the measurement and upload notice, and consent. A signed-in resident confirms the displayed account. Otherwise a 10-minute email link signs them in and finishes the claim, even on another device. The server matches a short-lived ticket to the verified email. Expiration or failed delivery doesn’t consume the printed key.
+Open `/claim` from the setup card. If you’re signed out, use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or starts measurements.
+
+Check the displayed account, enter the printed Claim Key, review the measurement and privacy notice, and consent. Only **Claim this box** submits the key. The server rechecks the verified session and consent and limits attempts per account and network address. The key never travels in an email or URL.
 
 A single database update assigns the first verified owner. The key hash stays unique to prevent reissue, but can no longer claim a box. The owner can claim more boxes. The dashboard distinguishes a claimed box awaiting activation, a heartbeat without data, measurement history and an offline device.
 
@@ -140,7 +142,7 @@ keep their original bindings.
 
 `/sign-in` uses Better Auth and Resend. The same form creates an account on
 first verification or signs in a returning user. The single-use link expires
-in 10 minutes. The link opens `/dashboard` for the current session.
+in 10 minutes. Normal sign-in opens `/dashboard`; sign-in from `/claim` returns to the claim form.
 This does not subscribe the user to updates or change box access.
 
 1. Set up [PostgreSQL migrations](#postgresql-migrations) for the site.

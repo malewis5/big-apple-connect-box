@@ -46,18 +46,6 @@ export const boxes = pgTable("boxes", {
   check("boxes_isp_format", sql`(isp IS NULL) OR (isp ~ '^[a-z0-9_-]{1,32}$')`),
 ]);
 
-// Pending requests never reserve a box. Multiple emails may be in flight;
-// only the first verified owner can update the unclaimed row.
-export const pendingClaims = pgTable("pending_box_claims", {
-  ticket_hash: text().primaryKey(),
-  box_id: text().notNull().references(() => boxes.box_id, { onDelete: "cascade" }),
-  email_digest: text().notNull(),
-  expires_at: timestamp({ withTimezone: true }).notNull(),
-}, (table) => [
-  index("pending_claims_expiry_idx").on(table.expires_at),
-  index("pending_claims_box_idx").on(table.box_id),
-]);
-
 export const claimLimits = pgTable("box_claim_limits", {
   bucket: text().primaryKey(),
   attempts: integer().notNull(),
