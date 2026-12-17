@@ -154,25 +154,59 @@ func failedScan() Scan {
 }
 
 func TestHTTPSExistingShard(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	db := testDB(t, path)
-	old := fullRound()
-	old.HTTPS = nil
-	must(t, saveRound(db, old))
-	_, err := db.Exec(`DROP TABLE https_checks`)
-	must(t, err)
-	batch, cursor, _, err := readUploadBatch(path, monthCursor{})
-	must(t, err)
-	if len(batch.Rounds) != 1 || len(batch.Rounds[0].HTTPS) != 0 {
-		t.Fatalf("old round: %+v", batch.Rounds)
-	}
-	fresh := fullRound()
-	fresh.UptimeUS += 60_000_000
-	must(t, saveRound(db, fresh))
-	batch, _, _, err = readUploadBatch(path, cursor)
-	must(t, err)
-	if len(batch.Rounds) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, fresh.HTTPS) {
-		t.Fatalf("new round: %+v", batch.Rounds)
+	for _, release := range []string{"v0.2.7", "v0.2.8"} {
+		t.Run(release, func(t *testing.T) {
+			dir := t.TempDir()
+			old := fullRound()
+			path := monthlyPath(dir, old.At)
+			raw := rawDB(t, path)
+			ddl := schema + `PRAGMA user_version = 1;`
+			if release == "v0.2.7" {
+				old.HTTPS = nil
+			} else {
+				ddl += httpsSchema
+			}
+			_, err := raw.Exec(ddl)
+			must(t, err)
+			must(t, saveRound(raw, old))
+			_, err = save(raw, fullScan())
+			must(t, err)
+
+			// Upload and health must work without upgrading a historical file.
+			before := readRows(t, raw, `PRAGMA schema_version`)
+			batch, cursor, _, err := readUploadBatch(path, monthCursor{})
+			must(t, err)
+			if len(batch.Rounds) != 1 || len(batch.Scans) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, old.HTTPS) || cursor.Generation == "" {
+				t.Fatalf("before migration: batch %+v, cursor %+v", batch, cursor)
+			}
+			_, err = readDBHealth(path, cursor, old.At)
+			must(t, err)
+			if got := readRows(t, raw, `PRAGMA schema_version`); !reflect.DeepEqual(got, before) {
+				t.Fatal("read-only access changed the schema")
+			}
+
+			// Even a scan's preflight, before any new write, applies the step.
+			_, err = checkDatabase(dir, old.At, true)
+			must(t, err)
+			checkJournal(t, raw)
+			if version, tables := layout(t, raw); version != 1 || !reflect.DeepEqual(tables, allTables) {
+				t.Fatalf("after migration: version %d with tables %v", version, tables)
+			}
+			again, next, _, err := readUploadBatch(path, monthCursor{})
+			must(t, err)
+			if next != cursor || !reflect.DeepEqual(batch, again) {
+				t.Fatalf("migration changed observations or cursor: %+v -> %+v", cursor, next)
+			}
+			fresh := fullRound()
+			fresh.UptimeUS += 60_000_000
+			must(t, saveRound(testDB(t, path), fresh))
+			batch, next, _, err = readUploadBatch(path, cursor)
+			must(t, err)
+			cursor.RoundID++
+			if next != cursor || len(batch.Scans) != 0 || len(batch.Rounds) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, fresh.HTTPS) {
+				t.Fatalf("after resuming: batch %+v, cursor %+v", batch, next)
+			}
+		})
 	}
 }
 

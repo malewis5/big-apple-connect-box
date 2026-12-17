@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -28,10 +27,9 @@ const (
 	sqliteBusy = 5               // SQLITE_BUSY; its extended codes share the low byte
 )
 
-// The tables of a monthly database. A round and a scan are parents; every
-// other table holds their children, keyed by the parent's id, which means
-// nothing outside this file. A parent is found again elsewhere by boot_id
-// and uptime_us.
+// The v1 baseline, before additive migrations. Rounds and scans are parents.
+// Their children are keyed by the parent's id, which means nothing outside
+// this file. A parent is found again elsewhere by boot_id and uptime_us.
 //
 // A column ending in _us is microseconds. An offset is from its parent's
 // start on the monotonic clock. NULL is a value that was not observed; a
@@ -223,10 +221,9 @@ CREATE TABLE device_health (
 -- One random id for this file, which tells it from a file that later
 -- replaces it under the same name.
 CREATE TABLE shard_generation AS SELECT hex(randomblob(16)) AS id;
-` + httpsSchema
+`
 
-// An optional child, not a change to the required v1 tables. The first
-// round with HTTPS data also creates it in an existing monthly database.
+// Migration 1. v0.2.8 may already have created and populated this table.
 const httpsSchema = `
 CREATE TABLE IF NOT EXISTS https_checks (
 	round_id      INTEGER NOT NULL REFERENCES rounds(id),
@@ -280,15 +277,13 @@ func whileBusy(try func() error) error {
 	}
 }
 
-// schemaVersion is the PRAGMA user_version of a monthly database this build
-// writes. It changes when the required tables do. There is no migration: a
-// database of any other version is refused and left as it is.
+// PRAGMA user_version is the compatibility boundary, not the migration
+// number. Both v0.2.7 and v0.2.8 refuse any other nonzero version.
 const schemaVersion = 1
 
-// errOtherSchema is a monthly database written by a build with other tables.
-var errOtherSchema = errors.New("written by another schema version; move it out of the data directory to start a new one")
+var errOtherSchema = errors.New("unsupported database schema")
 
-// openDB opens the database at path, creating its tables if it is new.
+// openDB prepares a monthly database for measurement writes.
 func openDB(path string) (*sql.DB, error) {
 	// SQLite gives its WAL and shared memory files the database's permissions.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
@@ -302,86 +297,15 @@ func openDB(path string) (*sql.DB, error) {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout("+busyTimeout+")&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout("+busyTimeout+")&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	if err := createTables(db); err != nil {
+	if err := whileBusy(func() error { return migrateDB(db, migrations) }); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	return db, nil
-}
-
-// createTables gives a new database its tables and its version, and does
-// nothing to one that has them: an open every minute reads one number, runs
-// no DDL and takes no write lock.
-//
-// A new database is created whole or not at all. The tables and the version
-// are written in one transaction, so a run that is stopped partway leaves
-// an empty file, which the next run creates again. Two runs that open a new
-// month together take turns: the second finds the first's version and
-// creates nothing.
-func createTables(db *sql.DB) error {
-	var version int
-	err := whileBusy(func() error { return db.QueryRow(`PRAGMA user_version`).Scan(&version) })
-	if err != nil {
-		return err
-	}
-	if version == schemaVersion {
-		return nil
-	}
-	if version != 0 {
-		return fmt.Errorf("%w (it is version %d; this build writes %d)", errOtherSchema, version, schemaVersion)
-	}
-
-	// The transaction has to stay on one connection.
-	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	// Take the write lock before looking again, waiting for a run that is
-	// creating the tables now.
-	err = whileBusy(func() error {
-		_, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			conn.ExecContext(ctx, `ROLLBACK`)
-		}
-	}()
-	var tables int
-	if err := conn.QueryRowContext(ctx, `SELECT (SELECT user_version FROM pragma_user_version), (SELECT count(*) FROM sqlite_schema)`).Scan(&version, &tables); err != nil {
-		return err
-	}
-	switch {
-	case version == schemaVersion:
-		return nil
-	case version != 0:
-		return fmt.Errorf("%w (it is version %d; this build writes %d)", errOtherSchema, version, schemaVersion)
-	case tables > 0:
-		// Tables and no version: written before versions were. Nothing is
-		// added to it.
-		return errEarlierSchema
-	}
-	if _, err := conn.ExecContext(ctx, schema); err != nil {
-		return fmt.Errorf("create tables: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		return fmt.Errorf("create tables: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
-		return fmt.Errorf("create tables: %w", err)
-	}
-	committed = true
-	return nil
 }
 
 const monthFormat = "2006-01"
