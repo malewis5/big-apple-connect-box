@@ -1,5 +1,5 @@
 {
-  "id": "309d9311-227f-4e4e-80a3-1c32d8258a9d",
+  "id": "ce47736b-0ac6-4041-b28d-3f37ec7268a0",
   "prevId": "6e99b13a-dc55-46b7-ba6d-4148ee950e1d",
   "version": "7",
   "dialect": "postgresql",
@@ -448,6 +448,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "upload_since": {
+          "name": "upload_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "development": {
           "name": "development",
           "type": "text",
@@ -538,6 +544,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "boxes_upload_window": {
+          "name": "boxes_upload_window",
+          "value": "upload_since IS NULL OR (owner_id IS NOT NULL AND upload_since >= claimed_at)"
+        },
         "boxes_claim_hash_hex": {
           "name": "boxes_claim_hash_hex",
           "value": "claim_key_hash ~ '^[0-9a-f]{64}$' AND claim_key_hash <> ingest_token_hash"
@@ -1080,88 +1090,6 @@
           "value": "route_status IN ('ok', 'absent', 'unavailable', 'read_error', 'ambiguous')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.pending_box_claims": {
-      "name": "pending_box_claims",
-      "schema": "",
-      "columns": {
-        "ticket_hash": {
-          "name": "ticket_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "box_id": {
-          "name": "box_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email_digest": {
-          "name": "email_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "pending_claims_expiry_idx": {
-          "name": "pending_claims_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "pending_claims_box_idx": {
-          "name": "pending_claims_box_idx",
-          "columns": [
-            {
-              "expression": "box_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pending_box_claims_box_id_boxes_box_id_fk": {
-          "name": "pending_box_claims_box_id_boxes_box_id_fk",
-          "tableFrom": "pending_box_claims",
-          "tableTo": "boxes",
-          "columnsFrom": [
-            "box_id"
-          ],
-          "columnsTo": [
-            "box_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.probes": {
