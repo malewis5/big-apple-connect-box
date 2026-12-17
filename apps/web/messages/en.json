@@ -52,18 +52,27 @@
     "chicago": {
       "eyebrow": "University of Chicago research",
       "title": "What one speed test can miss",
-      "scale": "88 Chicago homes",
-      "body": "Researchers put small boxes in Chicago homes. Over a month, download speeds tended to dip about twice as much in South Shore as in Logan Square.",
-      "takeaway": "The study inspired us to track speeds over time in New York. You can compare your results with the typical speeds your provider lists.",
+      "body": "Researchers at the University of Chicago put small boxes in 88 Chicago homes and tracked their internet for a month.",
+      "findingLabel": "What the study found",
+      "findingTitle": "Connections varied across neighborhoods in three ways:",
+      "findings": {
+        "speed": {
+          "label": "Speed",
+          "body": "How quickly downloads and uploads moved."
+        },
+        "consistency": {
+          "label": "Consistency",
+          "body": "How much performance varied from one check to the next."
+        },
+        "reliability": {
+          "label": "Reliability",
+          "body": "How often connections slowed down or lost data."
+        }
+      },
+      "takeaway": "The study inspired our work in New York. Our box checks connections repeatedly so residents can see patterns and share evidence with their provider.",
       "report": {
         "label": "Read the Chicago study (PDF)",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
-      },
-      "details": {
-        "title": "How did they compare slowdowns?",
-        "body": "For each home, researchers compared a slower speed with a faster one, at the 10th and 90th percentiles. They measured the gap as a percentage of the faster speed. They compared those percentages across neighborhoods, not average speeds.",
-        "label": "See the findings (PDF, page 7)",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=7"
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
       },
       "note": "We’re not affiliated with or endorsed by the University of Chicago."
     },
@@ -286,7 +295,7 @@
           "links": {
             "study": {
               "label": "Read the Chicago study (PDF)",
-              "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
+              "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
             },
             "netrics": {
               "label": "Netrics",

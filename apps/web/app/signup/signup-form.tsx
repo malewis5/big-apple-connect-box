@@ -103,7 +103,7 @@ export default function SignupForm({ labels }: { labels: SignupLabels }) {
           </Field>
 
           <Field name="role">
-            <FieldLabel className="mt-5 block font-medium text-white">
+            <FieldLabel className="mt-7 block font-medium text-white">
               {labels.roleLabel} <span className="font-normal text-emerald-100">({labels.optional})</span>
             </FieldLabel>
             {isHydrated ? (
@@ -156,11 +156,11 @@ export default function SignupForm({ labels }: { labels: SignupLabels }) {
             type="submit"
             disabled={pending}
             data-agent-confirm={labels.submit}
-            className={`${BUTTON_ON_DARK} mt-6 w-full sm:w-auto`}
+            className={`${BUTTON_ON_DARK} mt-8 w-full sm:w-auto`}
           >
             {pending ? labels.submitting : labels.submit}
           </Button>
-          <p className="mt-4 text-sm leading-relaxed text-emerald-50">{labels.privacy}</p>
+          <p className="mt-5 text-sm leading-relaxed text-pretty text-emerald-50">{labels.privacy}</p>
         </form>
       )}
     </>

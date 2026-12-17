@@ -114,18 +114,18 @@ async function load(locale: string) {
     chicago: {
       eyebrow: t("Home.chicago.eyebrow"),
       title: t("Home.chicago.title"),
-      scale: t("Home.chicago.scale"),
       body: t("Home.chicago.body"),
+      findingLabel: t("Home.chicago.findingLabel"),
+      findingTitle: t("Home.chicago.findingTitle"),
+      findings: list("Home.chicago.findings", (key, f) => ({
+        key,
+        label: t(`${f}.label`),
+        body: t(`${f}.body`),
+      })),
       takeaway: t("Home.chicago.takeaway"),
       report: {
         label: t("Home.chicago.report.label"),
         href: t("Home.chicago.report.href"),
-      },
-      details: {
-        title: t("Home.chicago.details.title"),
-        body: t("Home.chicago.details.body"),
-        label: t("Home.chicago.details.label"),
-        href: t("Home.chicago.details.href"),
       },
       note: t("Home.chicago.note"),
     },
