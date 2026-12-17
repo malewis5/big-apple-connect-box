@@ -53,6 +53,7 @@ export default async function Home() {
         url: SITE_URL,
         name: c.site.title,
         headline: hero.title,
+        keywords: c.site.product,
         image: `${SITE_URL}/opengraph-image`,
         description: c.site.description,
         inLanguage: "en-US",
@@ -98,11 +99,11 @@ export default async function Home() {
           audienceType: "NYCHA residents and New York City public housing households",
         },
       },
-      // The three steps under "How it works".
+      // The three steps in the setup guide.
       {
         "@type": "HowTo",
         "@id": `${SITE_URL}/#how-it-works`,
-        name: `${how.title}: ${SITE_NAME}`,
+        name: how.title,
         description: hero.body,
         step: how.steps.map((step, k) => ({ "@type": "HowToStep", position: k + 1, name: step.title, text: step.body })),
       },

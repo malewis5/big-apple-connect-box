@@ -75,7 +75,8 @@ async function load(locale: string) {
   return {
     locale,
     site: {
-      title: `${SITE_NAME}: ${t("Home.hero.title")}`,
+      title: `${SITE_NAME}: ${t("Home.title", { product: t("Home.product") })}`,
+      product: t("Home.product"),
       tagline: t("Site.tagline"),
       imageDescription: t("Site.imageDescription"),
       description: t("Site.description"),
@@ -101,13 +102,13 @@ async function load(locale: string) {
     hero: {
       eyebrow: t("Home.hero.eyebrow"),
       title: t("Home.hero.title"),
-      body: t("Home.hero.body"),
+      body: t("Home.hero.body", { name: SITE_NAME }),
       primary: t("Home.hero.primary"),
       guide: t("Home.hero.guide"),
       pilot: t("Home.hero.pilot"),
     },
     how: {
-      title: t("Home.how.title"),
+      title: t("Home.how.title", { name: SITE_NAME }),
       steps: list("Home.how.steps", (key, s) => ({ key, title: t(`${s}.title`), body: t(`${s}.body`) })),
     },
     chicago: {

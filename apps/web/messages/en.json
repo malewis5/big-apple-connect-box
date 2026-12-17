@@ -23,16 +23,18 @@
     "sources": "University of Chicago research inspired this project. We’re not affiliated with or endorsed by the university."
   },
   "Home": {
+    "product": "Internet speed tests",
+    "title": "{product} for NYCHA residents",
     "hero": {
       "eyebrow": "For NYCHA residents",
       "title": "How reliable is your home internet?",
-      "body": "Our little box checks your connection day and night. It gives you a record of speeds and possible interruptions to share with your provider.",
+      "body": "The {name} runs internet speed tests and checks for possible interruptions. You can share the results with your provider.",
       "primary": "Get project updates",
       "guide": "See how it works",
       "pilot": "Help plan the pilot"
     },
     "how": {
-      "title": "How it works",
+      "title": "How the {name} works",
       "steps": {
         "plugIn": {
           "title": "Plug in the box",
