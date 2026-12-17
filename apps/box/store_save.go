@@ -148,18 +148,13 @@ func saveRound(db *sql.DB, r Round) error {
 			return fmt.Errorf("save dns lookups: %w", err)
 		}
 	}
-	if len(r.HTTPS) != 0 {
-		if _, err := tx.Exec(httpsSchema); err != nil {
-			return fmt.Errorf("create https checks: %w", err)
-		}
-		for _, c := range r.HTTPS {
-			_, err := tx.Exec(`
-				INSERT INTO https_checks (round_id, target, offset_us, duration_us, dns_us, tcp_us, tls_us, ttfb_us, status, failure_stage, timed_out)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				id, c.Target, c.OffsetUS, c.DurationUS, c.DNSUS, c.TCPUS, c.TLSUS, c.TTFBUS, c.Status, c.FailureStage, c.TimedOut)
-			if err != nil {
-				return fmt.Errorf("save https checks: %w", err)
-			}
+	for _, c := range r.HTTPS {
+		_, err := tx.Exec(`
+			INSERT INTO https_checks (round_id, target, offset_us, duration_us, dns_us, tcp_us, tls_us, ttfb_us, status, failure_stage, timed_out)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, c.Target, c.OffsetUS, c.DurationUS, c.DNSUS, c.TCPUS, c.TLSUS, c.TTFBUS, c.Status, c.FailureStage, c.TimedOut)
+		if err != nil {
+			return fmt.Errorf("save https checks: %w", err)
 		}
 	}
 	if err := saveNetwork(tx, &id, nil, r.Network); err != nil {

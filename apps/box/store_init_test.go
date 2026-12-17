@@ -31,8 +31,11 @@ func layout(t *testing.T, db *sql.DB) (version int, tables []string) {
 	return version, tables
 }
 
-var allTables = []string{"device_health", "dns_lookups", "https_checks", "latency_probes", "network_state", "pings",
+var baselineTables = []string{"device_health", "dns_lookups", "latency_probes", "network_state", "pings",
 	"rounds", "scan_phases", "scan_samples", "scans", "shard_generation"}
+
+var allTables = []string{"device_health", "dns_lookups", "https_checks", "latency_probes", "network_state", "pings",
+	"rounds", "scan_phases", "scan_samples", "scans", "schema_migrations", "shard_generation"}
 
 // A new database gets every table and this build's version, and both a scan
 // and a round can be saved to it.
@@ -41,6 +44,7 @@ func TestOpenCreatesTablesAndVersion(t *testing.T) {
 	if version, tables := layout(t, db); version != schemaVersion || !reflect.DeepEqual(tables, allTables) {
 		t.Fatalf("version %d with tables %v, want version %d with %v", version, tables, schemaVersion, allTables)
 	}
+	checkJournal(t, db)
 	must(t, saveRound(db, fullRound()))
 	_, err := save(db, fullScan())
 	must(t, err)
@@ -82,49 +86,72 @@ func TestReopenRunsNoDDL(t *testing.T) {
 		t.Errorf("reopened with %v rounds and pings, want the ones saved", n)
 	}
 
-	// The version is all that is read. A database that says it has its
-	// tables is not given them again: nothing here repairs one.
+	// A damaged file is refused, not silently repaired.
 	must(t, busy.Rollback())
 	_, err = db.Exec(`DROP TABLE device_health`)
 	must(t, err)
-	must(t, testDB(t, path).QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'device_health'`).Scan(&after))
+	if _, err := openDB(path); !errors.Is(err, errOtherSchema) {
+		t.Fatalf("open after dropping device_health: %v", err)
+	}
+	must(t, db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'device_health'`).Scan(&after))
 	if after != 0 {
 		t.Error("reopening created a table")
 	}
 }
 
-// A scan and a round can open a new month at the same moment. Each run
-// waits its turn; the tables and the file's one generation are made once.
+// Concurrent timers can create a month or upgrade an existing one. Every
+// opener goes straight on to save, sharing one generation and journal.
 func TestConcurrentFirstOpen(t *testing.T) {
 	for attempt := range 5 {
 		path := filepath.Join(t.TempDir(), fmt.Sprintf("scans-%d.db", attempt))
-		const runs = 8
-		var wg sync.WaitGroup
-		errs := make([]error, runs)
-		for i := range runs {
-			wg.Go(func() {
-				db, err := openDB(path)
-				if err != nil {
-					errs[i] = err
-					return
-				}
-				defer db.Close()
-				// Each run goes straight on to save.
-				r := fullRound()
-				r.UptimeUS = int64(i)
-				errs[i] = saveRound(db, r)
-			})
-		}
-		wg.Wait()
-		must(t, errors.Join(errs...))
+		concurrentWriters(t, path)
+	}
+}
 
-		db := testDB(t, path)
-		if version, tables := layout(t, db); version != schemaVersion || !reflect.DeepEqual(tables, allTables) {
-			t.Fatalf("version %d with tables %v", version, tables)
-		}
-		if n := count(t, db, "shard_generation", "rounds"); !reflect.DeepEqual(n, []int{1, runs}) {
-			t.Fatalf("%v generations and rounds, want 1 and %d", n, runs)
-		}
+func TestConcurrentMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	db := rawDB(t, path)
+	_, err := db.Exec(schema + `PRAGMA user_version = 1`)
+	must(t, err)
+	before, err := readShardGeneration(db)
+	must(t, err)
+	concurrentWriters(t, path)
+	after, err := readShardGeneration(db)
+	must(t, err)
+	if before == "" || before != after {
+		t.Fatalf("generation %q -> %q", before, after)
+	}
+}
+
+func concurrentWriters(t *testing.T, path string) {
+	t.Helper()
+	const runs = 8
+	var wg sync.WaitGroup
+	errs := make([]error, runs)
+	for i := range runs {
+		wg.Go(func() {
+			db, err := openDB(path)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer db.Close()
+			// Each run goes straight on to save.
+			r := fullRound()
+			r.UptimeUS = int64(i)
+			errs[i] = saveRound(db, r)
+		})
+	}
+	wg.Wait()
+	must(t, errors.Join(errs...))
+
+	db := testDB(t, path)
+	if version, tables := layout(t, db); version != schemaVersion || !reflect.DeepEqual(tables, allTables) {
+		t.Fatalf("version %d with tables %v", version, tables)
+	}
+	checkJournal(t, db)
+	if n := count(t, db, "shard_generation", "rounds", "https_checks"); !reflect.DeepEqual(n, []int{1, runs, 2 * runs}) {
+		t.Fatalf("generations, rounds and checks: %v", n)
 	}
 }
 
@@ -181,9 +208,8 @@ func TestOpenWaitsForCreationInProgress(t *testing.T) {
 	must(t, saveRound(db, fullRound()))
 }
 
-// A database that is not this build's is refused by an open and by the
-// check before a measurement, and nothing in it is changed. There is no
-// migration.
+// Neither a writable open nor the pre-measurement check should change an
+// unsupported database, even to enable WAL.
 func TestOtherSchemasAreRefusedUntouched(t *testing.T) {
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
@@ -201,13 +227,17 @@ func TestOtherSchemasAreRefusedUntouched(t *testing.T) {
 		{
 			// This build's tables without its version are not this build's:
 			// nothing says the file was created whole.
-			"this build's tables and no version", schema,
-			errEarlierSchema, 0, allTables,
+			"v1 tables and no version", schema,
+			errEarlierSchema, 0, baselineTables,
 		},
 		{
 			"a later version",
 			schema + fmt.Sprintf(`; PRAGMA user_version = %d`, schemaVersion+1),
-			errOtherSchema, schemaVersion + 1, allTables,
+			errOtherSchema, schemaVersion + 1, baselineTables,
+		},
+		{
+			"unrelated version one database", `CREATE TABLE other (id INTEGER); PRAGMA user_version = 1`,
+			errOtherSchema, 1, []string{"other"},
 		},
 		{
 			"an unknown version with unknown tables",
@@ -225,6 +255,7 @@ func TestOtherSchemasAreRefusedUntouched(t *testing.T) {
 			raw := rawDB(t, path)
 			_, err := raw.Exec(c.prepare)
 			must(t, err)
+			mode := readRows(t, raw, `PRAGMA journal_mode`)
 			var before int
 			must(t, raw.QueryRow(`PRAGMA schema_version`).Scan(&before))
 
@@ -239,6 +270,9 @@ func TestOtherSchemasAreRefusedUntouched(t *testing.T) {
 				t.Errorf("save: %v, want %v", err, c.want)
 			}
 
+			if got := readRows(t, raw, `PRAGMA journal_mode`); !reflect.DeepEqual(got, mode) {
+				t.Errorf("journal mode changed from %v to %v", mode, got)
+			}
 			var after int
 			must(t, raw.QueryRow(`PRAGMA schema_version`).Scan(&after))
 			version, tables := layout(t, raw)

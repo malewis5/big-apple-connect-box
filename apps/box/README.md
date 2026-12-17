@@ -221,9 +221,7 @@ for these checks. They do not affect the dashboard's connectivity score.
 ## The database
 
 Each UTC month has its own `scans-YYYY-MM.db` under
-`/data/big-apple-connect-box/`. The first round with HTTPS measurements adds
-`https_checks` to existing v1 files without rewriting earlier data. Older files
-without this table can still be uploaded. SQLite uses a write-ahead log.
+`/data/big-apple-connect-box/`. SQLite uses a write-ahead log.
 Once the clock is synchronized, measurements remove files for months older
 than 12 months, but always keep the 13 newest monthly databases in case the
 clock jumped forward.
@@ -241,6 +239,32 @@ separate four states:
 4. Internet answered, DNS failed (resolver outage)
 
 See `reason_test.go` for the reference SQL queries verifying each case.
+
+### Updates and rollback
+
+No migration command or install hook is needed. After an update, the first
+scan or ping to open a month for writing applies that file's pending migrations
+before measuring. Concurrent writers take turns and recheck the journal under
+`BEGIN IMMEDIATE`. Schema changes and their `schema_migrations` entries commit
+together. If a step fails, the run stops and the next writable open retries.
+An up-to-date file needs no schema writes. Upload and health reads never
+migrate historical files, including months without HTTPS checks.
+
+`PRAGMA user_version` stays at `1` so v0.2.7 and v0.2.8 can still read and
+write after rollback. Migration 1 creates `https_checks` if absent or keeps
+v0.2.8's existing table and rows. It doesn't backfill observations, change
+row IDs or the shard generation, or reset upload cursors. Rollback leaves
+additions in place. For future compatible changes, append an additive step
+to `migrations` in `store_migrate.go`; don't renumber steps or change the
+v1 baseline. Older writers must still work and readers must handle months
+that haven't been upgraded.
+
+A nonempty unversioned (pre-v1) file isn't converted. To start a fresh month,
+stop the box timers and services, move the database and any matching `-wal`
+and `-shm` files to an archive outside the data directory, then restart the timers.
+Keep the archive for recovery; don't relabel it as v1. Unknown schema versions
+and unsupported migration journals also block writes. Use a compatible build
+rather than editing version markers.
 
 ## Verify a download
 
