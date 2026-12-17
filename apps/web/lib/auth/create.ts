@@ -28,7 +28,11 @@ export function createAuth(options: {
   secret: string;
   sendMagicLink: MagicLinkOptions["sendMagicLink"];
 }) {
-  return betterAuth({
+  const auth = betterAuth({
+    // Drizzle errors include bound parameters, including verification data.
+    // Throw past the router's default console.error and keep internal logs generic.
+    onAPIError: { throw: true },
+    logger: { level: "error", log: () => console.error("[auth] Internal error") },
     database: drizzleAdapter(drizzle(options.database), {
       provider: "pg",
       schema,
@@ -58,4 +62,14 @@ export function createAuth(options: {
       nextCookies(),
     ],
   });
+
+  async function handler(request: Request) {
+    try {
+      return await auth.handler(request);
+    } catch {
+      console.error("[auth] Request failed");
+      return new Response(null, { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
+  }
+  return { ...auth, handler, fetch: handler };
 }

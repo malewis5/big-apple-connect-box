@@ -33,11 +33,8 @@ jobs:
       - name: Check Drizzle snapshots and require a migration for schema changes
         run: |
           pnpm --filter web db:check
-          pnpm --filter web db:generate --name missing_migration
-          if [ -n "$(git status --porcelain -- apps/web/db/migrations)" ]; then
-            echo 'Run pnpm --filter web db:generate and commit the reviewed migration.'
-            exit 1
-          fi
+          pnpm --filter web db:generate
+          git diff --exit-code -- apps/web/db/migrations
       - name: Exercise migrations, sign-in and ingest on disposable PostgreSQL
         run: |
           export BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)"

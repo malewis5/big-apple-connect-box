@@ -230,3 +230,14 @@ CREATE INDEX IF NOT EXISTS "auth_account_userId_idx" on "auth_account" ("userId"
 --> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "auth_verification_identifier_idx" on "auth_verification" ("identifier");
+--> statement-breakpoint
+
+-- IF NOT EXISTS can also match older, incompatible tables. Resolve the v1
+-- and Better Auth columns used by the app without reading any rows.
+SELECT id, box_id, boot_id, uptime_us, clock_synchronized FROM scans LIMIT 0;
+--> statement-breakpoint
+SELECT id, box_id, boot_id, uptime_us, clock_synchronized FROM rounds LIMIT 0;
+--> statement-breakpoint
+SELECT id, identifier, value, "expiresAt" FROM auth_verification LIMIT 0;
+--> statement-breakpoint
+SELECT id, key, count, "lastRequest" FROM auth_rate_limit LIMIT 0;

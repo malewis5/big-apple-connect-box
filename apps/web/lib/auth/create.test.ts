@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { migrateDatabase } from "../../db/migrate.ts";
 import { it } from "node:test";
+import { format } from "node:util";
 import { magicLinkClient } from "better-auth/client/plugins";
 import { toNextJsHandler } from "better-auth/next-js";
 import { createAuthClient } from "better-auth/react";
@@ -94,6 +95,44 @@ it("creates one verified account and returns to /dashboard on each sign-in", {
   assert.match(used.headers.get("location") ?? "", /sign-in\?error=INVALID_TOKEN/);
   assert.equal(used.headers.has("set-cookie"), false);
   assert.equal(await verify(await send()), user);
+});
+
+it("keeps failed verification inserts out of logs and the HTTP response", {
+  skip: !connectionString,
+}, async (t) => {
+  const database = new Pool({ connectionString, max: 1 });
+  t.after(() => database.end());
+  await migrateDatabase(database);
+  // Shadow the real table only on this test connection. The insert fails
+  // after Drizzle binds the email, verification identifier and payload.
+  await database.query(`CREATE TEMP TABLE auth_verification (
+    LIKE public.auth_verification INCLUDING DEFAULTS, CHECK (false)
+  )`);
+  const email = `${randomUUID()}@example.com`;
+  const logs: string[] = [];
+  for (const method of ["error", "warn", "log", "info"] as const) {
+    t.mock.method(console, method, (...args: unknown[]) => logs.push(format(...args)));
+  }
+  let sent = false;
+  const auth = createAuth({
+    database,
+    baseURL,
+    secret: randomBytes(32).toString("base64"),
+    sendMagicLink() { sent = true; },
+  });
+  const { POST } = toNextJsHandler(auth);
+  const response = await POST(new Request(`${baseURL}/api/auth/sign-in/magic-link`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: baseURL, "x-forwarded-for": testAddress() },
+    body: JSON.stringify({ email }),
+  }));
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(sent, false);
+  const output = [...logs, await response.text()].join("\n");
+  for (const sensitive of [email, "magic-link:", "auth_verification", "params:", "Failed query"]) {
+    assert.ok(!output.includes(sensitive), "A verification error exposed request or query data");
+  }
 });
 
 it("shares magic-link request limits between Better Auth instances", {

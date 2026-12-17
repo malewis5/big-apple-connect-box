@@ -1,10 +1,10 @@
 import { defineConfig } from "drizzle-kit";
 
-// Generation and CI checks need no database credentials. The deploy runner
-// applies only reviewed migrations, never an inferred schema diff.
 export default defineConfig({
   dialect: "postgresql",
   schema: "./db/schema/*.ts",
   out: "./db/migrations",
-  migrations: { schema: "public", table: "__drizzle_migrations" },
+  migrations: { schema: "public" },
+  // Only `migrate` needs a connection. CI can generate and check offline.
+  dbCredentials: process.env.DATABASE_URL ? { url: process.env.DATABASE_URL } : undefined,
 });

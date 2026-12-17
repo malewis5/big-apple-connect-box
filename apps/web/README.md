@@ -47,48 +47,40 @@ Disclosure panels render natively before hydration, so their content stays reach
 
 ## PostgreSQL migrations
 
-The Vercel project root is `apps/web`. Keep the Git production branch set to
-`main`, system environment variables enabled, and `DATABASE_URL` set in
-Production to the intended PostgreSQL database. The role needs permission to
-create and change the app's tables in `public`. Use Node 24 or newer. Keep
-Production credentials out of Preview, Development and GitHub Actions.
+The schema lives in [db/schema](db/schema). Use [Drizzle Kit](https://orm.drizzle.team/docs/drizzle-kit-generate)
+to generate migrations. Review and commit the SQL, snapshot and journal together.
 
-When Vercel builds `main` for Production, [vercel.json](vercel.json) runs
-`pnpm run build` first, then `node db/run-migrations.ts --vercel` before
-publishing the website and ingest API. This step is outside the Turbo cache.
-Preview and development builds skip it. Local `pnpm build` and request handlers
-never run migrations. Promote changes through a production **build** of `main`;
-promoting a prebuilt preview does not rerun its build command.
+```sh
+pnpm --filter web db:generate --name describe_the_change
+pnpm --filter web db:check
+BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)" pnpm --filter web test
+```
 
-The first deployment creates missing tables or adopts the existing v1
-measurement and Better Auth tables without replacing rows. The runner checks
-baseline columns and constraint names. An incompatible pre-v1 database requires
-separate review, not an automatic reset. The journal is
-`public.__drizzle_migrations`. Deploys serialize on a PostgreSQL transaction
-lock. Pending SQL and journal entries commit together. A migration failure
-blocks deployment; check the Vercel build log and enable failed-deployment
-notifications for the project. A failed production build leaves the previous
-deployment serving traffic.
+CI checks the migration history, checks for missing generated changes and runs
+the CLI and app against disposable PostgreSQL databases. It does not need
+production credentials. To migrate a local or self-hosted database, export
+`DATABASE_URL` and run `pnpm --filter web db:migrate`.
 
-For local setup or self-hosting, export `DATABASE_URL` for that environment and
-run `pnpm --filter web db:migrate` from the repository root. Direct database
-provisioning expects an initialized database. `db:seed` prepares its demo
-database first; it is not part of deployment.
+### Production rollout
 
-For a schema change:
+Use `apps/web` as the Vercel root and `main` as the production branch. Enable
+system environment variables and set `DATABASE_URL` in Production only, with
+permission to create and change tables in `public`. Use separate databases for
+other environments. Keep [Vercel's Git branch queue](https://vercel.com/docs/builds/build-queues)
+enabled (at most one build per branch). Don't run a second migrator in parallel.
 
-1. Edit [db/schema](db/schema) and run `pnpm --filter web db:generate --name describe_the_change`.
-2. Review the SQL and commit it with its snapshot and journal. Don't edit
-   applied migrations. Use additive changes that work with the previous app
-   and box versions. Backfill separately before retiring old columns. Don't
-   include transaction control or nontransactional DDL in a migration.
-3. Run `pnpm --filter web db:check` and
-   `BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)" pnpm --filter web test`.
-   CI checks for missing migrations and runs the tests on isolated databases.
+After a successful Next.js build, [vercel.json](vercel.json) runs
+[`drizzle-kit migrate`](https://orm.drizzle.team/docs/drizzle-kit-migrate) before
+publishing the production app and ingest API. If it fails, the deployment fails.
+Preview and local builds skip migrations. Promoting a prebuilt preview does not
+rerun the build; deploy from `main` instead.
 
-Rolling back application code does not reverse committed SQL. Restore a known
-working deployment or ship a forward fix. A build with edited or missing
-migration history is refused. Never use `drizzle-kit push` on production.
+The baseline adopts existing v1 and Better Auth tables and creates missing
+ones without replacing rows. Back up the database first. A pre-v1 or manually
+modified schema needs review: `IF NOT EXISTS` does not reconcile schema drift.
+Drizzle owns `public.__drizzle_migrations`. Never edit applied SQL or use
+`push` in production. Rollbacks do not undo SQL, so keep changes compatible
+with the previous app and ship corrections as new migrations.
 
 ## Account sign-in
 
