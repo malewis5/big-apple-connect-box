@@ -90,7 +90,7 @@ export async function SiteHeader({ children, showNotice = true }: {
 export async function MarketingNavigation({ children }: { children?: ReactNode }) {
   const { header } = await getContent();
   return (
-    <nav className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 print:hidden">
+    <nav className="ml-auto flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2 print:hidden">
       {children}
       <TrackedLink
         href="/#partners"

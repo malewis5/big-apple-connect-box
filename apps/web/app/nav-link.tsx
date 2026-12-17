@@ -1,17 +1,18 @@
 "use client";
 
-import { Button } from "@ui-sdk/react/button";
-import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentProps } from "react";
+import { Link } from "./link";
+
+type NavLinkProps = Omit<ComponentProps<"a">, "href"> & { href: string; prefetch?: boolean };
 
 // A link that tells screen readers, and shows sighted visitors, when it
 // points at the page they are on.
-export function NavLink({ href, children, ...props }: ComponentProps<typeof NextLink> & { href: string }) {
+export function NavLink({ href, prefetch, children, ...props }: NavLinkProps) {
   const current = usePathname() === href;
   return (
-    <Button render={<NextLink href={href} aria-current={current ? "page" : undefined} {...props} />}>
+    <Link href={href} prefetch={prefetch} aria-current={current ? "page" : undefined} {...props}>
       {children}
-    </Button>
+    </Link>
   );
 }

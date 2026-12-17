@@ -43,16 +43,6 @@ body {
   }
 }
 
-/* The disclosure buttons can't run without JavaScript, so reveal the mounted
-   panels instead of leaving them content-hidden. */
-@media (scripting: none) {
-  [data-slot="accordion-panel"][hidden],
-  [data-slot="collapsible-panel"][hidden] {
-    display: block;
-    content-visibility: visible;
-  }
-}
-
 @layer base {
   /* White inside and ink outside: one ring stays visible on either surface. */
   :focus-visible {

@@ -35,5 +35,4 @@ export const BUTTON_DANGER_SOLID = "inline-flex min-h-11 cursor-pointer items-ce
 
 export const FIELD_INPUT_DARK = `${DARK_FOCUS} mt-2 block min-h-12 w-full min-w-0 rounded-xl border-2 border-transparent bg-white px-3.5 py-2.5 text-base text-ink placeholder:text-copy data-invalid:border-red-700`;
 export const FIELD_ERROR_DARK = "mt-2 block text-sm font-medium text-red-100";
-export const ALERT_ERROR = "rounded-xl bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-900 ring-1 ring-red-900/10";
 export const STATUS_NOTE = "rounded-2xl border border-ink/15 bg-mint/40 px-5 py-4 text-sm text-copy";

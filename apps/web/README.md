@@ -45,9 +45,8 @@ uses Next's `Link`, and a fragment or external URL uses a native anchor, so a
 fragment keeps the next Tab's starting point and off-site links never route
 client-side. `TrackedLink` (`app/tracked-link.tsx`), `NavLink`
 (`app/nav-link.tsx`) and `AccountLink` (`app/(marketing)/account-link.tsx`) keep
-their specialized roles on top of it. `globals.css` reveals mounted UI SDK
-disclosure panels under `@media (scripting: none)`, so accordion and collapsible
-content stays reachable with JavaScript off.
+their specialized roles on top of it. Disclosure panels render natively before
+hydration, so their content stays reachable with JavaScript off.
 
 ## Account sign-in
 
