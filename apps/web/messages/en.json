@@ -424,7 +424,7 @@
           "title": "What stays on the box",
           "paragraphs": {
             "p1": "Every minute, the box checks whether it can reach your router, Cloudflare and Google. It uses your network’s address lookup service (DNS) to look up cloudflare.com and google.com.",
-            "p2": "The box saves detailed results in monthly files. They can include your public IP address, router and DNS server addresses, and information about the test server. The box leaves those details, M-Lab test IDs and error messages out of project uploads.",
+            "p2": "The box saves detailed results in monthly files. They can include your public IP address, router and DNS server addresses, and information about the test server. The box keeps those details, M-Lab test IDs and error messages out of project uploads. It also keeps its own temperature, memory and power readings, traffic totals and detailed speed test samples on the box.",
             "p3": "The box normally keeps about a year of results. Cleanup protects the 13 newest monthly files and skips deletion if the clock hasn’t synced. Some files can stay longer."
           }
         },
@@ -432,7 +432,7 @@
           "title": "What the project receives",
           "paragraphs": {
             "p1": "If uploads are on, the box checks in about every 5 minutes over an encrypted connection. It can send earlier results when service returns. We keep uploaded records until someone deletes them.",
-            "p2": "We record test times, targets, successes, failures and response times. We also record download and upload speeds and the percentage of download data sent again. The box reports the type and speed of its connection to your router.",
+            "p2": "We record when each check ran, what it tested, whether it worked and how long it took. This includes individual replies, timeouts, error categories and how many addresses a lookup returned. We record download and upload speeds, the percentage of download data sent again and response times before, during and after speed tests. The box reports its connection type and speed, cable status, network error counts and whether it found an address and a route to the internet.",
             "p3": "We record the software version, time since restart and whether the clock has synced. A new ID marks each restart. We record the last check-in and group results under a random box ID instead of your name or apartment number.",
             "p4": "Your housing development and internet provider may appear alongside that ID. These records aren’t anonymous. Our web host sees the public IP address and request time even though the measurement records omit the address."
           }
@@ -541,8 +541,11 @@
     "metrics": {
       "download": "Download",
       "upload": "Upload",
-      "outages": "Estimated interruption time",
-      "note": "Speeds show the median (middle value) of successful tests, not your speed right now. Gaps between checks can hide interruptions.",
+      "outages": "Internet and DNS interruptions",
+      "connectivity": "Box connectivity",
+      "checks": "Online in {online} of {measured} checks",
+      "unverified": "No verified checks",
+      "note": "Speeds show the median (middle value) of successful tests. Box connectivity includes checks when the box had no wired connection or no route to the internet. It excludes missed checks and doesn’t measure your provider’s uptime.",
       "mbps": "Mbps",
       "noData": "—",
       "noDataSpoken": "No data",
@@ -561,12 +564,15 @@
     },
     "outages": {
       "title": "Failed and missed checks",
-      "note": "The total counts failed internet checks and website name lookups, not router issues or missed checks. Times are estimates. A missed or isolated check can show 0 s when the duration is unknown. Checks can’t confirm the cause.",
+      "note": "Interruption time counts failed internet checks and website name lookups. It excludes local connection problems, router issues and missed checks. Times are estimates. Gaps can hide interruptions, and an isolated check can show 0 s when its duration is unknown. Checks can’t confirm the cause.",
       "empty": "No problems recorded in these checks.",
       "unsyncedTime": "Time unknown",
       "ispOutage": "No reply to internet checks",
       "dnsOutage": "Website name lookup failed",
       "routerUnreachable": "No reply from the router",
+      "linkDown": "Ethernet connection down",
+      "noRoute": "The box had no route to the internet",
+      "sendUnreachable": "The box couldn’t send any internet checks",
       "pingError": "Missed check"
     },
     "scans": {

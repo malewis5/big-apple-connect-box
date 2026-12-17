@@ -8,6 +8,7 @@ import {
 } from "./handlers.ts";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
 import { hashToken } from "./model.ts";
+import { round, scan } from "./wire-fixture.ts";
 import { MAX_BODY_BYTES } from "./validate.ts";
 
 function jsonReq(
@@ -114,15 +115,10 @@ describe("Measurements HTTP handlers", () => {
         "http://localhost/api/v1/ingest",
         "POST",
         {
-          scans: [
-            {
-              started_at: "2026-12-10T14:55:00.000Z",
-              completed_at: "2026-12-10T14:55:20.000Z",
-              version: "0.2.3",
-              passed: false,
-              error: "lookup failed on 192.168.1.1:53",
-            },
-          ],
+          schema: 1,
+          app_version: "dev",
+          rounds: [round],
+          scans: [{ ...scan, error: "local-only detail" }],
         },
         { Authorization: `Bearer ${INGEST_TOKEN}` },
       ),
@@ -135,7 +131,7 @@ describe("Measurements HTTP handlers", () => {
       jsonReq(
         "http://localhost/api/v1/ingest",
         "POST",
-        { app_version: "0.2.3" },
+        { schema: 1, app_version: "0.2.3" },
         { Authorization: `Bearer ${INGEST_TOKEN}` },
       ),
       ctx,
@@ -143,8 +139,32 @@ describe("Measurements HTTP handlers", () => {
     assert.equal(okIngest.status, 200);
     assert.deepEqual(await okIngest.json(), {
       box_id: "bac_7k4m9p2x",
-      accepted: { scans: 0, pings: 0, dns_lookups: 0 },
+      schema: 1,
+      accepted: { scans: 0, rounds: 0 },
     });
+
+    for (const count of [1, 0]) {
+      const response = await handleIngest(
+        jsonReq(
+          "http://localhost/api/v1/ingest",
+          "POST",
+          {
+            schema: 1,
+            app_version: "dev",
+            rounds: [round],
+            scans: [scan],
+          },
+          { Authorization: `Bearer ${INGEST_TOKEN}` },
+        ),
+        ctx,
+      );
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        box_id: "bac_7k4m9p2x",
+        schema: 1,
+        accepted: { rounds: count, scans: count },
+      });
+    }
 
     // 8. Resident view -> 200 with no-store
     const view = await handleGetBoxView(
@@ -157,6 +177,9 @@ describe("Measurements HTTP handlers", () => {
     const viewBody = await view.json();
     assert.equal(viewBody.status, "online");
     assert.equal(viewBody.window_days, 14);
+    assert.equal(viewBody.reachability.total_rounds, 1);
+    assert.equal(viewBody.scans.length, 1);
+    assert.equal("network" in viewBody.scans[0], false);
     assert.equal(viewBody.development, "Queensbridge Houses");
 
     // 9. Invalid days query -> 400

@@ -31,10 +31,13 @@ func TestSelfContainedBoundary(t *testing.T) {
 	// OS filesystem paths the program is allowed to reference directly.
 	allowedOSPaths := map[string]bool{
 		"/etc/resolv.conf":                      true,
+		"/proc/loadavg":                         true,
+		"/proc/meminfo":                         true,
 		"/proc/net/route":                       true,
 		"/proc/sys/kernel/random/boot_id":       true,
 		"/proc/uptime":                          true,
 		"/run/systemd/timesync/synchronized":    true,
+		"/sys/class/hwmon/":                     true,
 		"/sys/class/net/":                       true,
 		"/sys/class/thermal/thermal_zone0/temp": true,
 	}
@@ -72,7 +75,17 @@ func TestSelfContainedBoundary(t *testing.T) {
 			t.Fatalf("parse %s: %v", name, err)
 		}
 
+		// Only typed errno constants may be referenced from syscall; no raw
+		// syscalls or process execution are permitted.
+		allowedSyscallSymbols := map[string]bool{
+			"ENETUNREACH":  true,
+			"EHOSTUNREACH": true,
+			"EACCES":       true,
+			"EPERM":        true,
+		}
+
 		osAliases := map[string]bool{}
+		syscallAliases := map[string]bool{}
 		for _, imp := range file.Imports {
 			pkg, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
@@ -84,8 +97,18 @@ func TestSelfContainedBoundary(t *testing.T) {
 			switch {
 			case pkg == "C":
 				t.Errorf("%s: cgo import %q is not allowed (keep the box a pure-Go static binary)", name, pkg)
-			case pkg == "os/exec" || pkg == "syscall" || pkg == "golang.org/x/sys/unix":
+			case pkg == "os/exec" || pkg == "golang.org/x/sys/unix":
 				t.Errorf("%s: import %q is not allowed (keep the box self-contained)", name, pkg)
+			case pkg == "syscall":
+				alias := "syscall"
+				if imp.Name != nil {
+					alias = imp.Name.Name
+				}
+				if alias == "_" || alias == "." {
+					t.Errorf("%s: blank/dot import of %q is not allowed", name, pkg)
+				} else {
+					syscallAliases[alias] = true
+				}
 			case pkg == modulePath || strings.HasPrefix(pkg, modulePath+"/"):
 				// This module's own packages are checked as files above.
 			case pkg == "os":
@@ -111,6 +134,9 @@ func TestSelfContainedBoundary(t *testing.T) {
 				if id, ok := node.X.(*ast.Ident); ok {
 					if osAliases[id.Name] && node.Sel.Name == "StartProcess" {
 						t.Errorf("%s:%d: %s.StartProcess is not allowed", name, fset.Position(node.Pos()).Line, id.Name)
+					}
+					if syscallAliases[id.Name] && !allowedSyscallSymbols[node.Sel.Name] {
+						t.Errorf("%s:%d: %s.%s is not allowed (only allowlisted errno constants may be used from syscall)", name, fset.Position(node.Pos()).Line, id.Name, node.Sel.Name)
 					}
 				}
 			case *ast.BasicLit:

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS boxes (
   view_token_hash   TEXT        NOT NULL UNIQUE,
   development       TEXT,
   isp               TEXT,
-  app_version       TEXT,
+  app_version       TEXT CHECK (app_version ~ '^(dev|[0-9a-f]{12}([+]dirty)?|v?[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6})$'),
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_seen_at      TIMESTAMPTZ,
   CONSTRAINT boxes_box_id_format CHECK (box_id ~ '^[A-Za-z0-9_-]{4,64}$'),
@@ -28,59 +28,107 @@ CREATE TABLE IF NOT EXISTS boxes (
   CONSTRAINT boxes_isp_format CHECK (isp IS NULL OR isp ~ '^[a-z0-9_-]{1,32}$')
 );
 
+CREATE TABLE IF NOT EXISTS rounds (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  box_id text NOT NULL REFERENCES boxes ON DELETE CASCADE,
+  boot_id uuid NOT NULL,
+  uptime_us bigint NOT NULL CHECK (uptime_us >= 0),
+  at timestamptz NOT NULL,
+  clock_synchronized boolean NOT NULL,
+  version text NOT NULL CHECK (version ~ '^(dev|[0-9a-f]{12}([+]dirty)?|v?[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6})$'),
+  duration_us bigint NOT NULL CHECK (duration_us >= 0),
+  probe_count integer NOT NULL CHECK (probe_count BETWEEN 1 AND 32),
+  probe_interval_us bigint NOT NULL CHECK (probe_interval_us >= 0),
+  probe_timeout_us bigint NOT NULL CHECK (probe_timeout_us >= 0),
+  UNIQUE (box_id, boot_id, uptime_us)
+);
+CREATE INDEX IF NOT EXISTS rounds_box_at_idx ON rounds (box_id, at);
+CREATE INDEX IF NOT EXISTS rounds_unsynced_idx ON rounds (box_id, boot_id) WHERE NOT clock_synchronized;
+
 CREATE TABLE IF NOT EXISTS scans (
-  box_id                  TEXT             NOT NULL REFERENCES boxes(box_id) ON DELETE CASCADE,
-  started_at              TIMESTAMPTZ      NOT NULL,
-  completed_at            TIMESTAMPTZ      NOT NULL,
-  version                 TEXT             NOT NULL,
-  passed                  BOOLEAN          NOT NULL,
-  download_throughput     DOUBLE PRECISION,
-  download_latency        DOUBLE PRECISION,
-  download_retransmission DOUBLE PRECISION,
-  upload_throughput       DOUBLE PRECISION,
-  upload_latency          DOUBLE PRECISION,
-  link_type               TEXT             CHECK (link_type IS NULL OR link_type IN ('ethernet', 'wifi', 'other')),
-  link_speed_mbps         INTEGER          CHECK (link_speed_mbps IS NULL OR (link_speed_mbps >= 0 AND link_speed_mbps <= 1000000)),
-  PRIMARY KEY (box_id, started_at)
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  box_id text NOT NULL REFERENCES boxes ON DELETE CASCADE,
+  boot_id uuid NOT NULL,
+  uptime_us bigint NOT NULL CHECK (uptime_us >= 0),
+  started_at timestamptz NOT NULL,
+  completed_at timestamptz NOT NULL,
+  clock_synchronized boolean NOT NULL,
+  version text NOT NULL CHECK (version ~ '^(dev|[0-9a-f]{12}([+]dirty)?|v?[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6})$'),
+  duration_us bigint NOT NULL CHECK (duration_us >= 0),
+  passed boolean NOT NULL,
+  download_throughput double precision,
+  download_latency double precision,
+  download_retransmission double precision,
+  upload_throughput double precision,
+  upload_latency double precision,
+  link_type text CHECK (link_type IN ('ethernet','wifi','other')),
+  link_speed_mbps integer CHECK (link_speed_mbps BETWEEN 0 AND 1000000),
+  UNIQUE (box_id, boot_id, uptime_us)
+);
+CREATE INDEX IF NOT EXISTS scans_box_at_idx ON scans (box_id, started_at);
+
+-- A packet belongs to exactly one parent. Scan packets never vote in a round.
+CREATE TABLE IF NOT EXISTS probes (
+  round_id bigint REFERENCES rounds ON DELETE CASCADE,
+  scan_id bigint REFERENCES scans ON DELETE CASCADE,
+  phase text CHECK (phase IN ('before','download','between','upload','after')),
+  target text NOT NULL CHECK (target IN ('router','1.1.1.1','8.8.8.8')),
+  seq integer NOT NULL CHECK (seq BETWEEN 1 AND 600),
+  offset_us bigint NOT NULL CHECK (offset_us >= 0),
+  outcome text NOT NULL CHECK (outcome IN ('reply','timeout','send_error','socket_error','unknown')),
+  error text CHECK (error IN ('network_unreachable','host_unreachable','permission','other')),
+  rtt_us bigint CHECK (rtt_us IS NULL OR (rtt_us >= 0 AND outcome = 'reply')),
+  CHECK (num_nonnulls(round_id, scan_id) = 1),
+  CHECK ((scan_id IS NULL) = (phase IS NULL)),
+  UNIQUE (round_id, target, seq),
+  UNIQUE (scan_id, target, seq)
 );
 
-CREATE TABLE IF NOT EXISTS pings (
-  box_id             TEXT             NOT NULL REFERENCES boxes(box_id) ON DELETE CASCADE,
-  at                 TIMESTAMPTZ      NOT NULL,
-  clock_synchronized BOOLEAN          NOT NULL,
-  boot_id            TEXT             NOT NULL,
-  uptime             DOUBLE PRECISION NOT NULL,
-  version            TEXT             NOT NULL,
-  target             TEXT             NOT NULL CHECK (target IN ('router', '1.1.1.1', '8.8.8.8')),
-  received           BOOLEAN          NOT NULL,
-  rtt_ms             DOUBLE PRECISION,
-  ran                BOOLEAN          NOT NULL,
-  PRIMARY KEY (box_id, boot_id, uptime, target)
+CREATE TABLE IF NOT EXISTS lookups (
+  round_id bigint NOT NULL REFERENCES rounds ON DELETE CASCADE,
+  ordinal integer NOT NULL CHECK (ordinal BETWEEN 1 AND 8),
+  name text NOT NULL CHECK (name IN ('cloudflare.com','google.com')),
+  offset_us bigint NOT NULL CHECK (offset_us >= 0),
+  duration_us bigint NOT NULL CHECK (duration_us >= 0),
+  outcome text NOT NULL CHECK (outcome IN ('resolved','no_addresses','not_found','timeout','temporary','error','unknown')),
+  address_count bigint CHECK (address_count >= 0),
+  PRIMARY KEY (round_id, ordinal)
 );
 
-CREATE INDEX IF NOT EXISTS pings_box_at_idx
-  ON pings (box_id, at DESC);
-
-CREATE INDEX IF NOT EXISTS pings_box_unsynced_boot_idx
-  ON pings (box_id, boot_id)
-  WHERE NOT clock_synchronized;
-
-CREATE TABLE IF NOT EXISTS dns_lookups (
-  box_id             TEXT             NOT NULL REFERENCES boxes(box_id) ON DELETE CASCADE,
-  at                 TIMESTAMPTZ      NOT NULL,
-  clock_synchronized BOOLEAN          NOT NULL,
-  boot_id            TEXT             NOT NULL,
-  uptime             DOUBLE PRECISION NOT NULL,
-  version            TEXT             NOT NULL,
-  name               TEXT             NOT NULL CHECK (name IN ('cloudflare.com', 'google.com')),
-  resolved           BOOLEAN          NOT NULL,
-  rtt_ms             DOUBLE PRECISION,
-  PRIMARY KEY (box_id, boot_id, uptime, name)
+CREATE TABLE IF NOT EXISTS scan_phases (
+  scan_id bigint NOT NULL REFERENCES scans ON DELETE CASCADE,
+  direction text NOT NULL CHECK (direction IN ('download','upload')),
+  outcome text NOT NULL CHECK (outcome IN ('complete','short','start_error','not_started','unknown')),
+  start_offset_us bigint NOT NULL CHECK (start_offset_us >= 0),
+  setup_end_offset_us bigint CHECK (setup_end_offset_us >= start_offset_us),
+  end_offset_us bigint CHECK (end_offset_us >= coalesce(setup_end_offset_us, start_offset_us)),
+  elapsed_us bigint CHECK (elapsed_us >= 0),
+  sample_count bigint NOT NULL CHECK (sample_count >= 0),
+  truncated boolean NOT NULL,
+  PRIMARY KEY (scan_id, direction)
 );
 
-CREATE INDEX IF NOT EXISTS dns_lookups_box_at_idx
-  ON dns_lookups (box_id, at DESC);
-
-CREATE INDEX IF NOT EXISTS dns_lookups_box_unsynced_boot_idx
-  ON dns_lookups (box_id, boot_id)
-  WHERE NOT clock_synchronized;
+CREATE TABLE IF NOT EXISTS network_readings (
+  round_id bigint UNIQUE REFERENCES rounds ON DELETE CASCADE,
+  scan_id bigint UNIQUE REFERENCES scans ON DELETE CASCADE,
+  CHECK (num_nonnulls(round_id, scan_id) = 1),
+  offset_us bigint NOT NULL CHECK (offset_us >= 0),
+  interface_status text NOT NULL CHECK (interface_status IN ('ok','absent','unavailable','read_error','ambiguous')),
+  link_status text NOT NULL CHECK (link_status IN ('ok','absent','unavailable','read_error','ambiguous')),
+  carrier boolean,
+  oper_state text CHECK (oper_state IN ('up','down','dormant','lowerlayerdown','notpresent','testing','unknown')),
+  speed_mbps integer CHECK (speed_mbps BETWEEN 0 AND 1000000),
+  duplex text CHECK (duplex IN ('full','half','unknown')),
+  carrier_changes bigint,
+  mtu bigint,
+  counters_status text NOT NULL CHECK (counters_status IN ('ok','absent','unavailable','read_error','ambiguous')),
+  rx_errors bigint,
+  tx_errors bigint,
+  rx_dropped bigint,
+  tx_dropped bigint,
+  rx_crc_errors bigint,
+  address_status text NOT NULL CHECK (address_status IN ('ok','absent','unavailable','read_error','ambiguous')),
+  route_status text NOT NULL CHECK (route_status IN ('ok','absent','unavailable','read_error','ambiguous')),
+  route_on_wired boolean,
+  has_gateway boolean
+);

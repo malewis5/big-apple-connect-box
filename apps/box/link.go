@@ -1,17 +1,17 @@
 package main
 
 import (
-	"encoding/binary"
-	"net/netip"
+	"errors"
+	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// The kernel's table of IPv4 routes, one to a line.
-const routePath = "/proc/net/route"
+const sysClassNetPath = "/sys/class/net/"
 
 // Link describes how the box is connected to the router on its default route:
-// the interface name, whether it is wired Ethernet or Wi-Fi, and the link's
+// the interface name, whether it is known to be wired Ethernet, and the link's
 // negotiated speed in Mbit/s when the kernel reports one.
 //
 // Any field the kernel does not report is nil, so an unknown value is never
@@ -22,71 +22,18 @@ type Link struct {
 	SpeedMbps *int
 }
 
-// readLink inspects the box's default route and its /sys/class/net files to
-// find how the box reaches the router.
-func readLink(h host) Link {
-	_, iface := defaultRoute(h)
-	if iface == "" {
+// scanLink describes the default route at the same instant as the scan's
+// network snapshot. Never attribute the wired speed to an alternate route.
+func scanLink(n NetworkState) Link {
+	if n.RouteStatus != ReadOK || n.RouteInterface == nil {
 		return Link{}
 	}
-	link := Link{Interface: text(iface)}
-	device := "/sys/class/net/" + iface
-
-	if uevent, err := h.ReadFile(device + "/uevent"); err == nil {
-		devtype := parseDevtype(uevent)
-		if devtype == "wlan" {
-			devtype = "wifi"
-		}
-		link.Type = text(devtype)
-	}
-
-	// On Linux, a wired Ethernet interface has no DEVTYPE in uevent and
-	// exposes its negotiated rate in Mbit/s in /sys/class/net/<iface>/speed
-	// (or -1 when the link speed is unknown/down).
-	if rawSpeed, err := h.ReadFile(device + "/speed"); err == nil {
-		if link.Type == nil {
-			link.Type = text("ethernet")
-		}
-		if mbps, err := strconv.Atoi(strings.TrimSpace(rawSpeed)); err == nil && mbps > 0 {
-			link.SpeedMbps = &mbps
-		}
+	link := Link{Interface: n.RouteInterface}
+	if n.RouteOnWired != nil && *n.RouteOnWired {
+		link.Type = text("ethernet")
+		link.SpeedMbps = n.SpeedMbps
 	}
 	return link
-}
-
-// defaultRoute reads the box's default route from the kernel's routing
-// table, whose addresses are hex in the box's own byte order:
-//
-//	Iface  Destination  Gateway   Flags  RefCnt  Use  Metric  Mask      ...
-//	eth0   00000000     0100A8C0  0003   0       0    100     00000000  ...
-//
-// The default route is the one to every address: Destination and Mask are
-// both zero. With several, the kernel uses the lowest Metric. A route that
-// only turns packets away has "*" for its interface, and is passed over.
-// router is "" when the route has no gateway, which the kernel prints as
-// zero. Both are "" when there is no default route or the table can't be
-// read.
-func defaultRoute(h host) (router, iface string) {
-	table, _ := h.ReadFile(routePath)
-	var lowest int // the metric of the route chosen so far
-	for line := range strings.SplitSeq(table, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 8 || f[0] == "*" || f[1] != "00000000" || f[7] != "00000000" {
-			continue
-		}
-		gateway, err1 := strconv.ParseUint(f[2], 16, 32)
-		metric, err2 := strconv.Atoi(f[6])
-		if err1 != nil || err2 != nil || iface != "" && metric >= lowest {
-			continue
-		}
-		lowest, iface, router = metric, f[0], ""
-		if gateway != 0 {
-			var address [4]byte
-			binary.NativeEndian.PutUint32(address[:], uint32(gateway))
-			router = netip.AddrFrom4(address).String()
-		}
-	}
-	return router, iface
 }
 
 // parseDevtype reads DEVTYPE=... from a Linux /sys/class/net/<iface>/uevent file.
@@ -97,4 +44,233 @@ func parseDevtype(uevent string) string {
 		}
 	}
 	return ""
+}
+
+// findWiredInterface scans /sys/class/net for physical wired Ethernet
+// interfaces without consulting the routing table. A candidate must have ARP
+// type 1 (Ethernet), a backing /device/uevent (excluding virtual interfaces),
+// no DEVTYPE in uevent (excluding wlan, wwan, bridge, vlan, etc.), and no
+// wireless sysfs directory.
+func findWiredInterface(h host) (ReadStatus, string) {
+	names, err := readDirNames(h, sysClassNetPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return ReadUnavailable, ""
+		}
+		return ReadError, ""
+	}
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+
+	var candidates []string
+	var readErr bool
+	for _, name := range sorted {
+		if name == "" || name == "lo" || strings.Contains(name, "/") || name == "." || name == ".." {
+			continue
+		}
+		dev := sysClassNetPath + name
+
+		rawType, err := h.ReadFile(dev + "/type")
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				readErr = true
+			}
+			continue
+		}
+		if strings.TrimSpace(rawType) != "1" {
+			continue
+		}
+
+		// Physical interfaces have a backing device entry in sysfs; virtual
+		// interfaces (bridges, veth, docker, dummy, tun) do not.
+		if _, err := h.ReadFile(dev + "/device/uevent"); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				readErr = true
+			}
+			continue
+		}
+
+		uevent, err := h.ReadFile(dev + "/uevent")
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				readErr = true
+			}
+			continue
+		}
+		if parseDevtype(uevent) != "" {
+			continue
+		}
+
+		if _, err := readDirNames(h, dev+"/wireless"); err == nil {
+			continue
+		}
+
+		candidates = append(candidates, name)
+	}
+
+	switch len(candidates) {
+	case 1:
+		return ReadOK, candidates[0]
+	case 0:
+		if readErr {
+			return ReadError, ""
+		}
+		return ReadAbsent, ""
+	default:
+		return ReadAmbiguous, ""
+	}
+}
+
+func readWiredLink(h host, iface string, ns *NetworkState) {
+	dev := sysClassNetPath + iface
+	var anyOK, anyNonNotExistErr bool
+	recordErr := func(err error) {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			anyNonNotExistErr = true
+		}
+	}
+
+	if raw, err := h.ReadFile(dev + "/carrier"); err == nil {
+		switch strings.TrimSpace(raw) {
+		case "0":
+			ns.Carrier = new(false)
+			anyOK = true
+		case "1":
+			ns.Carrier = new(true)
+			anyOK = true
+		default:
+			anyNonNotExistErr = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	if raw, err := h.ReadFile(dev + "/operstate"); err == nil {
+		if state := normalizeOperState(raw); state != "" {
+			ns.OperState = text(state)
+			anyOK = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	if raw, err := h.ReadFile(dev + "/speed"); err == nil {
+		if mbps, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+			anyOK = true
+			if mbps > 0 {
+				ns.SpeedMbps = new(mbps)
+			}
+		} else {
+			anyNonNotExistErr = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	if raw, err := h.ReadFile(dev + "/duplex"); err == nil {
+		if d := normalizeDuplex(raw); d != "" {
+			ns.Duplex = text(d)
+			anyOK = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	if raw, err := h.ReadFile(dev + "/carrier_changes"); err == nil {
+		if v, err := parseNonNegInt64(raw); err == nil {
+			ns.CarrierChanges = new(v)
+			anyOK = true
+		} else {
+			anyNonNotExistErr = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	if raw, err := h.ReadFile(dev + "/mtu"); err == nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && v > 0 {
+			ns.MTU = new(v)
+			anyOK = true
+		} else {
+			anyNonNotExistErr = true
+		}
+	} else {
+		recordErr(err)
+	}
+
+	switch {
+	case anyOK:
+		ns.LinkStatus = ReadOK
+	case anyNonNotExistErr:
+		ns.LinkStatus = ReadError
+	default:
+		ns.LinkStatus = ReadUnavailable
+	}
+}
+
+func readWiredCounters(h host, iface string, ns *NetworkState) {
+	base := sysClassNetPath + iface + "/statistics/"
+	fields := []struct {
+		file string
+		dst  **int64
+	}{
+		{"rx_errors", &ns.RxErrors},
+		{"tx_errors", &ns.TxErrors},
+		{"rx_dropped", &ns.RxDropped},
+		{"tx_dropped", &ns.TxDropped},
+		{"rx_crc_errors", &ns.RxCRCErrors},
+		{"rx_bytes", &ns.RxBytes},
+		{"tx_bytes", &ns.TxBytes},
+		{"rx_packets", &ns.RxPackets},
+		{"tx_packets", &ns.TxPackets},
+	}
+
+	var anyOK, anyNonNotExistErr bool
+	for _, f := range fields {
+		raw, err := h.ReadFile(base + f.file)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				anyNonNotExistErr = true
+			}
+			continue
+		}
+		v, err := parseNonNegInt64(raw)
+		if err != nil {
+			anyNonNotExistErr = true
+			continue
+		}
+		*f.dst = new(v)
+		anyOK = true
+	}
+
+	switch {
+	case anyOK:
+		ns.CountersStatus = ReadOK
+	case anyNonNotExistErr:
+		ns.CountersStatus = ReadError
+	default:
+		ns.CountersStatus = ReadUnavailable
+	}
+}
+
+func normalizeOperState(raw string) string {
+	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
+	case "":
+		return ""
+	case "up", "down", "dormant", "lowerlayerdown", "notpresent", "testing", "unknown":
+		return s
+	default:
+		return "unknown"
+	}
+}
+
+func normalizeDuplex(raw string) string {
+	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
+	case "":
+		return ""
+	case "full", "half", "unknown":
+		return s
+	default:
+		return "unknown"
+	}
 }

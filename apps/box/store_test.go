@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,81 +41,6 @@ func writeFiles(t *testing.T, dir string, data []byte, mode os.FileMode, names .
 	t.Helper()
 	for _, name := range names {
 		must(t, os.WriteFile(filepath.Join(dir, name), data, mode))
-	}
-}
-
-// Every column is read back, each with a different value, so a column saved
-// under the wrong name shows up.
-func TestSave(t *testing.T) {
-	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
-
-	// A time outside UTC is stored as UTC.
-	started := time.Date(2026, 11, 19, 10, 4, 5, 123_000_000, time.FixedZone("EST", -5*60*60))
-	passed := Scan{
-		StartedAt:              started,
-		CompletedAt:            started.Add(21 * time.Second),
-		Version:                "5d607fc5af54",
-		Passed:                 true,
-		ServerFQDN:             text("ndt-mlab1-lga05.mlab-oti.measurement-lab.org"),
-		ServerIP:               text("198.51.100.7"),
-		ClientIP:               text("203.0.113.5"),
-		DownloadUUID:           text("dl-uuid"),
-		DownloadThroughput:     new(93.5),
-		DownloadLatency:        new(12.5),
-		DownloadRetransmission: new(0.25),
-		UploadUUID:             text("ul-uuid"),
-		UploadThroughput:       new(21.25),
-		UploadLatency:          new(15.75),
-		Interface:              text("eth0"),
-		Type:                   text("ethernet"),
-		SpeedMbps:              new(1000),
-	}
-	failed := Scan{
-		StartedAt:   started,
-		CompletedAt: started,
-		Version:     "5d607fc5af54+dirty",
-		Error:       "download: no route to host\nupload: no route to host",
-	}
-	for _, scan := range []Scan{passed, failed} {
-		_, err := save(db, scan)
-		must(t, err)
-	}
-
-	want := [][]any{
-		{
-			int64(1), "2026-11-19T15:04:05.123Z", "2026-11-19T15:04:26.123Z",
-			"5d607fc5af54", int64(1), nil, // a scan that passed has no error
-			"ndt-mlab1-lga05.mlab-oti.measurement-lab.org", "198.51.100.7", "203.0.113.5",
-			"dl-uuid", 93.5, 12.5, 0.25,
-			"ul-uuid", 21.25, 15.75,
-			"eth0", "ethernet", int64(1000),
-		},
-		// A failed scan is still saved, with why it failed, and NULL where
-		// M-Lab returned nothing.
-		{
-			int64(2), "2026-11-19T15:04:05.123Z", "2026-11-19T15:04:05.123Z",
-			"5d607fc5af54+dirty", int64(0), "download: no route to host\nupload: no route to host",
-			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-			nil, nil, nil,
-		},
-	}
-	if got := readScans(t, db); !reflect.DeepEqual(got, want) {
-		t.Errorf("scans:\n got  %v\n want %v", got, want)
-	}
-}
-
-// Opening an existing database keeps its scans.
-func TestOpenExisting(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scans.db")
-	for i := range 2 {
-		db, err := openDB(path)
-		must(t, err)
-		_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
-		must(t, err)
-		if n := len(readScans(t, db)); n != i+1 {
-			t.Errorf("open %d: %d scans, want %d", i+1, n, i+1)
-		}
-		db.Close()
 	}
 }
 
@@ -158,35 +82,50 @@ func readRows(t *testing.T, db *sql.DB, query string) [][]any {
 	return scans
 }
 
-// Every column of a round is read back as it was saved: a reply as its
-// round-trip time, and a ping with no reply as what ping printed.
-func TestSavePings(t *testing.T) {
-	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
-
-	// A time outside UTC is stored as UTC.
-	round := Ping{
-		At:                time.Date(2026, 11, 20, 10, 41, 0, 12_000_000, time.FixedZone("EST", -5*60*60)),
-		ClockSynchronized: true,
-		BootID:            "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578",
-		Uptime:            57630.62,
-		Version:           "cc63008199f7",
+// Opening an existing database keeps its scans.
+func TestOpenExisting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	for i := range 2 {
+		db, err := openDB(path)
+		must(t, err)
+		_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
+		must(t, err)
+		if n := len(readScans(t, db)); n != i+1 {
+			t.Errorf("open %d: %d scans, want %d", i+1, n, i+1)
+		}
+		db.Close()
 	}
-	router, internet := round, round
-	router.Target, router.Received, router.RTT = "192.168.0.1", 1, new(0.283)
-	internet.Target, internet.Output = "1.1.1.1", "1 packets transmitted, 0 received, 100% packet loss, time 0ms"
-	// A later round, before the clock was set.
-	unset := Ping{At: round.At.Add(time.Minute), BootID: "7c1e", Uptime: 48.25, Version: "cc63008199f7", Target: "8.8.8.8", Output: "ping: connect: Network is unreachable"}
+}
 
-	must(t, saveRound(db, []Ping{router, internet}, nil))
-	must(t, saveRound(db, []Ping{unset}, nil))
+// A database from before rounds were stored whole is refused, by a save
+// and by the check before a measurement, and nothing in it is changed.
+func TestEarlierSchemaIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	path := monthlyPath(dir, at)
+	old, err := sql.Open("sqlite", path)
+	must(t, err)
+	_, err = old.Exec(`
+		CREATE TABLE pings (id INTEGER PRIMARY KEY, at TEXT NOT NULL, target TEXT NOT NULL, received INTEGER NOT NULL) STRICT;
+		INSERT INTO pings (at, target, received) VALUES ('2026-12-10T14:00:00.000Z', '1.1.1.1', 1);`)
+	must(t, err)
+	must(t, old.Close())
 
-	want := [][]any{
-		{int64(1), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "192.168.0.1", int64(1), 0.283, nil},
-		{int64(2), "2026-11-20T15:41:00.012Z", int64(1), "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578", 57630.62, "cc63008199f7", "1.1.1.1", int64(0), nil, "1 packets transmitted, 0 received, 100% packet loss, time 0ms"},
-		{int64(3), "2026-11-20T15:42:00.012Z", int64(0), "7c1e", 48.25, "cc63008199f7", "8.8.8.8", int64(0), nil, "ping: connect: Network is unreachable"},
+	if _, err := openDB(path); !errors.Is(err, errEarlierSchema) {
+		t.Fatalf("open: %v, want %v", err, errEarlierSchema)
 	}
-	if got := readRows(t, db, `SELECT * FROM pings ORDER BY id`); !reflect.DeepEqual(got, want) {
-		t.Errorf("pings:\n got  %v\n want %v", got, want)
+	if _, err := checkDatabase(dir, at, true); !errors.Is(err, errEarlierSchema) {
+		t.Fatalf("check: %v, want %v", err, errEarlierSchema)
+	}
+	old, err = sql.Open("sqlite", path)
+	must(t, err)
+	defer old.Close()
+	want := [][]any{{"pings"}}
+	if got := readRows(t, old, `SELECT name FROM sqlite_schema WHERE type = 'table'`); !reflect.DeepEqual(got, want) {
+		t.Errorf("tables after refusal: %v, want %v", got, want)
+	}
+	if got := readRows(t, old, `SELECT count(*) FROM pings`); !reflect.DeepEqual(got, [][]any{{int64(1)}}) {
+		t.Errorf("earlier pings: %v, want the one row", got)
 	}
 }
 
@@ -201,13 +140,14 @@ func TestSaveWhileBusy(t *testing.T) {
 		name string
 		save func() error
 	}{
-		{"a scan", func() error { _, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()}); return err }},
-		{"a round of pings", func() error { return saveRound(db, []Ping{{At: time.Now(), Target: "1.1.1.1"}}, nil) }},
+		{"a scan", func() error { _, err := save(db, fullScan()); return err }},
+		{"a round of pings", func() error { return saveRound(db, fullRound()) }},
 	} {
 		// The other program is partway through saving.
 		busy, err := other.Begin()
 		must(t, err)
-		_, err = busy.Exec(`INSERT INTO pings (at, clock_synchronized, boot_id, uptime, version, target, received) VALUES ('', 0, '', 0.0, '', 'other', 0)`)
+		_, err = busy.Exec(`INSERT INTO rounds (at, clock_synchronized, boot_id, uptime_us, version, duration_us, probe_count, probe_interval_us, probe_timeout_us)
+			VALUES ('', 0, 'other', 0, '', 0, 0, 0, 0)`)
 		must(t, err)
 		released := make(chan error, 1)
 		go func() {
@@ -220,32 +160,111 @@ func TestSaveWhileBusy(t *testing.T) {
 		}
 		must(t, <-released)
 	}
-	if scans, pings := len(readScans(t, db)), len(readRows(t, db, `SELECT id FROM pings WHERE target <> 'other'`)); scans != 1 || pings != 1 {
-		t.Errorf("%d scans and %d pings saved, want 1 of each", scans, pings)
+	if scans, rounds := len(readScans(t, db)), len(readRows(t, db, `SELECT id FROM rounds WHERE boot_id <> 'other'`)); scans != 1 || rounds != 1 {
+		t.Errorf("%d scans and %d rounds saved, want 1 of each", scans, rounds)
 	}
 }
 
+// count returns how many rows each table holds, in the order given.
+func count(t *testing.T, db *sql.DB, tables ...string) []int {
+	t.Helper()
+	var counts []int
+	for _, table := range tables {
+		var n int
+		must(t, db.QueryRow(`SELECT count(*) FROM `+table).Scan(&n))
+		counts = append(counts, n)
+	}
+	return counts
+}
+
 // A round is saved whole or not at all, so that no round is ever short of
-// a ping or DNS lookup that was made.
-func TestSavePingsAllOrNone(t *testing.T) {
+// a ping, a DNS lookup or a reading that was made. The same goes for a scan.
+func TestSaveAllOrNone(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
+	roundTables := []string{"rounds", "pings", "dns_lookups", "network_state", "device_health"}
+	scanTables := []string{"scans", "scan_phases", "scan_samples", "latency_probes", "network_state"}
 
-	good := Ping{At: time.Now(), BootID: "be4c", Uptime: 60, Target: "192.168.0.1", Received: 1, RTT: new(0.283)}
-	bad := good
-	bad.Target, bad.Uptime = "1.1.1.1", math.NaN() // not a number, which the uptime column refuses
-	if err := saveRound(db, []Ping{good, bad}, nil); err == nil {
-		t.Error("no error, want one")
-	}
-	if n := len(readRows(t, db, `SELECT id FROM pings`)); n != 0 {
-		t.Errorf("%d pings saved, want none", n)
+	for name, spoil := range map[string]func(*Round){
+		// Every child that comes last, refused by its table.
+		"a ping with no sequence":       func(r *Round) { r.Probes[len(r.Probes)-1].Sequence = 0 },
+		"a round-trip time on no reply": func(r *Round) { r.Probes[1].RTTUS = new(int64(5)) },
+		"a ping that says nothing":      func(r *Round) { r.Probes[0].Outcome = "" },
+		"two pings with one sequence":   func(r *Round) { r.Probes[1].Sequence = 1 },
+		"a lookup that says nothing":    func(r *Round) { r.Lookups[1].Outcome = "" },
+		"a network reading unsaid":      func(r *Round) { r.Network.RouteStatus = "" },
+		"a device reading unsaid":       func(r *Round) { r.Device.PowerStatus = "" },
+		"more pings than a round holds": func(r *Round) { r.Probes = make([]Probe, maxProbesPerRound+1) },
+		"more lookups than it holds":    func(r *Round) { r.Lookups = make([]Lookup, maxLookupsPerRound+1) },
+	} {
+		r := fullRound()
+		spoil(&r)
+		if err := saveRound(db, r); err == nil {
+			t.Errorf("%s: no error, want one", name)
+		}
+		if got := count(t, db, roundTables...); !reflect.DeepEqual(got, []int{0, 0, 0, 0, 0}) {
+			t.Errorf("%s: saved %v rows of %v, want none", name, got, roundTables)
+		}
 	}
 
-	badDNS := DNSLookup{At: good.At, BootID: "be4c", Uptime: math.NaN(), Name: "cloudflare.com"}
-	if err := saveRound(db, []Ping{good}, []DNSLookup{badDNS}); err == nil {
-		t.Error("no error for bad DNS lookup, want one")
+	for name, spoil := range map[string]func(*Scan){
+		"two phases of one direction":   func(s *Scan) { s.Phases[1].Direction = DirectionDownload },
+		"two samples with one sequence": func(s *Scan) { s.Samples[1].Sequence = 1 },
+		"a latency ping in no phase":    func(s *Scan) { s.Latency[len(s.Latency)-1].Phase = "" },
+		"a network reading unsaid":      func(s *Scan) { s.Network.LinkStatus = "" },
+		"more samples than a scan holds": func(s *Scan) {
+			s.Samples = make([]ScanSample, maxSamplesPerScan+1)
+		},
+		"more latency pings than it holds": func(s *Scan) {
+			s.Latency = make([]LatencyProbe, maxLatencyProbesPerScan+1)
+		},
+	} {
+		s := fullScan()
+		spoil(&s)
+		if _, err := save(db, s); err == nil {
+			t.Errorf("%s: no error, want one", name)
+		}
+		if got := count(t, db, scanTables...); !reflect.DeepEqual(got, []int{0, 0, 0, 0, 0}) {
+			t.Errorf("%s: saved %v rows of %v, want none", name, got, scanTables)
+		}
 	}
-	if p, d := len(readRows(t, db, `SELECT id FROM pings`)), len(readRows(t, db, `SELECT id FROM dns_lookups`)); p != 0 || d != 0 {
-		t.Errorf("%d pings and %d dns_lookups saved, want none", p, d)
+
+	// The bounds themselves are allowed.
+	r := Round{}
+	for i := range maxProbesPerRound {
+		r.Probes = append(r.Probes, Probe{Role: TargetRouter, Target: "192.168.0.1", Sequence: i + 1, Outcome: ProbeTimeout})
+	}
+	must(t, saveRound(db, r))
+	s := Scan{StartedAt: time.Now(), CompletedAt: time.Now()}
+	for i := range maxSamplesPerScan {
+		s.Samples = append(s.Samples, ScanSample{Direction: DirectionDownload, Source: SourceClient, Sequence: i + 1})
+	}
+	for i := range maxLatencyProbesPerScan {
+		s.Latency = append(s.Latency, LatencyProbe{Phase: LatencyDownload, Probe: Probe{Role: TargetRouter, Target: "192.168.0.1", Sequence: i + 1, Outcome: ProbeTimeout}})
+	}
+	_, err := save(db, s)
+	must(t, err)
+}
+
+// A child cannot be saved without its parent, or under two.
+func TestChildrenNeedOneParent(t *testing.T) {
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
+	must(t, saveRound(db, Round{}))
+	_, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
+	must(t, err)
+	state := `offset_us, interface_status, link_status, counters_status, address_status, route_status) VALUES (`
+	for name, insert := range map[string]string{
+		"a ping of no round":                `INSERT INTO pings (round_id, role, seq, target, offset_us, outcome) VALUES (99, 'router', 1, '', 0, 'timeout')`,
+		"a sample of no scan":               `INSERT INTO scan_samples (scan_id, direction, seq, source, offset_us) VALUES (99, 'upload', 1, 'client', 0)`,
+		"a network reading of no parent":    `INSERT INTO network_state (` + state + `0, 'ok', 'ok', 'ok', 'ok', 'ok')`,
+		"a network reading of two parents":  `INSERT INTO network_state (round_id, scan_id, ` + state + `1, 1, 0, 'ok', 'ok', 'ok', 'ok', 'ok')`,
+		"a parent deleted from under a row": `DELETE FROM rounds WHERE id IN (SELECT round_id FROM pings)`,
+	} {
+		if name == "a parent deleted from under a row" {
+			must(t, saveRound(db, fullRound()))
+		}
+		if _, err := db.Exec(insert); err == nil {
+			t.Errorf("%s: no error, want one", name)
+		}
 	}
 }
 
@@ -296,57 +315,5 @@ func TestMonthlyRetention(t *testing.T) {
 	}
 	for _, name := range kept {
 		checkMode(t, filepath.Join(dir, name), 0600)
-	}
-}
-
-// One synchronized wake two years ahead creates a future shard. Twelve
-// earlier months and their sidecars must still be available afterwards.
-func TestRunPingsClockAheadKeepsHistory(t *testing.T) {
-	dir := t.TempDir()
-	h := piHost()
-	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	sidecars := func(i int) []string {
-		p := filepath.Base(monthlyPath(dir, start.AddDate(0, i, 0)))
-		return []string{p, p + "-wal", p + "-shm"}
-	}
-	for i := range 13 {
-		writeFiles(t, dir, []byte("retained"), 0600, sidecars(i)...)
-	}
-	h.now = start.AddDate(3, 0, 0)
-	must(t, runPings(dir, h))
-	for _, name := range sidecars(0) {
-		gone(t, filepath.Join(dir, name))
-	}
-	for i := 1; i < 13; i++ {
-		for _, name := range sidecars(i) {
-			if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != "retained" {
-				t.Errorf("lost %s: %v", name, err)
-			}
-		}
-	}
-	checkMode(t, monthlyPath(dir, start.AddDate(3, 0, 0)), 0600)
-}
-
-func TestUnsynchronizedPingUsesNewestDatabase(t *testing.T) {
-	dir := t.TempDir()
-	h := piHost()
-	at := h.now
-	for _, offset := range []int{-1, 0} {
-		h.now = at.AddDate(0, offset, 0)
-		must(t, runPings(dir, h))
-	}
-	// Neither an orphan WAL nor a similarly named file is a database.
-	writeFiles(t, dir, nil, 0600, "scans-2099-01.db-wal", "scans-2099-99.db")
-	epoch := time.Unix(0, 0).UTC()
-	h.now = epoch
-	delete(h.files, synchronizedPath)
-	must(t, runPings(dir, h))
-	gone(t, monthlyPath(dir, epoch))
-	db := testDB(t, monthlyPath(dir, at))
-	for _, table := range []string{"pings", "dns_lookups"} {
-		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE at=? AND clock_synchronized=0`, epoch.Format(timeFormat)).Scan(&n); err != nil || n == 0 {
-			t.Fatalf("%s lost boot observations: n=%d err=%v", table, n, err)
-		}
 	}
 }

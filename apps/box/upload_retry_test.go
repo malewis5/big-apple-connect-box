@@ -18,41 +18,52 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	at := time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	db := testDB(t, path)
-	_, err := save(db, Scan{StartedAt: at, CompletedAt: at, Version: "scan"})
+	_, err := save(db, Scan{StartedAt: at, CompletedAt: at, Version: "dev", ScanEvidence: ScanEvidence{BootID: "scan"}})
 	must(t, err)
-	must(t, saveRound(db, []Ping{
-		{At: at, BootID: "a"}, {At: at, BootID: "bad"}, {At: at, BootID: "b"},
-	}, []DNSLookup{{At: at, Name: "google.com"}}))
-	// Retry by ID, not slice index, including when there are gaps.
-	_, err = db.Exec(`UPDATE pings SET id = id + 10`)
-	must(t, err)
+	for _, bootID := range []string{"a", "bad", "b"} {
+		must(t, saveRound(db, roundAt(at, bootID)))
+	}
+	// Retry by ID, not slice index, including when there are gaps. A round's
+	// children follow it to its new id.
+	must(t, func() error {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		for _, stmt := range []string{`PRAGMA defer_foreign_keys = ON`, `UPDATE rounds SET id = id + 10`, `UPDATE pings SET round_id = round_id + 10`} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}())
 	later := at.AddDate(0, 1, 0)
-	must(t, saveRound(testDB(t, monthlyPath(dir, later)), []Ping{{At: later, BootID: "later"}}, nil))
+	must(t, saveRound(testDB(t, monthlyPath(dir, later)), roundAt(later, "later")))
 
 	var delivered []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b ingestPayload
+		var b wireBatch
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			t.Error(err)
 			return
 		}
-		for _, p := range b.Pings {
-			if p.BootID == "bad" && r.URL.Path != "/fixed" {
-				http.Error(w, "invalid ping", http.StatusBadRequest)
-				return
-			}
+		if slices.Contains(bootIDs(b), "bad") && r.URL.Path != "/fixed" {
+			http.Error(w, "invalid round", http.StatusBadRequest)
+			return
 		}
 		for _, s := range b.Scans {
-			delivered = append(delivered, s.Version)
+			delivered = append(delivered, s.BootID)
 		}
-		for _, p := range b.Pings {
-			delivered = append(delivered, p.BootID)
-		}
-		for _, l := range b.DNSLookups {
-			delivered = append(delivered, l.Name)
+		for _, round := range b.Rounds {
+			// A round is never sent without its children.
+			if len(round.Probes) != 1 {
+				t.Errorf("round %s sent with %d probes, want 1", round.BootID, len(round.Probes))
+			}
+			delivered = append(delivered, round.BootID)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":0,"pings":0,"dns_lookups":0}}`))
+		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
 	writeUploadConfig(t, dir, srv.URL, "test")
@@ -67,53 +78,65 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 		}
 		delivered = nil
 		state := loadUploadStateOrReset(statePath)
-		d := deferredBatch{Month: filepath.Base(path), Pings: rowRange{12, 12}}
+		d := deferredBatch{Month: filepath.Base(path), Rounds: rowRange{12, 12}}
 		if !slices.Equal(state.Deferred, []deferredBatch{d}) {
 			t.Fatalf("retry queue: %+v", state.Deferred)
 		}
 	}
-	checkPending([]string{"scan", "a", "b", "google.com", "later"})
-	must(t, saveRound(db, []Ping{{At: at.Add(time.Minute), BootID: "fresh"}}, nil))
+	checkPending([]string{"scan", "a", "b", "later"})
+	must(t, saveRound(db, roundAt(at.Add(time.Minute), "fresh")))
 	checkPending([]string{"fresh"})
 	writeUploadConfig(t, dir, srv.URL+"/fixed", "test")
 	must(t, runUpload(dir, srv.Client()))
 	must(t, runUpload(dir, srv.Client()))
 	if !slices.Equal(delivered, []string{"bad"}) || len(loadUploadStateOrReset(statePath).Deferred) != 0 {
-		t.Fatalf("expected only the deferred ping to replay once, got %v", delivered)
+		t.Fatalf("expected only the deferred round to replay once, got %v", delivered)
 	}
 }
 
 func TestUploadRetryBoundsAndTransientFailures(t *testing.T) {
-	b := ingestPayload{Scans: make([]uploadScan, maxScansPerBatch), Pings: make([]uploadPing, maxPingsPerBatch), DNSLookups: make([]uploadDNSLookup, maxDNSPerBatch)}
+	b := wireBatch{Scans: make([]wireScan, maxScansPerBatch), Rounds: make([]wireRound, maxRoundsPerBatch)}
 	for i := range b.Scans {
 		b.Scans[i].id = int64(i + 1)
 	}
-	for i := range b.Pings {
-		b.Pings[i].id = int64(i + 1)
-	}
-	for i := range b.DNSLookups {
-		b.DNSLookups[i].id = int64(i + 1)
+	for i := range b.Rounds {
+		b.Rounds[i].id = int64(i + 1)
 	}
 	for _, failure := range []error{errors.New("connection dropped"), &uploadHTTPError{statusCode: 401}, &uploadHTTPError{statusCode: 429}, &uploadHTTPError{statusCode: 503}} {
-		u := batchSender{send: func(ingestPayload) error { return failure }}
+		u := batchSender{send: func(wireBatch) error { return failure }}
 		if pending, err := u.deliver("month", b); err != failure || len(pending) != 0 || u.splits != 0 {
 			t.Fatalf("unexpected retry for %v: %v %v", failure, pending, err)
 		}
 	}
-	u := batchSender{send: func(p ingestPayload) error {
-		if len(p.DNSLookups) > 0 && p.DNSLookups[len(p.DNSLookups)-1].id == maxDNSPerBatch {
-			return &uploadHTTPError{statusCode: 422}
+	// One bad parent, wherever it is, is found within a run's splits and
+	// everything else is delivered.
+	for _, bad := range []deferredBatch{
+		{Month: "month", Rounds: rowRange{maxRoundsPerBatch, maxRoundsPerBatch}},
+		{Month: "month", Rounds: rowRange{1, 1}},
+		{Month: "month", Scans: rowRange{7, 7}},
+	} {
+		u := batchSender{send: func(p wireBatch) error {
+			for _, r := range p.Rounds {
+				if r.id == bad.Rounds.First {
+					return &uploadHTTPError{statusCode: 422}
+				}
+			}
+			for _, s := range p.Scans {
+				if s.id == bad.Scans.First {
+					return &uploadHTTPError{statusCode: 422}
+				}
+			}
+			return nil
+		}}
+		pending, err := u.deliver("month", b)
+		must(t, err)
+		if !slices.Equal(pending, []deferredBatch{bad}) || u.rounds+u.scans != maxRoundsPerBatch+maxScansPerBatch-1 || u.splits > maxSplitsPerRun {
+			t.Fatalf("incorrect split for %+v: %+v, %+v", bad, pending, u)
 		}
-		return nil
-	}}
-	pending, err := u.deliver("month", b)
-	must(t, err)
-	if len(pending) != 1 || pending[0].DNS != (rowRange{maxDNSPerBatch, maxDNSPerBatch}) || u.dns != maxDNSPerBatch-1 || u.pings != maxPingsPerBatch || u.scans != maxScansPerBatch {
-		t.Fatalf("incorrect split: %+v, %+v", pending, u)
 	}
 	calls := 0
-	u = batchSender{send: func(p ingestPayload) error { calls++; return &uploadHTTPError{statusCode: 413} }}
-	pending, err = u.deliver("month", b)
+	u := batchSender{send: func(p wireBatch) error { calls++; return &uploadHTTPError{statusCode: 413} }}
+	pending, err := u.deliver("month", b)
 	must(t, err)
 	if calls > 1+2*maxSplitsPerRun || len(pending) == 0 {
 		t.Fatalf("unbounded retries or lost batch: %d calls, %d deferred", calls, len(pending))
@@ -126,7 +149,7 @@ func TestUploadPrunesDeferredWithDatabase(t *testing.T) {
 	must(t, saveUploadState(path, uploadState{Deferred: []deferredBatch{{Month: "scans-2024-01.db", Scans: rowRange{1, 2}}}}))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"box_id":"bac_test","accepted":{"scans":0,"pings":0,"dns_lookups":0}}`))
+		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
 	writeUploadConfig(t, dir, srv.URL, "test")

@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { parseIngestBatch } from "./validate.ts";
 
-export type PingTarget = "router" | "1.1.1.1" | "8.8.8.8";
-export type DnsTarget = "cloudflare.com" | "google.com";
 export type LinkType = "ethernet" | "wifi" | "other";
 export type BoxStatus = "waiting" | "online" | "offline";
 export type RoundState =
@@ -9,6 +8,9 @@ export type RoundState =
   | "dns_outage"
   | "isp_outage"
   | "router_unreachable"
+  | "link_down"
+  | "no_route"
+  | "send_unreachable"
   | "ping_error";
 
 export interface BoxRecord {
@@ -44,43 +46,14 @@ export interface ScanRecord {
   link_speed_mbps: number | null;
 }
 
-export interface PingRecord {
-  at: string;
-  clock_synchronized: boolean;
-  boot_id: string;
-  uptime: number;
-  version: string;
-  target: PingTarget;
-  received: boolean;
-  rtt_ms: number | null;
-  ran: boolean;
-}
-
-export interface DnsLookupRecord {
-  at: string;
-  clock_synchronized: boolean;
-  boot_id: string;
-  uptime: number;
-  version: string;
-  name: DnsTarget;
-  resolved: boolean;
-  rtt_ms: number | null;
-}
-
-export interface IngestBatch {
-  app_version: string | null;
-  scans: ScanRecord[];
-  pings: PingRecord[];
-  dns_lookups: DnsLookupRecord[];
-}
+export type IngestBatch = ReturnType<typeof parseIngestBatch>;
+export type RoundRecord = IngestBatch["rounds"][number];
+export type ScanUpload = IngestBatch["scans"][number];
 
 export interface IngestResult {
+  schema: 1;
   box_id: string;
-  accepted: {
-    scans: number;
-    pings: number;
-    dns_lookups: number;
-  };
+  accepted: { rounds: number; scans: number };
 }
 
 export interface ReachabilityStretch {
@@ -94,6 +67,10 @@ export interface ReachabilityStretch {
 
 export interface ReachabilitySummary {
   total_rounds: number;
+  measured_rounds: number;
+  link_down_rounds: number;
+  no_route_rounds: number;
+  send_unreachable_rounds: number;
   online_rounds: number;
   isp_outage_rounds: number;
   router_unreachable_rounds: number;
@@ -140,7 +117,9 @@ export function constantTimeEquals(a: string, b: string): boolean {
   return timingSafeEqual(hashA, hashB);
 }
 
-export function extractBearerToken(authorization: string | null): string | null {
+export function extractBearerToken(
+  authorization: string | null,
+): string | null {
   if (!authorization) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim());
   return match ? match[1] : null;
@@ -156,78 +135,69 @@ export function deriveBoxStatus(
   return now.getTime() - lastMs <= ONLINE_WINDOW_MS ? "online" : "offline";
 }
 
-interface RoundAgg {
+// The dashboard consumes one projection per round, not the individual packets.
+export interface RoundAgg {
   boot_id: string;
-  uptime: number;
+  uptime: number; // seconds, only for stretch calculations
   atMs: number;
   synced: boolean;
+  linkDown: boolean;
+  noRoute: boolean;
+  sendsUnreachable: boolean;
   routerAnswered: boolean;
+  routerTimedOut: boolean;
   internetAnswered: boolean;
-  ran: boolean;
-  dnsTotal: number;
-  dnsResolved: number;
+  internetTimedOut: boolean;
+  dnsFailed: boolean;
 }
 
-/**
- * Classifies minute-by-minute ping and DNS rounds into outage stretches using
- * the same rules as apps/box/reason_test.go:
- *   - Groups observations by (boot_id, uptime).
- *   - Reconstructs true timestamps for unsynchronized rounds from the latest
- *     clock-synchronized round in the same boot session.
- *   - When cutoffMs is provided, excludes rounds whose reconstructed timestamp
- *     falls before cutoffMs so window_days is respected accurately.
- *   - Separates online, DNS outage, ISP outage, router unreachable, and ping error.
- *   - Never merges stretches across different boot_ids or gaps > 90 seconds.
- */
+export function aggregateRound(r: RoundRecord): RoundAgg {
+  const external = r.probes.filter((p) => p.target !== "router");
+  return {
+    boot_id: r.boot_id,
+    uptime: r.uptime_us / 1e6,
+    atMs: Date.parse(r.at),
+    synced: r.clock_synchronized,
+    linkDown:
+      r.network?.link_status === "ok" &&
+      r.network.carrier === false &&
+      !(r.network.route_status === "ok" && r.network.route_on_wired === false),
+    noRoute: r.network?.route_status === "absent",
+    sendsUnreachable:
+      external.length > 0 &&
+      external.every(
+        (p) =>
+          p.outcome === "send_error" &&
+          (p.error === "network_unreachable" || p.error === "host_unreachable"),
+      ),
+    routerAnswered: r.probes.some(
+      (p) => p.target === "router" && p.outcome === "reply",
+    ),
+    routerTimedOut: r.probes.some(
+      (p) => p.target === "router" && p.outcome === "timeout",
+    ),
+    internetAnswered: external.some((p) => p.outcome === "reply"),
+    internetTimedOut: external.some((p) => p.outcome === "timeout"),
+    dnsFailed:
+      r.lookups.length > 0 &&
+      r.lookups.every(
+        (l) => l.outcome !== "resolved" && l.outcome !== "unknown",
+      ),
+  };
+}
+
 export function summarizeReachability(
-  pings: PingRecord[],
-  dnsLookups: DnsLookupRecord[],
+  observations: RoundAgg[],
   cutoffMs?: number,
+  untilMs = Infinity,
 ): ReachabilitySummary {
-  const roundMap = new Map<string, RoundAgg>();
-  const keyOf = (bootId: string, uptime: number) => `${bootId}\0${uptime}`;
-
-  for (const p of pings) {
-    const key = keyOf(p.boot_id, p.uptime);
-    const atMs = Date.parse(p.at);
-    let agg = roundMap.get(key);
-    if (!agg) {
-      agg = {
-        boot_id: p.boot_id,
-        uptime: p.uptime,
-        atMs,
-        synced: p.clock_synchronized,
-        routerAnswered: false,
-        internetAnswered: false,
-        ran: false,
-        dnsTotal: 0,
-        dnsResolved: 0,
-      };
-      roundMap.set(key, agg);
-    } else {
-      if (atMs > agg.atMs) agg.atMs = atMs;
-      if (p.clock_synchronized) agg.synced = true;
-    }
-
-    if (p.target === "router") {
-      if (p.received) agg.routerAnswered = true;
-    } else if (p.received) {
-      agg.internetAnswered = true;
-    }
-    if (p.ran || p.received) agg.ran = true;
-  }
-
-  for (const d of dnsLookups) {
-    const agg = roundMap.get(keyOf(d.boot_id, d.uptime));
-    if (!agg) continue;
-    agg.dnsTotal += 1;
-    if (d.resolved) agg.dnsResolved += 1;
-  }
-
   // Reconstruct each boot session's start time (epoch seconds) from its latest
   // clock-synchronized round.
-  const bootStartedSec = new Map<string, { uptime: number; startedSec: number }>();
-  for (const r of roundMap.values()) {
+  const bootStartedSec = new Map<
+    string,
+    { uptime: number; startedSec: number }
+  >();
+  for (const r of observations) {
     if (!r.synced || !Number.isFinite(r.atMs)) continue;
     const startedSec = r.atMs / 1000 - r.uptime;
     const prev = bootStartedSec.get(r.boot_id);
@@ -240,12 +210,12 @@ export function summarizeReachability(
   // timestamps are reconstructed.
   const byBoot = new Map<string, RoundAgg[]>();
   let includedRounds = 0;
-  for (const r of roundMap.values()) {
+  for (const r of observations) {
     const bootAnchor = bootStartedSec.get(r.boot_id)?.startedSec ?? null;
-    if (cutoffMs !== undefined && bootAnchor !== null) {
-      const trueMs = (bootAnchor + r.uptime) * 1000;
-      if (trueMs < cutoffMs) continue;
-    }
+    const trueMs =
+      bootAnchor === null ? r.atMs : (bootAnchor + r.uptime) * 1000;
+    if ((cutoffMs !== undefined && trueMs < cutoffMs) || trueMs > untilMs)
+      continue;
     includedRounds += 1;
     let list = byBoot.get(r.boot_id);
     if (!list) {
@@ -260,6 +230,9 @@ export function summarizeReachability(
     dns_outage: 0,
     isp_outage: 0,
     router_unreachable: 0,
+    link_down: 0,
+    no_route: 0,
+    send_unreachable: 0,
     ping_error: 0,
   };
 
@@ -276,12 +249,16 @@ export function summarizeReachability(
 
     const classify = (r: RoundAgg): RoundState => {
       if (r.internetAnswered) {
-        if (r.dnsTotal > 0 && r.dnsResolved === 0) return "dns_outage";
+        if (r.dnsFailed) return "dns_outage";
         return "online";
       }
-      if (!r.ran) return "ping_error";
+      // A local failure is evidence of box connectivity, not provider fault.
+      if (r.linkDown) return "link_down";
+      if (r.noRoute) return "no_route";
+      if (r.sendsUnreachable) return "send_unreachable";
+      if (!r.internetTimedOut) return "ping_error";
       if (r.routerAnswered) return "isp_outage";
-      return "router_unreachable";
+      return r.routerTimedOut ? "router_unreachable" : "ping_error";
     };
 
     let current: {
@@ -358,7 +335,7 @@ export function summarizeReachability(
     return a.boot_id.localeCompare(b.boot_id);
   });
 
-  // Exclude ping_error ("nothing was measured") from the uptime denominator.
+  // Only inconclusive checks are excluded; observed local failures count.
   const measuredRounds = includedRounds - counts.ping_error;
   const uptimePct =
     measuredRounds === 0
@@ -367,6 +344,10 @@ export function summarizeReachability(
 
   return {
     total_rounds: includedRounds,
+    measured_rounds: measuredRounds,
+    link_down_rounds: counts.link_down,
+    no_route_rounds: counts.no_route,
+    send_unreachable_rounds: counts.send_unreachable,
     online_rounds: counts.online,
     isp_outage_rounds: counts.isp_outage,
     router_unreachable_rounds: counts.router_unreachable,

@@ -45,5 +45,5 @@ UMask=0077
 # can't fill the data partition.
 LimitFSIZE=512M
 
-# A test takes about 20 seconds. Stop one that hangs.
+# A test takes about 30 seconds (5s baseline, ~20s NDT7, 5s recovery). Stop one that hangs.
 TimeoutStartSec=3min

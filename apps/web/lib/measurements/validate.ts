@@ -1,13 +1,4 @@
-import type {
-  DnsLookupRecord,
-  DnsTarget,
-  IngestBatch,
-  LinkType,
-  PingRecord,
-  PingTarget,
-  ProvisionBoxInput,
-  ScanRecord,
-} from "./model.ts";
+import type { ProvisionBoxInput } from "./model.ts";
 
 export class ValidationError extends Error {
   constructor(message: string) {
@@ -18,8 +9,7 @@ export class ValidationError extends Error {
 
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_SCANS_PER_BATCH = 50;
-export const MAX_PINGS_PER_BATCH = 1500;
-export const MAX_DNS_PER_BATCH = 1000;
+export const MAX_ROUNDS_PER_BATCH = 500;
 export const DEFAULT_WINDOW_DAYS = 7;
 export const MAX_WINDOW_DAYS = 30;
 export const MAX_LINK_SPEED_MBPS = 1_000_000;
@@ -28,50 +18,8 @@ const BOX_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const ISP_SLUG_RE = /^[a-z0-9_-]{1,32}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const VIEW_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
-const ISO_TIMESTAMP_RE =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-
-const MIN_TIMESTAMP_MS = Date.UTC(1970, 0, 1);
-const MAX_TIMESTAMP_MS = Date.UTC(2100, 0, 1);
-
-const PING_TARGETS = new Set<PingTarget>(["router", "1.1.1.1", "8.8.8.8"]);
-const DNS_TARGETS = new Set<DnsTarget>(["cloudflare.com", "google.com"]);
-const LINK_TYPES = new Set<LinkType>(["ethernet", "wifi", "other"]);
-
-/**
- * Local-only or free-text keys that must never enter the cloud database.
- * Measurement tables intentionally contain no free-text error/output fields,
- * no household/server IP addresses, no M-Lab UUIDs, and no interface names.
- */
-const FORBIDDEN_KEYS = new Set([
-  "client_ip",
-  "clientip",
-  "download_uuid",
-  "downloaduuid",
-  "upload_uuid",
-  "uploaduuid",
-  "server_ip",
-  "serverip",
-  "server_fqdn",
-  "serverfqdn",
-  "interface",
-  "nameservers",
-  "error",
-  "output",
-]);
-
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function rejectForbiddenKeys(obj: Record<string, unknown>, context: string) {
-  for (const key of Object.keys(obj)) {
-    if (FORBIDDEN_KEYS.has(key.toLowerCase())) {
-      throw new ValidationError(
-        `${context}: field "${key}" is forbidden (local-only / free-text data must not be uploaded)`,
-      );
-    }
-  }
 }
 
 function assertCleanString(v: string, field: string, ctx: string) {
@@ -111,81 +59,6 @@ function optString(
   }
   assertCleanString(v, field, ctx);
   return v.length === 0 ? null : v;
-}
-
-function reqTimestamp(
-  obj: Record<string, unknown>,
-  field: string,
-  ctx: string,
-): string {
-  const v = reqString(obj, field, 64, ctx);
-  if (!ISO_TIMESTAMP_RE.test(v)) {
-    throw new ValidationError(
-      `${ctx}.${field} must be an ISO-8601 timestamp with timezone`,
-    );
-  }
-  const ms = Date.parse(v);
-  if (!Number.isFinite(ms) || ms < MIN_TIMESTAMP_MS || ms > MAX_TIMESTAMP_MS) {
-    throw new ValidationError(`${ctx}.${field} is out of valid timestamp range`);
-  }
-  return new Date(ms).toISOString();
-}
-
-function reqBool(
-  obj: Record<string, unknown>,
-  field: string,
-  ctx: string,
-): boolean {
-  const v = obj[field];
-  if (typeof v !== "boolean") {
-    throw new ValidationError(`${ctx}.${field} must be a boolean`);
-  }
-  return v;
-}
-
-function reqNonNegativeNumber(
-  obj: Record<string, unknown>,
-  field: string,
-  ctx: string,
-): number {
-  const v = obj[field];
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
-    throw new ValidationError(
-      `${ctx}.${field} must be a non-negative finite number`,
-    );
-  }
-  return v;
-}
-
-function optNonNegativeNumber(
-  obj: Record<string, unknown>,
-  field: string,
-  ctx: string,
-): number | null {
-  const v = obj[field];
-  if (v === undefined || v === null) return null;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
-    throw new ValidationError(
-      `${ctx}.${field} must be a non-negative finite number or null`,
-    );
-  }
-  return v;
-}
-
-function optBoundedInt(
-  obj: Record<string, unknown>,
-  field: string,
-  maxVal: number,
-  ctx: string,
-): number | null {
-  const v = obj[field];
-  if (v === undefined || v === null) return null;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > maxVal) {
-    throw new ValidationError(
-      `${ctx}.${field} must be an integer between 0 and ${maxVal}, or null`,
-    );
-  }
-  return v;
 }
 
 export function isValidViewToken(token: string): boolean {
@@ -246,138 +119,232 @@ export function parseProvisionBox(body: unknown): ProvisionBoxInput {
   return { box_id, ingest_token_hash, view_token_hash, development, isp };
 }
 
-function parseScan(raw: unknown, index: number): ScanRecord {
-  const ctx = `scans[${index}]`;
-  if (!isPlainObject(raw)) {
-    throw new ValidationError(`${ctx} must be an object`);
-  }
-  rejectForbiddenKeys(raw, ctx);
-  const started_at = reqTimestamp(raw, "started_at", ctx);
-  const completed_at = reqTimestamp(raw, "completed_at", ctx);
-  if (Date.parse(completed_at) < Date.parse(started_at)) {
-    throw new ValidationError(`${ctx}.completed_at must be >= started_at`);
-  }
-  const linkTypeRaw = optString(raw, "link_type", 16, ctx);
-  if (linkTypeRaw !== null && !LINK_TYPES.has(linkTypeRaw as LinkType)) {
-    throw new ValidationError(
-      `${ctx}.link_type must be one of "ethernet", "wifi", "other", or null`,
-    );
-  }
-  return {
-    started_at,
-    completed_at,
-    version: reqString(raw, "version", 64, ctx),
-    passed: reqBool(raw, "passed", ctx),
-    download_throughput: optNonNegativeNumber(raw, "download_throughput", ctx),
-    download_latency: optNonNegativeNumber(raw, "download_latency", ctx),
-    download_retransmission: optNonNegativeNumber(
-      raw,
-      "download_retransmission",
-      ctx,
-    ),
-    upload_throughput: optNonNegativeNumber(raw, "upload_throughput", ctx),
-    upload_latency: optNonNegativeNumber(raw, "upload_latency", ctx),
-    link_type: linkTypeRaw as LinkType | null,
-    link_speed_mbps: optBoundedInt(
-      raw,
-      "link_speed_mbps",
-      MAX_LINK_SPEED_MBPS,
-      ctx,
-    ),
+// Each parser constructs a fresh allowlisted value. Errors identify the schema
+// path, never an untrusted field name or its contents.
+type Parser<T> = (value: unknown, path: string) => T;
+function invalid(path: string): never {
+  throw new ValidationError(`Invalid ${path}`);
+}
+
+function object<T extends Record<string, Parser<unknown>>>(fields: T) {
+  return (value: unknown, path: string) => {
+    if (
+      !isPlainObject(value) ||
+      Object.keys(value).some((k) => !Object.hasOwn(fields, k))
+    ) {
+      invalid(path);
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, parse] of Object.entries(fields)) {
+      result[key] = parse(value[key], `${path}.${key}`);
+    }
+    return result as { [K in keyof T]: ReturnType<T[K]> };
   };
 }
 
-function parsePing(raw: unknown, index: number): PingRecord {
-  const ctx = `pings[${index}]`;
-  if (!isPlainObject(raw)) {
-    throw new ValidationError(`${ctx} must be an object`);
-  }
-  rejectForbiddenKeys(raw, ctx);
-  const target = reqString(raw, "target", 32, ctx);
-  if (!PING_TARGETS.has(target as PingTarget)) {
-    throw new ValidationError(
-      `${ctx}.target must be one of "router", "1.1.1.1", "8.8.8.8"`,
-    );
-  }
-  return {
-    at: reqTimestamp(raw, "at", ctx),
-    clock_synchronized: reqBool(raw, "clock_synchronized", ctx),
-    boot_id: reqString(raw, "boot_id", 64, ctx),
-    uptime: reqNonNegativeNumber(raw, "uptime", ctx),
-    version: reqString(raw, "version", 64, ctx),
-    target: target as PingTarget,
-    received: reqBool(raw, "received", ctx),
-    rtt_ms: optNonNegativeNumber(raw, "rtt_ms", ctx),
-    ran: reqBool(raw, "ran", ctx),
+function list<T>(parse: Parser<T>, max: number, optional = false): Parser<T[]> {
+  return (value, path) => {
+    if (optional && value === undefined) return [];
+    if (!Array.isArray(value) || value.length > max) invalid(path);
+    return value.map((item, i) => parse(item, `${path}[${i}]`));
   };
 }
 
-function parseDnsLookup(raw: unknown, index: number): DnsLookupRecord {
-  const ctx = `dns_lookups[${index}]`;
-  if (!isPlainObject(raw)) {
-    throw new ValidationError(`${ctx} must be an object`);
+function nullable<T>(parse: Parser<T>): Parser<T | null> {
+  return (v, path) => (v === null ? null : parse(v, path));
+}
+function word<const T extends string>(...values: T[]): Parser<T> {
+  return (v, path) => values.find((w) => w === v) ?? invalid(path);
+}
+function pattern(re: RegExp): Parser<string> {
+  return (v, path) => (typeof v === "string" && re.test(v) ? v : invalid(path));
+}
+function integer(min = 0, max = Number.MAX_SAFE_INTEGER): Parser<number> {
+  return (v, path) =>
+    typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max
+      ? v
+      : invalid(path);
+}
+const uint = integer();
+const bool: Parser<boolean> = (v, path) =>
+  typeof v === "boolean" ? v : invalid(path);
+const metric = nullable<number>((v, path) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : invalid(path),
+);
+const timestamp: Parser<string> = (v, path) => {
+  if (typeof v !== "string") invalid(path);
+  const ms = Date.parse(v);
+  return ms >= 0 &&
+    ms <= Date.UTC(2100, 0, 1) &&
+    new Date(ms).toISOString() === v
+    ? v
+    : invalid(path);
+};
+const version = pattern(
+  /^(?:dev|[0-9a-f]{12}(?:\+dirty)?|v?\d{1,6}\.\d{1,6}\.\d{1,6})$/,
+);
+const status = word("ok", "absent", "unavailable", "read_error", "ambiguous");
+const speed = nullable(integer(0, MAX_LINK_SPEED_MBPS));
+const parent = {
+  boot_id: pattern(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+  ),
+  uptime_us: uint,
+  clock_synchronized: bool,
+  version,
+  duration_us: uint,
+  network: nullable(
+    object({
+      offset_us: uint,
+      interface_status: status,
+      link_status: status,
+      carrier: nullable(bool),
+      oper_state: nullable(
+        word(
+          "up",
+          "down",
+          "dormant",
+          "lowerlayerdown",
+          "notpresent",
+          "testing",
+          "unknown",
+        ),
+      ),
+      speed_mbps: speed,
+      duplex: nullable(word("full", "half", "unknown")),
+      carrier_changes: nullable(uint),
+      mtu: nullable(uint),
+      counters_status: status,
+      rx_errors: nullable(uint),
+      tx_errors: nullable(uint),
+      rx_dropped: nullable(uint),
+      tx_dropped: nullable(uint),
+      rx_crc_errors: nullable(uint),
+      address_status: status,
+      route_status: status,
+      route_on_wired: nullable(bool),
+      has_gateway: nullable(bool),
+    }),
+  ),
+};
+const probe = {
+  target: word("router", "1.1.1.1", "8.8.8.8"),
+  seq: integer(1, 600),
+  offset_us: uint,
+  outcome: word("reply", "timeout", "send_error", "socket_error", "unknown"),
+  error: nullable(
+    word("network_unreachable", "host_unreachable", "permission", "other"),
+  ),
+  rtt_us: nullable(uint),
+};
+const round = object({
+  ...parent,
+  at: timestamp,
+  probe_count: integer(1, 32),
+  probe_interval_us: uint,
+  probe_timeout_us: uint,
+  probes: list(object(probe), 32),
+  lookups: list(
+    object({
+      name: word("cloudflare.com", "google.com"),
+      offset_us: uint,
+      duration_us: uint,
+      outcome: word(
+        "resolved",
+        "no_addresses",
+        "not_found",
+        "timeout",
+        "temporary",
+        "error",
+        "unknown",
+      ),
+      address_count: nullable(uint),
+    }),
+    8,
+  ),
+});
+const scan = object({
+  ...parent,
+  started_at: timestamp,
+  completed_at: timestamp,
+  passed: bool,
+  download_throughput: metric,
+  download_latency: metric,
+  download_retransmission: metric,
+  upload_throughput: metric,
+  upload_latency: metric,
+  link_type: nullable(word("ethernet", "wifi", "other")),
+  link_speed_mbps: speed,
+  phases: list(
+    object({
+      direction: word("download", "upload"),
+      outcome: word(
+        "complete",
+        "short",
+        "start_error",
+        "not_started",
+        "unknown",
+      ),
+      start_offset_us: uint,
+      setup_end_offset_us: nullable(uint),
+      end_offset_us: nullable(uint),
+      elapsed_us: nullable(uint),
+      sample_count: uint,
+      truncated: bool,
+    }),
+    2,
+  ),
+  latency: list(
+    object({
+      ...probe,
+      phase: word("before", "download", "between", "upload", "after"),
+    }),
+    600,
+  ),
+});
+const batch = object({
+  schema: (v: unknown, path: string): 1 => (v === 1 ? 1 : invalid(path)),
+  app_version: version,
+  rounds: list(round, MAX_ROUNDS_PER_BATCH, true),
+  scans: list(scan, MAX_SCANS_PER_BATCH, true),
+});
+
+function checkProbes(
+  probes: ReturnType<typeof round>["probes"],
+  count: number,
+) {
+  const seen = new Set<string>();
+  for (const p of probes) {
+    const key = `${p.target}:${p.seq}`;
+    if (
+      seen.has(key) ||
+      p.seq > count ||
+      (p.outcome !== "reply" && p.rtt_us !== null) ||
+      (p.error !== null &&
+        p.outcome !== "send_error" &&
+        p.outcome !== "socket_error")
+    )
+      invalid("probe");
+    seen.add(key);
   }
-  rejectForbiddenKeys(raw, ctx);
-  const name = reqString(raw, "name", 64, ctx);
-  if (!DNS_TARGETS.has(name as DnsTarget)) {
-    throw new ValidationError(
-      `${ctx}.name must be one of "cloudflare.com", "google.com"`,
-    );
-  }
-  return {
-    at: reqTimestamp(raw, "at", ctx),
-    clock_synchronized: reqBool(raw, "clock_synchronized", ctx),
-    boot_id: reqString(raw, "boot_id", 64, ctx),
-    uptime: reqNonNegativeNumber(raw, "uptime", ctx),
-    version: reqString(raw, "version", 64, ctx),
-    name: name as DnsTarget,
-    resolved: reqBool(raw, "resolved", ctx),
-    rtt_ms: optNonNegativeNumber(raw, "rtt_ms", ctx),
-  };
 }
 
-export function parseIngestBatch(body: unknown): IngestBatch {
-  if (!isPlainObject(body)) {
-    throw new ValidationError("Request body must be a JSON object");
+export function parseIngestBatch(body: unknown) {
+  const parsed = batch(body, "body");
+  for (const r of parsed.rounds) checkProbes(r.probes, r.probe_count);
+  for (const s of parsed.scans) {
+    checkProbes(s.latency, 600);
+    if (new Set(s.phases.map((p) => p.direction)).size !== s.phases.length)
+      invalid("phases");
+    for (const p of s.phases) {
+      const setup = p.setup_end_offset_us;
+      if (setup !== null && setup < p.start_offset_us) invalid("phase setup");
+      if (
+        p.end_offset_us !== null &&
+        p.end_offset_us < (setup ?? p.start_offset_us)
+      )
+        invalid("phase end");
+    }
   }
-  rejectForbiddenKeys(body, "body");
-
-  const app_version = optString(body, "app_version", 64, "body");
-
-  const rawScans = body.scans === undefined ? [] : body.scans;
-  if (!Array.isArray(rawScans)) {
-    throw new ValidationError("body.scans must be an array");
-  }
-  if (rawScans.length > MAX_SCANS_PER_BATCH) {
-    throw new ValidationError(
-      `body.scans exceeds maximum batch size of ${MAX_SCANS_PER_BATCH}`,
-    );
-  }
-
-  const rawPings = body.pings === undefined ? [] : body.pings;
-  if (!Array.isArray(rawPings)) {
-    throw new ValidationError("body.pings must be an array");
-  }
-  if (rawPings.length > MAX_PINGS_PER_BATCH) {
-    throw new ValidationError(
-      `body.pings exceeds maximum batch size of ${MAX_PINGS_PER_BATCH}`,
-    );
-  }
-
-  const rawDns = body.dns_lookups === undefined ? [] : body.dns_lookups;
-  if (!Array.isArray(rawDns)) {
-    throw new ValidationError("body.dns_lookups must be an array");
-  }
-  if (rawDns.length > MAX_DNS_PER_BATCH) {
-    throw new ValidationError(
-      `body.dns_lookups exceeds maximum batch size of ${MAX_DNS_PER_BATCH}`,
-    );
-  }
-
-  return {
-    app_version,
-    scans: rawScans.map((s, i) => parseScan(s, i)),
-    pings: rawPings.map((p, i) => parsePing(p, i)),
-    dns_lookups: rawDns.map((d, i) => parseDnsLookup(d, i)),
-  };
+  return parsed;
 }

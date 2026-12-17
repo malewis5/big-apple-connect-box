@@ -152,6 +152,10 @@ describe("presentation helpers", () => {
       ],
       reachability: {
         total_rounds: 20,
+        measured_rounds: 20,
+        link_down_rounds: 0,
+        no_route_rounds: 0,
+        send_unreachable_rounds: 0,
         online_rounds: 15,
         isp_outage_rounds: 5,
         router_unreachable_rounds: 0,

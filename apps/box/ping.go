@@ -1,156 +1,69 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
-	"fmt"
-	"os"
-	"strconv"
-	"strings"
+	"sync"
 	"time"
 )
 
-const (
-	// The kernel's id for this start-up. It changes every time the box starts.
-	bootIDPath = "/proc/sys/kernel/random/boot_id"
-	// The kernel's count of seconds since the box started, then its idle time.
-	uptimePath = "/proc/uptime"
-	// systemd's time service creates this file when it first sets the clock
-	// from a time server after the box starts.
-	synchronizedPath = "/run/systemd/timesync/synchronized"
-	// How long a ping waits for its reply.
-	pingTimeout = 2 * time.Second
-)
-
-// internetTargets are the internet addresses a round pings: Cloudflare's and
-// Google's. There are two, run by different operators, so that one of them
-// being down doesn't look like the internet being down. They are addresses
-// and not names, so that no name lookup is involved.
-var internetTargets = []string{"1.1.1.1", "8.8.8.8"}
-
-// A Ping is one ping and what came back, with the state of the box when the
-// ping's round began. The pings of a round share that state exactly, which
-// is what marks them as one round.
-type Ping struct {
-	At time.Time // the box's clock
-	// ClockSynchronized is whether the time service had set that clock from
-	// a time server since the box started. Until it has, At can't be relied
-	// on; BootID and Uptime still place the ping.
-	ClockSynchronized bool
-	BootID            string
-	Uptime            float64  // seconds since the box started
-	Version           string   // the build of this program
-	Target            string   // the address pinged
-	Received          int      // 1 when a reply came, else 0
-	RTT               *float64 // the reply's round-trip time in ms
-	Output            string   // why there was no reply; see noReply
+type ProbeTarget struct {
+	Role    TargetRole
+	Address string
 }
 
-// runPings runs one round of pings and DNS lookups on h and saves them to the
-// monthly database. A ping with no reply or a DNS lookup that fails is what a
-// round is there to record, so it is not an error.
-func runPings(dir string, h host) error {
-	round := roundStamp(h)
-	path, err := checkDatabase(dir, round.At, round.ClockSynchronized)
-	if err != nil {
-		return err
-	}
-	pings, err := pingRound(h, round)
-	if err != nil {
-		return err
-	}
-	lookups := dnsRound(h, pings[0])
+var internetTargets = []string{string(TargetCloudflare), string(TargetGoogle)}
 
-	// Printed before saving, so a round that can't be saved is at least in
-	// the log.
-	var results []string
-	for _, p := range pings {
-		result := p.Output
-		if p.RTT != nil {
-			result = strconv.FormatFloat(*p.RTT, 'f', -1, 64) + " ms"
+func probeTargets(n NetworkState) []ProbeTarget {
+	var targets []ProbeTarget
+	if n.RouteStatus == ReadOK && n.Gateway != nil && *n.Gateway != "" {
+		targets = append(targets, ProbeTarget{TargetRouter, *n.Gateway})
+	}
+	for _, address := range internetTargets {
+		targets = append(targets, ProbeTarget{TargetRole(address), address})
+	}
+	return targets
+}
+
+func probeBurst(h host, start time.Time, targets []ProbeTarget, count int, interval, timeout time.Duration) []Probe {
+	return scheduleProbes(h, start, targets, count, interval, timeout, nil)
+}
+
+// startProbes schedules scan probes independently of NDT stream consumption.
+// Stopping prevents new sends but preserves the results of in-flight attempts.
+func startProbes(h host, start time.Time, targets []ProbeTarget, interval, timeout time.Duration) (stop func() []Probe) {
+	done := make(chan struct{})
+	result := make(chan []Probe, 1)
+	go func() {
+		count := maxLatencyProbesPerScan / max(1, len(targets))
+		result <- scheduleProbes(h, start, targets, count, interval, timeout, done)
+	}()
+	return func() []Probe { close(done); return <-result }
+}
+
+// Each attempt has its own slot, so completion order never renumbers packets.
+// Deadlines are relative to the first burst, not the preceding reply.
+func scheduleProbes(h host, start time.Time, targets []ProbeTarget, count int, interval, timeout time.Duration, done <-chan struct{}) []Probe {
+	if len(targets) == 0 || count <= 0 {
+		return nil
+	}
+	probes := make([]Probe, count*len(targets))
+	var pending sync.WaitGroup
+	first := time.Now()
+	n := 0
+burst:
+	for i := range count {
+		if i > 0 {
+			select {
+			case <-done:
+				break burst
+			case <-time.After(time.Until(first.Add(time.Duration(i) * interval))):
+			}
 		}
-		results = append(results, p.Target+" "+result)
-	}
-	var dnsResults []string
-	for _, l := range lookups {
-		result := "failed"
-		if l.RTT != nil {
-			result = strconv.FormatFloat(*l.RTT, 'f', -1, 64) + " ms"
+		for _, target := range targets {
+			slot := &probes[n]
+			n++
+			pending.Go(func() { *slot = h.Ping(start, target, i+1, timeout) })
 		}
-		dnsResults = append(dnsResults, l.Name+" "+result)
 	}
-	fmt.Println(strings.Join(results, ", ") + "; dns " + strings.Join(dnsResults, ", "))
-	return record(dir, path, round.At, round.ClockSynchronized, func(db *sql.DB) error {
-		return saveRound(db, pings, lookups)
-	})
-}
-
-func roundStamp(h host) Ping {
-	// Whether the clock has been set is read before the clock. Read the
-	// other way round, a clock set between the two would be saved as it was
-	// before, and marked as set.
-	_, err := h.ReadFile(synchronizedPath)
-	return Ping{ClockSynchronized: err == nil, At: h.Now(), Version: version}
-}
-
-// pingRound pings the router, if the box has a route to one, and then each
-// of internetTargets, once each. It does not wait for the network or clock.
-func pingRound(h host, round Ping) ([]Ping, error) {
-	bootID, err := h.ReadFile(bootIDPath)
-	if err != nil {
-		return nil, fmt.Errorf("read the boot id: %w", err)
-	}
-	round.BootID = strings.TrimSpace(bootID)
-
-	if round.Uptime, err = uptime(h); err != nil {
-		return nil, err
-	}
-
-	targets := internetTargets
-	router, _ := defaultRoute(h)
-	if router != "" {
-		targets = append([]string{router}, targets...)
-	}
-	var pings []Ping
-	for _, target := range targets {
-		p := round
-		p.Target = target
-		rtt, err := h.Ping(target)
-		if err == nil {
-			p.Received, p.RTT = 1, new(float64(rtt.Microseconds())/1000)
-		} else {
-			p.Output = noReply(err)
-		}
-		pings = append(pings, p)
-	}
-	return pings, nil
-}
-
-// uptime returns the kernel's count of seconds since the box started.
-func uptime(h host) (float64, error) {
-	text, err := h.ReadFile(uptimePath)
-	if err != nil {
-		return 0, fmt.Errorf("read the uptime: %w", err)
-	}
-	seconds, _, _ := strings.Cut(strings.TrimSpace(text), " ")
-	up, err := strconv.ParseFloat(seconds, 64)
-	if err != nil {
-		return 0, fmt.Errorf("read the uptime: %w", err)
-	}
-	return up, nil
-}
-
-// noReply says why a ping got no reply, in one of a fixed set of wordings
-// that rows can be counted by. The kernel's two ways of refusing to send,
-// for want of a route, are told apart from other errors by their text,
-// which Go fixes whatever the box's language.
-func noReply(err error) string {
-	switch reason := err.Error(); {
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return "no reply"
-	case strings.HasSuffix(reason, "network is unreachable"), strings.HasSuffix(reason, "no route to host"):
-		return "network unreachable"
-	default:
-		return "ping not run: " + reason
-	}
+	pending.Wait()
+	return probes[:n]
 }

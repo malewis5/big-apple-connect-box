@@ -57,6 +57,10 @@ const initial: BoxViewData = {
   ],
   reachability: {
     total_rounds: 0,
+    measured_rounds: 0,
+    link_down_rounds: 0,
+    no_route_rounds: 0,
+    send_unreachable_rounds: 0,
     online_rounds: 0,
     isp_outage_rounds: 0,
     router_unreachable_rounds: 0,
@@ -97,6 +101,43 @@ afterEach(() => {
 after(() => closeWindow());
 
 describe("MeasurementsPanel", () => {
+  it("shows measured connectivity and distinguishes local failures from missed checks", () => {
+    const states = ["link_down", "no_route", "send_unreachable", "ping_error"] as const;
+    const reachability = {
+      ...initial.reachability, total_rounds: 7, measured_rounds: 6, online_rounds: 3,
+      link_down_rounds: 1, no_route_rounds: 1, send_unreachable_rounds: 1,
+      ping_error_rounds: 1, uptime_pct: 50,
+      stretches: states.map(state => ({ state, boot_id: "boot", started_at: null,
+        ended_at: null, duration_seconds: 60, rounds: 1 })),
+    };
+    render(h(MeasurementsPanel, { token, locale: "en", initial: { ...initial, reachability }, labels }));
+    assert.ok(screen.getByText("50%"));
+    assert.ok(screen.getByText("Online in 3 of 6 checks"));
+    for (const label of [bp.outages.linkDown, bp.outages.noRoute, bp.outages.sendUnreachable, bp.outages.pingError]) {
+      assert.ok(screen.getByText(label));
+    }
+  });
+
+  it("shows zero observed connectivity with no route, not zero provider downtime", () => {
+    const reachability: BoxViewData["reachability"] = {
+      ...initial.reachability, total_rounds: 5, measured_rounds: 5, no_route_rounds: 5, uptime_pct: 0,
+      stretches: [{ state: "no_route", boot_id: "boot", started_at: null,
+        ended_at: null, duration_seconds: 240, rounds: 5 }],
+    };
+    render(h(MeasurementsPanel, { token, locale: "en", initial: { ...initial, reachability }, labels }));
+    assert.ok(screen.getByText("0%"));
+    assert.ok(screen.getByText("Online in 0 of 5 checks"));
+    assert.ok(screen.getByText(bp.outages.noRoute));
+    assert.equal(screen.queryByText(bp.metrics.noOutages), null);
+  });
+
+  it("does not show a percentage for unverified checks", () => {
+    const reachability = { ...initial.reachability, total_rounds: 1, ping_error_rounds: 1 };
+    render(h(MeasurementsPanel, { token, locale: "en", initial: { ...initial, reachability }, labels }));
+    assert.ok(screen.getByText(bp.metrics.unverified));
+    assert.equal(screen.queryByText(/%$/), null);
+  });
+
   it("names every control for an agent with the actions it needs", () => {
     const agent = makeAgent();
     render(h(MeasurementsPanel, { token, locale: "en", initial, labels }));

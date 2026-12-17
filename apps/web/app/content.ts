@@ -287,6 +287,12 @@ async function load(locale: string) {
         download: t("BoxPage.metrics.download"),
         upload: t("BoxPage.metrics.upload"),
         outages: t("BoxPage.metrics.outages"),
+        connectivity: t("BoxPage.metrics.connectivity"),
+        checks: t("BoxPage.metrics.checks", {
+          online: "{online}",
+          measured: "{measured}",
+        }),
+        unverified: t("BoxPage.metrics.unverified"),
         note: t("BoxPage.metrics.note"),
         mbps: t("BoxPage.metrics.mbps"),
         noData: t("BoxPage.metrics.noData"),
@@ -312,6 +318,9 @@ async function load(locale: string) {
         ispOutage: t("BoxPage.outages.ispOutage"),
         dnsOutage: t("BoxPage.outages.dnsOutage"),
         routerUnreachable: t("BoxPage.outages.routerUnreachable"),
+        linkDown: t("BoxPage.outages.linkDown"),
+        noRoute: t("BoxPage.outages.noRoute"),
+        sendUnreachable: t("BoxPage.outages.sendUnreachable"),
         pingError: t("BoxPage.outages.pingError"),
       },
       scans: {

@@ -2,10 +2,10 @@
 Description=Big Apple Connect Box: ping the router and the internet once and save what came back
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
-# Nothing to wait for. Unlike the speed test, a round of pings runs without
-# the network and before the clock is set: "no route" and "clock not yet
-# set" are what it is there to record. Each row carries the boot id and the
-# seconds since start-up, which place it in time once the clock is set.
+# Nothing to wait for. Unlike the speed test, a round runs without the network
+# and before the clock is set: "no route" and "clock not yet set" are what it
+# is there to record. Each round carries the boot id and kernel uptime, which
+# place it in time once the clock is set.
 
 [Service]
 Type=oneshot
@@ -43,6 +43,7 @@ UMask=0077
 # can't fill the data partition.
 LimitFSIZE=512M
 
-# A round is three pings and two DNS lookups that each wait up to 2 seconds.
-# Stop one that hangs.
+# A round captures local link/device state, sends five-packet bursts at 500 ms
+# intervals per target (2 s timeout each) concurrently with two DNS lookups
+# (2 s timeout each), and saves them atomically. Stop one that hangs.
 TimeoutStartSec=30s

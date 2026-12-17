@@ -257,7 +257,7 @@ func TestRunFailed(t *testing.T) {
 	noRoute := errors.New("no route to host")
 	client := &fakeClient{startErr: map[spec.TestKind]error{spec.TestDownload: noRoute, spec.TestUpload: noRoute}}
 
-	err := run(dir, client, piHost())
+	err := runScan(dir, client, piHost(), func(time.Duration) {})
 
 	const reason = "download: no route to host\nupload: no route to host"
 	if want := "scan 1 failed: " + reason; err == nil || err.Error() != want {
@@ -287,8 +287,20 @@ func TestRunPassed(t *testing.T) {
 		spec.TestUpload:   uploaded(10 * time.Second),
 	}}
 
-	if err := run(dir, client, piHost()); err != nil {
+	h := piHost()
+	if err := runScan(dir, client, h, func(time.Duration) {}); err != nil {
 		t.Errorf("error %v, want none", err)
+	}
+	for _, path := range []string{routePath, "/sys/class/net/eth0/speed", "/sys/class/net/eth0/uevent"} {
+		count := 0
+		for _, call := range h.calls {
+			if call == "read "+path {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("read %s %d times, want one snapshot", path, count)
+		}
 	}
 	want := [][]any{{int64(1), nil, version, 100.0, 20.0, "eth0", "ethernet", int64(1000)}}
 	if got := savedScans(t, path); !reflect.DeepEqual(got, want) {

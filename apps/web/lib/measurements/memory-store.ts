@@ -5,10 +5,11 @@ import {
   type BoxMeta,
   type BoxRecord,
   type BoxViewData,
-  type DnsLookupRecord,
+  aggregateRound,
+  type RoundRecord,
+  type ScanUpload,
   type IngestBatch,
   type IngestResult,
-  type PingRecord,
   type ProvisionBoxInput,
   type ScanRecord,
 } from "./model.ts";
@@ -16,9 +17,37 @@ import { ConflictError, type MeasurementsStore } from "./store.ts";
 
 interface StoredBox {
   record: BoxRecord;
-  scans: Map<string, ScanRecord>;
-  pings: Map<string, PingRecord>;
-  dnsLookups: Map<string, DnsLookupRecord>;
+  scans: Map<string, ScanUpload>;
+  rounds: Map<string, RoundRecord>;
+}
+
+function insert<T extends RoundRecord | ScanUpload>(
+  rows: T[],
+  table: Map<string, T>,
+) {
+  const before = table.size;
+  for (const row of rows) {
+    const key = `${row.boot_id}:${row.uptime_us}`;
+    if (!table.has(key)) table.set(key, structuredClone(row));
+  }
+  return table.size - before;
+}
+
+// Keep diagnostic evidence out of the resident-facing scan projection.
+function summary(s: ScanUpload): ScanRecord {
+  return {
+    started_at: s.started_at,
+    completed_at: s.completed_at,
+    passed: s.passed,
+    version: s.version,
+    download_throughput: s.download_throughput,
+    download_latency: s.download_latency,
+    download_retransmission: s.download_retransmission,
+    upload_throughput: s.upload_throughput,
+    upload_latency: s.upload_latency,
+    link_type: s.link_type,
+    link_speed_mbps: s.link_speed_mbps,
+  };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -56,8 +85,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     this.boxes.set(input.box_id, {
       record,
       scans: new Map(),
-      pings: new Map(),
-      dnsLookups: new Map(),
+      rounds: new Map(),
     });
     this.byIngestHash.set(input.ingest_token_hash, input.box_id);
     this.byViewHash.set(input.view_token_hash, input.box_id);
@@ -79,46 +107,17 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     const entry = this.boxes.get(boxId);
     if (!entry) return null;
 
-    let scansAccepted = 0;
-    for (const scan of batch.scans) {
-      if (!entry.scans.has(scan.started_at)) {
-        entry.scans.set(scan.started_at, { ...scan });
-        scansAccepted += 1;
-      }
-    }
-
-    let pingsAccepted = 0;
-    for (const ping of batch.pings) {
-      const key = `${ping.boot_id}\0${ping.uptime}\0${ping.target}`;
-      if (!entry.pings.has(key)) {
-        entry.pings.set(key, { ...ping });
-        pingsAccepted += 1;
-      }
-    }
-
-    let dnsAccepted = 0;
-    for (const dns of batch.dns_lookups) {
-      const key = `${dns.boot_id}\0${dns.uptime}\0${dns.name}`;
-      if (!entry.dnsLookups.has(key)) {
-        entry.dnsLookups.set(key, { ...dns });
-        dnsAccepted += 1;
-      }
-    }
-
     const nowIso = now.toISOString();
     if (!entry.record.last_seen_at || nowIso > entry.record.last_seen_at) {
       entry.record.last_seen_at = nowIso;
     }
-    if (batch.app_version !== null) {
-      entry.record.app_version = batch.app_version;
-    }
-
+    entry.record.app_version = batch.app_version;
     return {
+      schema: 1,
       box_id: boxId,
       accepted: {
-        scans: scansAccepted,
-        pings: pingsAccepted,
-        dns_lookups: dnsAccepted,
+        rounds: insert(batch.rounds, entry.rounds),
+        scans: insert(batch.scans, entry.scans),
       },
     };
   }
@@ -152,48 +151,25 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       return {
         window_days: days,
         scans: [],
-        reachability: summarizeReachability([], []),
+        reachability: summarizeReachability([]),
       };
     }
 
     const cutoffMs = now.getTime() - days * DAY_MS;
 
     const scans = [...entry.scans.values()]
-      .filter((s) => Date.parse(s.started_at) >= cutoffMs)
+      .filter(
+        (s) =>
+          Date.parse(s.started_at) >= cutoffMs &&
+          Date.parse(s.started_at) <= now.getTime(),
+      )
       .sort((a, b) => b.started_at.localeCompare(a.started_at))
-      .slice(0, 500)
-      .map((s) => ({ ...s }));
-
-    // Include in-window rows plus only unsynchronized rows from boots active
-    // in the window (so pre-NTP rounds can be reconstructed without pulling
-    // months of historical synchronized rows).
-    const recentBoots = new Set<string>();
-    for (const p of entry.pings.values()) {
-      if (Date.parse(p.at) >= cutoffMs) {
-        recentBoots.add(p.boot_id);
-      }
-    }
-
-    const pings = [...entry.pings.values()]
-      .filter(
-        (p) =>
-          Date.parse(p.at) >= cutoffMs ||
-          (!p.clock_synchronized && recentBoots.has(p.boot_id)),
-      )
-      .map((p) => ({ ...p }));
-
-    const dnsLookups = [...entry.dnsLookups.values()]
-      .filter(
-        (d) =>
-          Date.parse(d.at) >= cutoffMs ||
-          (!d.clock_synchronized && recentBoots.has(d.boot_id)),
-      )
-      .map((d) => ({ ...d }));
-
+      .map(summary);
+    const rounds = [...entry.rounds.values()].map(aggregateRound);
     return {
       window_days: days,
       scans,
-      reachability: summarizeReachability(pings, dnsLookups, cutoffMs),
+      reachability: summarizeReachability(rounds, cutoffMs, now.getTime()),
     };
   }
 

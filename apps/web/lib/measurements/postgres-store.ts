@@ -7,22 +7,18 @@ import {
   type BoxMeta,
   type BoxRecord,
   type BoxViewData,
-  type DnsLookupRecord,
-  type DnsTarget,
+  type RoundAgg,
+  type RoundRecord,
+  type ScanUpload,
   type IngestBatch,
   type IngestResult,
   type LinkType,
-  type PingRecord,
-  type PingTarget,
   type ProvisionBoxInput,
   type ScanRecord,
 } from "./model.ts";
 import { ConflictError, type MeasurementsStore } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_PING_ROWS = 135_000; // 30 days * 1440 min * 3 targets = 129,600
-const MAX_DNS_ROWS = 90_000; // 30 days * 1440 min * 2 targets = 86,400
-const MAX_UNSYNCED_ROWS = 10_000;
 
 function toIso(value: Date | string): string {
   return value instanceof Date
@@ -116,17 +112,14 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     batch: IngestBatch,
     now: Date = new Date(),
   ): Promise<IngestResult | null> {
-    const hasRows =
-      batch.scans.length > 0 ||
-      batch.pings.length > 0 ||
-      batch.dns_lookups.length > 0;
+    const hasRows = batch.scans.length > 0 || batch.rounds.length > 0;
 
     // Fast path for heartbeat-only requests: single UPDATE, no transaction needed.
     if (!hasRows) {
       const res = await this.pool.query<{ box_id: string }>(
         `UPDATE boxes
             SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
-                app_version = COALESCE($3, app_version)
+                app_version = $3
           WHERE ingest_token_hash = $1
           RETURNING box_id`,
         [ingestTokenHash, now.toISOString(), batch.app_version],
@@ -134,7 +127,8 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       if (res.rows.length === 0) return null;
       return {
         box_id: res.rows[0].box_id,
-        accepted: { scans: 0, pings: 0, dns_lookups: 0 },
+        schema: 1,
+        accepted: { scans: 0, rounds: 0 },
       };
     }
 
@@ -142,10 +136,10 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     try {
       await client.query("BEGIN");
 
-      // FOR KEY SHARE locks the box row against concurrent DELETE while
-      // allowing concurrent reads and ingests.
+      // FOR UPDATE locks the box row against concurrent DELETE while
+      // serializing ingests for this box.
       const boxRes = await client.query<{ box_id: string }>(
-        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1 FOR KEY SHARE",
+        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1 FOR UPDATE",
         [ingestTokenHash],
       );
       if (boxRes.rows.length === 0) {
@@ -154,18 +148,13 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       }
       const boxId = boxRes.rows[0].box_id;
 
-      const scansAccepted = await insertScans(client, boxId, batch.scans);
-      const pingsAccepted = await insertPings(client, boxId, batch.pings);
-      const dnsAccepted = await insertDnsLookups(
-        client,
-        boxId,
-        batch.dns_lookups,
-      );
+      const rounds = await insertParents(client, boxId, "rounds", batch.rounds);
+      const scans = await insertParents(client, boxId, "scans", batch.scans);
 
       await client.query(
         `UPDATE boxes
             SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
-                app_version = COALESCE($3, app_version)
+                app_version = $3
           WHERE box_id = $1`,
         [boxId, now.toISOString(), batch.app_version],
       );
@@ -173,11 +162,8 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       await client.query("COMMIT");
       return {
         box_id: boxId,
-        accepted: {
-          scans: scansAccepted,
-          pings: pingsAccepted,
-          dns_lookups: dnsAccepted,
-        },
+        schema: 1,
+        accepted: { rounds, scans },
       };
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});
@@ -245,7 +231,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         cutoffIso = new Date(cutoffMs).toISOString();
       } else {
         const tsRes = await client.query<{ cutoff: Date | string }>(
-          "SELECT (now() - make_interval(days => $1)) AS cutoff",
+          "SELECT (now() - $1::int * interval '24 hours') AS cutoff",
           [days],
         );
         const cutoffDate =
@@ -274,71 +260,54 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
                 upload_throughput, upload_latency,
                 link_type, link_speed_mbps
            FROM scans
-          WHERE box_id = $1 AND started_at >= $2::timestamptz
-          ORDER BY started_at DESC
-          LIMIT 500`,
-        [boxId, cutoffIso],
+          WHERE box_id = $1 AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
+          ORDER BY started_at DESC`,
+        [boxId, cutoffIso, new Date(cutoffMs + days * DAY_MS).toISOString()],
       );
 
-      // Index-backed UNION: all in-window pings plus ONLY unsynchronized pings
-      // from boots that overlap the window (for pre-NTP timestamp reconstruction).
-      const pingsRes = await client.query<{
-        at: Date | string;
-        clock_synchronized: boolean;
-        boot_id: string;
-        uptime: number;
-        version: string;
-        target: PingTarget;
-        received: boolean;
-        rtt_ms: number | null;
-        ran: boolean;
-      }>(
-        `WITH recent_boots AS (
-           SELECT DISTINCT boot_id
-             FROM pings
-            WHERE box_id = $1 AND at >= $2::timestamptz
+      // Aggregate packets and lookups independently to avoid a cross product.
+      // Bring pre-sync observations along for boots in the requested window;
+      // the monotonic reconstruction below clips them to the same window.
+      const untilMs = cutoffMs + days * DAY_MS;
+      const rounds = await client.query<RoundAgg>(
+        `WITH recent AS (
+           SELECT id, boot_id, uptime_us, at, clock_synchronized FROM rounds
+           WHERE box_id = $1 AND at BETWEEN $2::timestamptz AND $3::timestamptz
+         ), selected AS (
+           SELECT * FROM recent
+           UNION ALL
+           SELECT id, boot_id, uptime_us, at, clock_synchronized FROM rounds
+           WHERE box_id = $1 AND NOT clock_synchronized
+             AND at NOT BETWEEN $2::timestamptz AND $3::timestamptz
+             AND boot_id IN (SELECT boot_id FROM recent)
          )
-         (SELECT at, clock_synchronized, boot_id, uptime, version, target, received, rtt_ms, ran
-            FROM pings
-           WHERE box_id = $1 AND at >= $2::timestamptz
-           ORDER BY at DESC
-           LIMIT $3)
-         UNION ALL
-         (SELECT p.at, p.clock_synchronized, p.boot_id, p.uptime, p.version, p.target, p.received, p.rtt_ms, p.ran
-            FROM pings p
-            JOIN recent_boots b ON b.boot_id = p.boot_id
-           WHERE p.box_id = $1 AND NOT p.clock_synchronized AND p.at < $2::timestamptz
-           LIMIT $4)`,
-        [boxId, cutoffIso, MAX_PING_ROWS, MAX_UNSYNCED_ROWS],
-      );
-
-      const dnsRes = await client.query<{
-        at: Date | string;
-        clock_synchronized: boolean;
-        boot_id: string;
-        uptime: number;
-        version: string;
-        name: DnsTarget;
-        resolved: boolean;
-        rtt_ms: number | null;
-      }>(
-        `WITH recent_boots AS (
-           SELECT DISTINCT boot_id
-             FROM pings
-            WHERE box_id = $1 AND at >= $2::timestamptz
-         )
-         (SELECT at, clock_synchronized, boot_id, uptime, version, name, resolved, rtt_ms
-            FROM dns_lookups
-           WHERE box_id = $1 AND at >= $2::timestamptz
-           ORDER BY at DESC
-           LIMIT $3)
-         UNION ALL
-         (SELECT d.at, d.clock_synchronized, d.boot_id, d.uptime, d.version, d.name, d.resolved, d.rtt_ms
-            FROM dns_lookups d
-            JOIN recent_boots b ON b.boot_id = d.boot_id
-           WHERE d.box_id = $1 AND NOT d.clock_synchronized AND d.at < $2::timestamptz
-           LIMIT $4)`,
-        [boxId, cutoffIso, MAX_DNS_ROWS, MAX_UNSYNCED_ROWS],
+         SELECT r.boot_id, r.uptime_us::float8 / 1000000 AS uptime,
+           (extract(epoch FROM r.at) * 1000)::float8 AS "atMs", r.clock_synchronized AS synced,
+           (n.link_status = 'ok' AND n.carrier IS FALSE
+             AND NOT (n.route_status = 'ok' AND n.route_on_wired IS FALSE)) AS "linkDown",
+           coalesce(n.route_status = 'absent', false) AS "noRoute",
+           coalesce(p.sends_unreachable, false) AS "sendsUnreachable",
+           coalesce(p.router_reply, false) AS "routerAnswered",
+           coalesce(p.router_timeout, false) AS "routerTimedOut",
+           coalesce(p.internet_reply, false) AS "internetAnswered",
+           coalesce(p.internet_timeout, false) AS "internetTimedOut",
+           coalesce(d.failed, false) AS "dnsFailed"
+         FROM selected r
+         LEFT JOIN network_readings n ON n.round_id = r.id
+         CROSS JOIN LATERAL (
+           SELECT bool_and(outcome = 'send_error' AND coalesce(error IN ('network_unreachable','host_unreachable'), false))
+                    FILTER (WHERE target <> 'router') AS sends_unreachable,
+                  bool_or(target = 'router' AND outcome = 'reply') AS router_reply,
+                  bool_or(target = 'router' AND outcome = 'timeout') AS router_timeout,
+                  bool_or(target <> 'router' AND outcome = 'reply') AS internet_reply,
+                  bool_or(target <> 'router' AND outcome = 'timeout') AS internet_timeout
+           FROM probes WHERE round_id = r.id
+         ) p
+         CROSS JOIN LATERAL (
+           SELECT bool_and(outcome NOT IN ('resolved','unknown')) AS failed
+           FROM lookups WHERE round_id = r.id
+         ) d`,
+        [boxId, cutoffIso, new Date(untilMs).toISOString()],
       );
 
       const scans: ScanRecord[] = scansRes.rows.map((r) => ({
@@ -355,33 +324,10 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         link_speed_mbps: r.link_speed_mbps,
       }));
 
-      const pings: PingRecord[] = pingsRes.rows.map((r) => ({
-        at: toIso(r.at),
-        clock_synchronized: r.clock_synchronized,
-        boot_id: r.boot_id,
-        uptime: r.uptime,
-        version: r.version,
-        target: r.target,
-        received: r.received,
-        rtt_ms: r.rtt_ms,
-        ran: r.ran,
-      }));
-
-      const dnsLookups: DnsLookupRecord[] = dnsRes.rows.map((r) => ({
-        at: toIso(r.at),
-        clock_synchronized: r.clock_synchronized,
-        boot_id: r.boot_id,
-        uptime: r.uptime,
-        version: r.version,
-        name: r.name,
-        resolved: r.resolved,
-        rtt_ms: r.rtt_ms,
-      }));
-
       return {
         window_days: days,
         scans,
-        reachability: summarizeReachability(pings, dnsLookups, cutoffMs),
+        reachability: summarizeReachability(rounds.rows, cutoffMs, untilMs),
       };
     } finally {
       client.release();
@@ -408,128 +354,70 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
   }
 }
 
-async function insertScans(
-  client: PoolClient,
-  boxId: string,
-  scans: ScanRecord[],
-): Promise<number> {
-  if (scans.length === 0) return 0;
-  const res = await client.query(
-    `INSERT INTO scans (
-       box_id, started_at, completed_at, version, passed,
-       download_throughput, download_latency, download_retransmission,
-       upload_throughput, upload_latency,
-       link_type, link_speed_mbps
-     )
-     SELECT $1::text, *
-       FROM UNNEST(
-         $2::timestamptz[],
-         $3::timestamptz[],
-         $4::text[],
-         $5::boolean[],
-         $6::double precision[],
-         $7::double precision[],
-         $8::double precision[],
-         $9::double precision[],
-         $10::double precision[],
-         $11::text[],
-         $12::integer[]
-       )
-     ON CONFLICT (box_id, started_at) DO NOTHING`,
-    [
-      boxId,
-      scans.map((s) => s.started_at),
-      scans.map((s) => s.completed_at),
-      scans.map((s) => s.version),
-      scans.map((s) => s.passed),
-      scans.map((s) => s.download_throughput),
-      scans.map((s) => s.download_latency),
-      scans.map((s) => s.download_retransmission),
-      scans.map((s) => s.upload_throughput),
-      scans.map((s) => s.upload_latency),
-      scans.map((s) => s.link_type),
-      scans.map((s) => s.link_speed_mbps),
-    ],
-  );
-  return res.rowCount ?? 0;
-}
+const parentColumns = {
+  rounds: `boot_id, uptime_us, at, clock_synchronized, version, duration_us,
+           probe_count, probe_interval_us, probe_timeout_us`,
+  scans: `boot_id, uptime_us, started_at, completed_at, clock_synchronized, version,
+          duration_us, passed, download_throughput, download_latency, download_retransmission,
+          upload_throughput, upload_latency, link_type, link_speed_mbps`,
+};
 
-async function insertPings(
+// Populate only typed SQL columns, never a JSON payload column. The caller's
+// transaction covers all tables. Only RETURNING rows can contribute children.
+async function insertParents(
   client: PoolClient,
   boxId: string,
-  pings: PingRecord[],
+  table: keyof typeof parentColumns,
+  rows: RoundRecord[] | ScanUpload[],
 ): Promise<number> {
-  if (pings.length === 0) return 0;
-  const res = await client.query(
-    `INSERT INTO pings (
-       box_id, at, clock_synchronized, boot_id, uptime, version,
-       target, received, rtt_ms, ran
-     )
-     SELECT $1::text, *
-       FROM UNNEST(
-         $2::timestamptz[],
-         $3::boolean[],
-         $4::text[],
-         $5::double precision[],
-         $6::text[],
-         $7::text[],
-         $8::boolean[],
-         $9::double precision[],
-         $10::boolean[]
-       )
-     ON CONFLICT (box_id, boot_id, uptime, target) DO NOTHING`,
-    [
-      boxId,
-      pings.map((p) => p.at),
-      pings.map((p) => p.clock_synchronized),
-      pings.map((p) => p.boot_id),
-      pings.map((p) => p.uptime),
-      pings.map((p) => p.version),
-      pings.map((p) => p.target),
-      pings.map((p) => p.received),
-      pings.map((p) => p.rtt_ms),
-      pings.map((p) => p.ran),
-    ],
+  if (!rows.length) return 0;
+  const unique = new Map<string, RoundRecord | ScanUpload>();
+  for (const row of rows) {
+    const key = `${row.boot_id}:${row.uptime_us}`;
+    if (!unique.has(key)) unique.set(key, row);
+  }
+  const columns = parentColumns[table];
+  const inserted = await client.query<{
+    id: string;
+    boot_id: string;
+    uptime_us: string;
+  }>(
+    `INSERT INTO ${table} (box_id, ${columns})
+     SELECT $1, ${columns} FROM jsonb_populate_recordset(NULL::${table}, $2::jsonb)
+     ON CONFLICT (box_id, boot_id, uptime_us) DO NOTHING
+     RETURNING id, boot_id, uptime_us`,
+    [boxId, JSON.stringify([...unique.values()])],
   );
-  return res.rowCount ?? 0;
-}
-
-async function insertDnsLookups(
-  client: PoolClient,
-  boxId: string,
-  lookups: DnsLookupRecord[],
-): Promise<number> {
-  if (lookups.length === 0) return 0;
-  const res = await client.query(
-    `INSERT INTO dns_lookups (
-       box_id, at, clock_synchronized, boot_id, uptime, version,
-       name, resolved, rtt_ms
-     )
-     SELECT $1::text, *
-       FROM UNNEST(
-         $2::timestamptz[],
-         $3::boolean[],
-         $4::text[],
-         $5::double precision[],
-         $6::text[],
-         $7::text[],
-         $8::boolean[],
-         $9::double precision[]
-       )
-     ON CONFLICT (box_id, boot_id, uptime, name) DO NOTHING`,
-    [
-      boxId,
-      lookups.map((d) => d.at),
-      lookups.map((d) => d.clock_synchronized),
-      lookups.map((d) => d.boot_id),
-      lookups.map((d) => d.uptime),
-      lookups.map((d) => d.version),
-      lookups.map((d) => d.name),
-      lookups.map((d) => d.resolved),
-      lookups.map((d) => d.rtt_ms),
-    ],
-  );
-  return res.rowCount ?? 0;
+  const probes = [],
+    lookups = [],
+    phases = [],
+    network = [];
+  for (const { id, boot_id, uptime_us } of inserted.rows) {
+    const row = unique.get(`${boot_id}:${uptime_us}`)!;
+    if ("probes" in row) {
+      if (row.network) network.push({ ...row.network, round_id: id });
+      for (const p of row.probes) probes.push({ ...p, round_id: id });
+      for (const [i, l] of row.lookups.entries())
+        lookups.push({ ...l, ordinal: i + 1, round_id: id });
+    } else {
+      if (row.network) network.push({ ...row.network, scan_id: id });
+      for (const p of row.latency) probes.push({ ...p, scan_id: id });
+      for (const p of row.phases) phases.push({ ...p, scan_id: id });
+    }
+  }
+  for (const [child, values] of Object.entries({
+    probes,
+    lookups,
+    scan_phases: phases,
+    network_readings: network,
+  })) {
+    if (values.length)
+      await client.query(
+        `INSERT INTO ${child} SELECT * FROM jsonb_populate_recordset(NULL::${child}, $1::jsonb)`,
+        [JSON.stringify(values)],
+      );
+  }
+  return inserted.rows.length;
 }
 
 const globalForDb = globalThis as unknown as {
