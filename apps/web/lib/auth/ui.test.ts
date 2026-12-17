@@ -81,6 +81,19 @@ it("validates the email, requires approval to send and shows the magic-link conf
   assert.equal(request.mock.callCount(), 1);
 });
 
+it("uses ordinary magic-link sign-in with a fixed return to the claim form", async () => {
+  const labels = { ...messages.SignIn, emailLabel: messages.Home.signup.emailLabel };
+  render(h(SignInForm, { labels, children: null, destination: "/claim" }));
+  const email = "resident@example.org";
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: email } });
+  fireEvent.click(screen.getByRole("button", { name: labels.submit }));
+  await screen.findByRole("heading", { name: labels.sent });
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(String(request.mock.calls[0].arguments[1]?.body)), {
+    email, callbackURL: "/claim", errorCallbackURL: "/sign-in?next=/claim",
+  });
+});
+
 it("keeps Sign out available after a failed request", async () => {
   request.mock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
   const { signOut, signOutError } = messages.Dashboard;

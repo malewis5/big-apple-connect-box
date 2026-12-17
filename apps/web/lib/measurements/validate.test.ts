@@ -17,21 +17,23 @@ describe("parseProvisionBox", () => {
   const valid = {
     box_id: "bac_7k4m9p2x",
     ingest_token_hash: hashToken("ingest-secret-token-1"),
-    view_token_hash: hashToken("view-secret-token-1"),
+    claim_key_hash: hashToken("claim-key-1"),
     development: "Queensbridge Houses",
     isp: "optimum",
   };
 
   it("accepts valid box provisioning payload", () => {
-    assert.deepEqual(parseProvisionBox(valid), valid);
+    assert.deepEqual(parseProvisionBox(valid), { ...valid, view_token_hash: null });
+    assert.throws(() => parseProvisionBox({ ...valid, view_token_hash: hashToken("old") }), ValidationError);
+    assert.throws(() => parseProvisionBox({ ...valid, claim_key_hash: undefined }), ValidationError);
   });
 
-  it("rejects identical ingest and view token hashes", () => {
+  it("rejects identical ingest and claim hashes", () => {
     assert.throws(
       () =>
         parseProvisionBox({
           ...valid,
-          view_token_hash: valid.ingest_token_hash,
+          claim_key_hash: valid.ingest_token_hash,
         }),
       ValidationError,
     );

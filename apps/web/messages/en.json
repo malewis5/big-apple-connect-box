@@ -41,12 +41,12 @@
           "body": "Connect the box to your router with a cable. Plug the power cord into a wall outlet."
         },
         "checks": {
-          "title": "Leave it running",
-          "body": "The box checks your connection every minute. Speed tests run at random times, 6 hours apart on average."
+          "title": "Claim your box",
+          "body": "Scan the QR code on your setup card and sign in. Enter your Claim Key to send new results to your dashboard."
         },
         "proof": {
           "title": "See your results",
-          "body": "Scan the QR code to see your speeds and possible interruptions. Download a report to share with your provider."
+          "body": "Sign in to see speeds and possible interruptions. Download a report to share with your provider."
         }
       }
     },
@@ -156,10 +156,44 @@
   },
   "Dashboard": {
     "title": "Dashboard",
-    "comingSoon": "Coming Soon",
-    "description": "We’re building your Big Apple Connect Box dashboard.",
+    "empty": "No boxes yet",
+    "description": "Claim your box to see its connection checks and speed tests here.",
+    "claim": "Claim your box",
+    "addAnother": "Add another box",
+    "boxes": "Your boxes",
+    "claimed": "Box {id} is now on your account.",
+    "waiting": "Claimed · Waiting for the first check-in",
+    "awaitingData": "Online · Waiting for the first measurement",
+    "collecting": "Online · Collecting measurements",
+    "offline": "Offline",
+    "unavailable": "We couldn’t load your boxes. Please try again in a minute.",
+    "printWarning": "Check the print or PDF preview for details that could identify you before sharing it.",
     "signOut": "Sign out",
     "signOutError": "Couldn’t sign out. Please try again."
+  },
+  "Claim": {
+    "title": "Claim your box",
+    "signInTitle": "Sign in to claim your box",
+    "signInBody": "We’ll email you a sign-in link. Then you can enter the Claim Key from your setup card.",
+    "key": "Claim Key",
+    "hint": "Find the 12-character code on your setup card.",
+    "example": "XXXX-XXXX-XXXX",
+    "privacy": "How we use your data",
+    "signedIn": "You’re signed in as",
+    "consentTitle": "Before you start",
+    "consentBody": "Your box checks connectivity every minute and runs periodic speed tests. It saves results on the box. Only new results go to your account after you claim it. It doesn’t track browsing.",
+    "disclosure": "Measurement Lab publishes speed test results, including your public IP address and the test time. Unplug the box to stop future tests.",
+    "agree": "I agree to upload new results to my account.",
+    "confirm": "Claim this box",
+    "busy": "Please wait…",
+    "invalid": "We couldn’t find that Claim Key. Check the card and try again.",
+    "taken": "This box is already linked to another account.",
+    "limited": "Too many tries. Please wait 10 minutes and try again.",
+    "consent": "Please agree to upload new results before continuing.",
+    "failed": "We couldn’t claim this box. Please try again.",
+    "changed": "Your sign-in changed or expired. Reload the page and check your account before claiming.",
+    "unavailable": "Claiming is unavailable right now. Please try again later.",
+    "noscript": "Turn on JavaScript to claim your box."
   },
   "SignIn": {
     "title": "Sign in with email",
@@ -335,7 +369,7 @@
         "email": {
           "title": "Partnerships, press and private questions",
           "paragraphs": {
-            "p1": "Email us about the proposed pilot, research, funding or a story. Leave out your apartment number, box link and QR code."
+            "p1": "Email us about the proposed pilot, research, funding or a story. Leave out your apartment number, Claim Key, box link and QR code."
           },
           "links": {
             "email": {
@@ -403,7 +437,7 @@
         "short": {
           "title": "Before you plug in the box",
           "paragraphs": {
-            "p1": "The box tests your connection. It doesn’t read your browsing history or monitor what people do online.",
+            "p1": "The box checks your connection while it’s on. When you claim it, it starts sending new results to your account. It doesn’t read your browsing history or monitor what people do online.",
             "p2": "Measurement Lab publishes your connection’s public IP address and the time of each speed test. This happens even if the box sends no results to this project. Unplug the box to stop future checks."
           }
         },
@@ -431,7 +465,7 @@
         "uploads": {
           "title": "What the project receives",
           "paragraphs": {
-            "p1": "If uploads are on, the box checks in about every 5 minutes over an encrypted connection. It can send earlier results when service returns. We keep uploaded records until someone deletes them.",
+            "p1": "If uploads are on, the box checks in about every 5 minutes over an encrypted connection. After an outage, it can send results from checks that ran while uploads were on. We keep uploaded records until someone deletes them.",
             "p2": "We record when each check ran, what it tested, whether it worked and how long it took. This includes individual replies, timeouts, error categories and how many addresses a lookup returned. We record download and upload speeds, the percentage of download data sent again and response times before, during and after speed tests. The box reports its connection type and speed, cable status, network error counts and whether it found an address and a route to the internet.",
             "p3": "We record the software version, time since restart and whether the clock has synced. A new ID marks each restart. We record the last check-in and group results under a random box ID instead of your name or apartment number.",
             "p4": "Your housing development and internet provider may appear alongside that ID. These records aren’t anonymous. Our web host sees the public IP address and request time even though the measurement records omit the address."
@@ -440,8 +474,8 @@
         "report": {
           "title": "Who can see and delete your report",
           "paragraphs": {
-            "p1": "Anyone with the QR code or its link can view, save or delete your uploaded results without a password. Keep both private. To share results, use the downloaded file. First check the file and its name for your box ID, housing development and internet provider. Remove details you want to keep private. Printouts and PDFs may show the private link. Check the top and bottom of each page before sharing.",
-            "p2": "Open your report, choose the delete option and confirm. This removes the box record and its measurements from our database. The link stops working and we can’t accept new uploads for that box ID.",
+            "p1": "For new boxes, the setup QR code opens the claim page. Keep the printed Claim Key private. Once claimed, only the linked account can open the report on the website. Check downloaded files for identifying details before sharing.",
+            "p2": "Older boxes with private report links work differently. Anyone with that link can view and delete the saved results. Keep the link private. For help removing account-linked results, contact the project maintainer without including your key.",
             "p3": "Deletion doesn’t stop tests or erase files on the box, public M-Lab results, device management records or copies others saved. Unplug the box to stop testing."
           }
         },
@@ -449,21 +483,21 @@
           "title": "Updates for managed boxes",
           "paragraphs": {
             "p1": "Managed boxes use Mender for software updates. Mender receives a device inventory, such as the box’s software version. This is separate from uploads to your report.",
-            "p2": "Managed boxes also report how they’re working. Mender can receive the box’s temperature, free storage space, clock status and the number of results waiting to upload. It can also receive how long ago the box ran a check or uploaded results. These health reports don’t include your speed readings."
+            "p2": "After you claim a box, it can also report how it’s working. Mender can receive the box’s temperature, free storage space, clock status and the number of results waiting to upload. It can also receive how long ago the box ran a check or uploaded results. These health reports don’t include your speed readings."
           }
         },
         "website": {
           "title": "When you visit this site",
           "paragraphs": {
             "p1": "Our web host can see your IP address, browser details, request time and the page address you open. This includes links to box reports. We ask search engines not to list those pages.",
-            "p2": "We use Vercel Web Analytics and Speed Insights to count visits and link clicks and measure page speed. We filter out events for box reports, sign-in pages and account pages. The host may still log requests for those pages.",
+            "p2": "We use Vercel Web Analytics and Speed Insights to count visits and link clicks and measure page speed. We filter out events for box reports, claims, sign-in pages and account pages. The host may still log requests for those pages.",
             "p3": "We also count requests for email updates and confirmations. These events include your optional role or “none”, not your email address."
           }
         },
         "account": {
           "title": "When you sign in",
           "paragraphs": {
-            "p1": "We use Resend to email you a one-time sign-in link. Keep it private. When you first use it, we create an account with your email address and a random ID. This doesn’t subscribe you to email updates or link a box to your account.",
+            "p1": "We use Resend to email you a one-time sign-in link. Keep it private. When you first use it, we create an account with your email address and a random ID. Signing in alone doesn’t subscribe you to email updates or claim a box. When you claim a box, we link your account ID to the box and its measurements.",
             "p2": "We use a cookie to keep you signed in. Sign out on shared devices. We can store your IP address, browser details and sign-in times with your session. We also limit repeated requests by email address and IP address."
           }
         },
@@ -478,7 +512,7 @@
         "changes": {
           "title": "How to unsubscribe or ask a privacy question",
           "paragraphs": {
-            "p1": "Email the project maintainer to unsubscribe, request removal of your email address or ask a privacy question. Our email provider handles these messages. Don’t include your QR code or report link."
+            "p1": "Email the project maintainer to unsubscribe, request removal of your email address or ask a privacy question. Our email provider handles these messages. Don’t include your Claim Key, QR code or report link."
           },
           "links": {
             "email": {

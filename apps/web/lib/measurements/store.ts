@@ -15,9 +15,12 @@ export class ConflictError extends Error {
   }
 }
 
+export type UploadPolicy = { upload_since: string | null };
+
 export interface MeasurementsStore {
   provisionBox(input: ProvisionBoxInput, now?: Date): Promise<BoxRecord>;
-  hasIngestTokenHash(ingestTokenHash: string): Promise<boolean>;
+  // null: unknown device. A known device can measure locally in either state.
+  uploadPolicy(ingestTokenHash: string): Promise<UploadPolicy | null>;
   ingestByTokenHash(
     ingestTokenHash: string,
     batch: IngestBatch,

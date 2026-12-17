@@ -23,15 +23,19 @@ if (bin) {
       assert.deepEqual(identity.rows, [{ dir: `${socket}/db`, listeners: "" }]);
       await migrateDatabase(pool);
       const store = new PostgresMeasurementsStore(pool);
-      const ingest = hashToken("synthetic-ingest"),
-        view = hashToken("synthetic-view");
+      const ingest = hashToken("synthetic-ingest");
       await store.provisionBox({
         box_id: "synthetic",
         ingest_token_hash: ingest,
-        view_token_hash: view,
+        view_token_hash: null,
+        claim_key_hash: hashToken("synthetic-key"),
         isp: null,
         development: null,
       });
+      const { rows: [owner] } = await pool.query(`INSERT INTO auth_user (name, email, "emailVerified")
+        VALUES ('Test', 'window@example.com', true) RETURNING id`);
+      await pool.query(`UPDATE boxes SET owner_id=$1, claimed_at='2026-01-01Z', upload_since='2026-01-01Z'
+                        WHERE box_id='synthetic'`, [owner.id]);
       const now = new Date("2026-12-10T12:05:00.000Z");
       const minutes = 30 * 24 * 60;
       const probes = (["router", "1.1.1.1", "8.8.8.8"] as const).flatMap(
@@ -128,13 +132,13 @@ if (bin) {
           .map((p) => ({ outcome: p.outcome, offset_us: p.setup_end_offset_us }))
           .sort((a, b) => a.outcome.localeCompare(b.outcome)),
       );
-      const report = await store.getBoxViewByTokenHash(view, 30, now);
+      const report = await store.getBoxMeasurements("synthetic", 30, now, owner.id);
       assert.equal(report?.reachability.total_rounds, minutes);
       assert.equal(report.reachability.online_rounds, minutes);
       assert.equal(report.reachability.stretches.length, 1);
       assert.equal(report.scans.length, 2);
       assert.equal(
-        (await store.getBoxMeasurements("synthetic", 1, now)).reachability
+        (await store.getBoxMeasurements("synthetic", 1, now, owner.id)).reachability
           .total_rounds,
         1440,
       );

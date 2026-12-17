@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { auth_user } from "./auth.ts";
 import {
   bigint,
   boolean,
@@ -18,7 +19,13 @@ import {
 export const boxes = pgTable("boxes", {
   box_id: text().primaryKey(),
   ingest_token_hash: text().notNull(),
-  view_token_hash: text().notNull(),
+  // Original QR reports and account-owned boxes are mutually exclusive.
+  view_token_hash: text(),
+  claim_key_hash: text(),
+  owner_id: uuid(),
+  claimed_at: timestamp({ withTimezone: true }),
+  // Null when unclaimed or paused. Resuming starts a new upload window.
+  upload_since: timestamp({ withTimezone: true }),
   development: text(),
   isp: text(),
   app_version: text(),
@@ -27,6 +34,13 @@ export const boxes = pgTable("boxes", {
 }, (table) => [
   unique("boxes_ingest_token_hash_key").on(table.ingest_token_hash),
   unique("boxes_view_token_hash_key").on(table.view_token_hash),
+  unique("boxes_claim_key_hash_key").on(table.claim_key_hash),
+  index("boxes_owner_idx").on(table.owner_id),
+  foreignKey({ name: "boxes_owner_fk", columns: [table.owner_id], foreignColumns: [auth_user.id] }).onDelete("restrict"),
+  check("boxes_upload_window", sql`upload_since IS NULL OR (owner_id IS NOT NULL AND upload_since >= claimed_at)`),
+  check("boxes_claim_hash_hex", sql`claim_key_hash ~ '^[0-9a-f]{64}$' AND claim_key_hash <> ingest_token_hash`),
+  check("boxes_access_mode", sql`(view_token_hash IS NOT NULL AND claim_key_hash IS NULL AND owner_id IS NULL AND claimed_at IS NULL)
+    OR (view_token_hash IS NULL AND claim_key_hash IS NOT NULL AND (owner_id IS NULL) = (claimed_at IS NULL))`),
   check("boxes_app_version_check", sql`app_version ~ '^(dev|[0-9a-f]{12}([+]dirty)?|v?[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6})$'`),
   check("boxes_box_id_format", sql`box_id ~ '^[A-Za-z0-9_-]{4,64}$'`),
   check("boxes_ingest_hash_hex", sql`ingest_token_hash ~ '^[0-9a-f]{64}$'`),
@@ -34,6 +48,12 @@ export const boxes = pgTable("boxes", {
   check("boxes_development_len", sql`(development IS NULL) OR ((length(development) > 0) AND (length(development) <= 120))`),
   check("boxes_isp_format", sql`(isp IS NULL) OR (isp ~ '^[a-z0-9_-]{1,32}$')`),
 ]);
+
+export const claimLimits = pgTable("box_claim_limits", {
+  bucket: text().primaryKey(),
+  attempts: integer().notNull(),
+  expires_at: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [index("box_claim_limits_expiry_idx").on(table.expires_at)]);
 
 export const rounds = pgTable("rounds", {
   id: bigint({ mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),

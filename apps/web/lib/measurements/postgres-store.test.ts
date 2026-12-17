@@ -13,7 +13,7 @@ function transaction(failChild = false) {
     async query(sql: string, params: string[]) {
       statements.push(sql);
       if (sql.startsWith("SELECT box_id"))
-        return { rows: [{ box_id: "test" }] };
+        return { rows: [{ box_id: "test", since: 0 }] };
       if (sql.startsWith("INSERT INTO rounds")) {
         // Simulate a conflict on the first parent, returning only the second.
         return {

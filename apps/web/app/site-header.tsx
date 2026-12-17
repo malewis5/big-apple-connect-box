@@ -73,12 +73,12 @@ export async function SiteHeader({ children, showNotice = true }: {
           </div>
         </aside>
       )}
-      {/* Let the name wrap first, then move navigation below it at large text sizes. */}
+      {/* Keep account actions together. When space is tight, show just the mark but keep its accessible name. */}
       <header className={`${CONTAINER} flex flex-wrap items-center gap-3 py-3 text-emerald-950 wrap-anywhere`}>
-        <div className="min-w-0 flex-[1_1_8rem]">
-          <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 rounded-sm text-sm font-semibold tracking-tight hover:text-emerald-800 sm:text-base">
+        <div className={children ? "@container min-w-0 flex-[1_1_2.75rem]" : "min-w-0 flex-[1_1_8rem]"}>
+          <Link href="/" className="inline-flex min-h-11 min-w-11 items-center gap-2.5 rounded-sm text-sm font-semibold tracking-tight hover:text-emerald-800 sm:text-base">
             <BoxMark />
-            <span translate="no">{SITE_NAME}</span>
+            <span translate="no" className={children ? "@max-[12rem]:sr-only" : undefined}>{SITE_NAME}</span>
           </Link>
         </div>
         {children ?? <MarketingNavigation />}

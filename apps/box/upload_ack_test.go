@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -98,7 +97,7 @@ func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
 		{"impossible heartbeat counts", oneRound, false, 0, 1, true},
 		{"valid heartbeat", zero, false, 0, 1, false},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var payload wireBatch
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Errorf("%s: decode request: %v", step.name, err)
@@ -111,7 +110,7 @@ func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, step.body)
 		}))
-		writeUploadConfig(t, dir, srv.URL, "test-token")
+		writeUploadConfig(t, dir, srv.URL+ingestPath, "test-token")
 		err := runUpload(dir, srv.Client())
 		srv.Close()
 		if (err != nil) != step.wantError {

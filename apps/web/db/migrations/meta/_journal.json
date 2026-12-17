@@ -8,6 +8,13 @@
       "when": 1797536827857,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797549223687,
+      "tag": "0001_box_claims_and_uploads",
+      "breakpoints": true
     }
   ]
 }

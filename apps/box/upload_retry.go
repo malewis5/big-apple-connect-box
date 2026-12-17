@@ -30,7 +30,7 @@ func deferBatch(month string, b wireBatch) deferredBatch {
 	return d
 }
 
-func (d deferredBatch) read(dir string) (wireBatch, error) {
+func (d deferredBatch) read(dir, since string) (wireBatch, error) {
 	db, err := openReadOnlyDB(filepath.Join(dir, d.Month))
 	if err != nil {
 		return wireBatch{}, err
@@ -38,13 +38,13 @@ func (d deferredBatch) read(dir string) (wireBatch, error) {
 	defer db.Close()
 	b := wireBatch{Schema: wireSchema, AppVersion: version}
 	if d.Scans.First > 0 {
-		b.Scans, err = loadScans(db, d.Scans.First-1, d.Scans.Last, maxScansPerBatch)
+		b.Scans, err = loadScans(db, d.Scans.First-1, d.Scans.Last, maxScansPerBatch, since)
 		if err != nil {
 			return wireBatch{}, err
 		}
 	}
 	if d.Rounds.First > 0 {
-		b.Rounds, err = loadRounds(db, d.Rounds.First-1, d.Rounds.Last, maxRoundsPerBatch)
+		b.Rounds, err = loadRounds(db, d.Rounds.First-1, d.Rounds.Last, maxRoundsPerBatch, since)
 		if err != nil {
 			return wireBatch{}, err
 		}

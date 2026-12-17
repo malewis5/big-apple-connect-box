@@ -240,7 +240,7 @@
       "uptime_us": 48250000,
       "started_at": "2026-11-19T21:04:05.000Z",
       "completed_at": "2026-11-19T21:04:10.000Z",
-      "clock_synchronized": false,
+      "clock_synchronized": true,
       "version": "5d607fc5af54+dirty",
       "duration_us": 5000100,
       "passed": false,

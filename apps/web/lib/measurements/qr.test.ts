@@ -23,23 +23,31 @@ describe("QR Version 4-L generator", () => {
     assert.throws(() => qrSvgPath("é".repeat(40))); // 80 UTF-8 bytes
   });
 
-  it("preserves the configured hostname in a self-hosted fallback URL", () => {
-    const svg = renderBoxLabelSvg({
-      boxId: "bac_7k4m9p2x",
-      url: "https://www.example.org/b/AbCdEf0123456789-_xyZW",
-    });
-    assert.ok(svg.includes(">www.example.org/b/AbCdEf0123456789-_xyZW<"));
+  it("encodes only the public /claim URL, independent of the key or device", () => {
+    const publicPath = qrSvgPath("https://www.example.org:8443/claim");
+    for (const claimKey of ["ABCDEFGHJKMN", "23456789PQRS"]) {
+      const svg = renderBoxLabelSvg({
+        boxId: "bac_7k4m9p2x",
+        siteUrl: "https://www.example.org:8443/private?secret=value#extra",
+        claimKey,
+      });
+      assert.equal(svg.match(/<path d="([^"]+)"/)?.[1], publicPath);
+      assert.ok(svg.includes(">www.example.org:8443/claim<"));
+      assert.doesNotMatch(svg, /private|secret|extra/);
+    }
   });
 
-  it("renders a self-contained printable SVG label with box_id, fallback URL, and crispEdges", () => {
+  it("prints a human-readable key, fallback URL and device ID", () => {
     const svg = renderBoxLabelSvg({
       boxId: "bac_7k4m9p2x",
-      url: "https://www.bigappleconnect.com/b/AbCdEf0123456789-_xyZW",
+      siteUrl: "https://www.bigappleconnect.com",
+      claimKey: "ABCDEFGHJKMN",
     });
     assert.ok(svg.startsWith("<svg "));
     assert.ok(svg.includes('shape-rendering="crispEdges"'));
-    assert.ok(svg.includes("Scan to check your internet"));
-    assert.ok(svg.includes(">www.bigappleconnect.com/b/AbCdEf0123456789-_xyZW<"));
-    assert.ok(svg.includes("Box bac_7k4m9p2x"));
+    assert.ok(svg.includes(">www.bigappleconnect.com/claim<"));
+    assert.ok(svg.includes(">Claim Key<"));
+    assert.ok(svg.includes(">ABCD-EFGH-JKMN<"));
+    assert.ok(svg.includes("Device ID: bac_7k4m9p2x"));
   });
 });

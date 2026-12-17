@@ -1,7 +1,6 @@
 import { Button } from "@ui-sdk/react/button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 import { currentUserId } from "@/lib/auth/server";
 import { BoxMark } from "../../box-mark";
 import { SITE_NAME } from "../../site";
@@ -15,18 +14,16 @@ export async function generateMetadata() {
   return { title: signIn.form.title };
 }
 
-// Only the redirect and invalid-link notice depend on the request. Never
-// replace the email field when the session resolves while someone is typing.
-async function LinkNotice({ searchParams }: PageProps<"/sign-in">) {
-  const [id, query] = await Promise.all([currentUserId(), searchParams]);
-  if (id) redirect("/dashboard");
-  if (!query.error) return null;
-  const { signIn } = await getContent();
-  return <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-900">{signIn.expired}</p>;
-}
+export const instant = false;
 
-export default async function SignInPage(props: PageProps<"/sign-in">) {
-  const { signIn } = await getContent();
+export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
+  const [id, query, { signIn, claim }] = await Promise.all([currentUserId(), searchParams, getContent()]);
+  // Only these two local destinations can receive a sign-in link.
+  const destination = query.next === "/claim" ? "/claim" : "/dashboard";
+  if (id) redirect(destination);
+  const labels = destination === "/claim"
+    ? { ...signIn.form, title: claim.signInTitle, body: claim.signInBody }
+    : signIn.form;
   return (
     <main className="flex flex-1 items-center justify-center bg-paper px-4 py-8 text-ink sm:py-12">
       <div className="w-full max-w-[28rem] min-w-0 wrap-anywhere">
@@ -42,8 +39,8 @@ export default async function SignInPage(props: PageProps<"/sign-in">) {
         <div className={CARD}>
           <MailSkyline />
           <div className="p-6 sm:p-9">
-            <SignInForm labels={signIn.form}>
-              <Suspense fallback={null}><LinkNotice {...props} /></Suspense>
+            <SignInForm key={destination} labels={labels} destination={destination}>
+              {query.error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-900">{signIn.expired}</p>}
             </SignInForm>
           </div>
         </div>

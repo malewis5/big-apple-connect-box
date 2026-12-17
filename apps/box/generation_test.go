@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,7 +46,7 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	var requests []wireBatch
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload wireBatch
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decode upload: %v", err)
@@ -57,7 +56,7 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test-token")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "test-token")
 
 	upload := func(n int, bootID string) monthCursor {
 		t.Helper()
@@ -88,7 +87,7 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 		db := testDB(t, path)
 		for i := range tc.n {
 			when := at.Add(time.Duration(i) * time.Minute)
-			_, err := save(db, Scan{StartedAt: when, CompletedAt: when, Version: "dev", ScanEvidence: ScanEvidence{BootID: tc.bootID}})
+			_, err := save(db, Scan{StartedAt: when, CompletedAt: when, Version: "dev", ScanEvidence: ScanEvidence{ClockSynchronized: true, BootID: tc.bootID}})
 			must(t, err)
 			must(t, saveRound(db, roundAt(when, tc.bootID)))
 		}
@@ -134,7 +133,7 @@ func TestUploadCursorIsBoundToGeneration(t *testing.T) {
 		{"the same generation, past the last row", monthCursor{Generation: generation, RoundID: 99}, []string{"first", "second", "third"}},
 		{"the same generation, nothing new", monthCursor{Generation: generation, RoundID: 3}, nil},
 	} {
-		batch, next, rows, err := readUploadBatch(path, tc.cursor)
+		batch, next, rows, err := readUploadBatch(path, tc.cursor, testUploadSince)
 		must(t, err)
 		if want := (monthCursor{Generation: generation, RoundID: 3}); !slices.Equal(bootIDs(batch), tc.want) || next != want || rows != (tc.want != nil) {
 			t.Errorf("%s: sent %v with cursor %+v, want %v with %+v", tc.name, bootIDs(batch), next, tc.want, want)
@@ -152,7 +151,7 @@ func TestInvalidShardGenerationKeepsCursor(t *testing.T) {
 	for _, spoil := range []string{`DELETE FROM shard_generation`, `INSERT INTO shard_generation VALUES ('short'), ('second')`} {
 		_, err := db.Exec(spoil)
 		must(t, err)
-		if batch, got, rows, err := readUploadBatch(path, cursor); err == nil || got != cursor || rows || len(batch.Rounds) != 0 {
+		if batch, got, rows, err := readUploadBatch(path, cursor, testUploadSince); err == nil || got != cursor || rows || len(batch.Rounds) != 0 {
 			t.Fatalf("after %s: sent %d rounds with cursor %+v, err %v, want nothing, the cursor unchanged and an error", spoil, len(batch.Rounds), got, err)
 		}
 	}

@@ -18,9 +18,13 @@ const (
 	maxHealthCount     = 10_000
 )
 
+func runHealth(dir string, h host, out io.Writer) {
+	reportHealth(dir, h, out, "") // Only local health includes all measurements.
+}
+
 // Report only fixed keys and bounded integers. Missing telemetry is -1, not
 // zero: in particular, don't mistake an unreadable backlog for an empty one.
-func runHealth(dir string, h host, out io.Writer) {
+func reportHealth(dir string, h host, out io.Writer, since string) {
 	// Don't use loadUploadStateOrReset: it logs error details and silently
 	// treating unreadable cursors as empty would overstate the backlog.
 	var state struct {
@@ -35,7 +39,7 @@ func runHealth(dir string, h host, out io.Writer) {
 	entries, dirErr := os.ReadDir(dir)
 	months := monthDatabases(entries)
 	for _, month := range months {
-		part, err := readDBHealth(filepath.Join(dir, month), state.Months[month], now)
+		part, err := readDBHealth(filepath.Join(dir, month), state.Months[month], now, since)
 		if err != nil {
 			unreadable++
 			continue
@@ -53,8 +57,12 @@ func runHealth(dir string, h host, out io.Writer) {
 		unreadable = -1
 	}
 	uploadAge, deferred := -1, -1
-	if stateOK {
+	if stateOK && state.LastDataUploadAt.UTC().Format(timeFormat) >= since {
 		uploadAge = ageMinutes(now, state.LastDataUploadAt)
+	}
+	// Retry ranges carry only row IDs, not times. Don't report an unscoped
+	// queue length to managed inventory, even after a successful policy check.
+	if stateOK && since == "" {
 		deferred = min(maxHealthCount, len(state.Deferred))
 	}
 	synced := 0
@@ -89,7 +97,7 @@ type dbHealth struct {
 
 // Inspect the newest insertion in each stream, not MAX(time) across a
 // year's rows. Count actual rows after the upload cursors, not gaps in IDs.
-func readDBHealth(path string, cursor monthCursor, now time.Time) (dbHealth, error) {
+func readDBHealth(path string, cursor monthCursor, now time.Time, since string) (dbHealth, error) {
 	db, err := openReadOnlyDB(path)
 	if err != nil {
 		return dbHealth{}, err
@@ -103,26 +111,29 @@ func readDBHealth(path string, cursor monthCursor, now time.Time) (dbHealth, err
 	}
 	var result dbHealth
 	for _, stream := range []struct {
-		table, timestamp string
-		cursor           int64
-		count            *int
+		table, start, timestamp string
+		cursor                  int64
+		count                   *int
 	}{
-		{"scans", "completed_at", cursor.ScanID, &result.scans},
-		{"rounds", "at", cursor.RoundID, &result.rounds},
+		{"scans", "started_at", "completed_at", cursor.ScanID, &result.scans},
+		{"rounds", "at", "at", cursor.RoundID, &result.rounds},
 	} {
 		after, err := clampCursorToMaxID(db, stream.table, stream.cursor)
 		if err != nil {
 			return dbHealth{}, err
 		}
+		// As in the uploader, a scan must have started within the window;
+		// finishing after the cutoff isn't enough. Age still uses completion.
+		eligible := `(?1 = '' OR (clock_synchronized = 1 AND ` + stream.start + ` >= ?1))`
 		var latest sql.NullString
 		err = db.QueryRow(`SELECT
-			(SELECT `+stream.timestamp+` FROM `+stream.table+` ORDER BY id DESC LIMIT 1),
-			(SELECT COUNT(*) FROM (SELECT 1 FROM `+stream.table+` WHERE id > ? LIMIT ?))`,
-			after, maxHealthCount).Scan(&latest, stream.count)
+			(SELECT `+stream.timestamp+` FROM `+stream.table+` WHERE `+eligible+` ORDER BY id DESC LIMIT 1),
+			(SELECT COUNT(*) FROM (SELECT 1 FROM `+stream.table+` WHERE id > ?2 AND `+eligible+` LIMIT ?3))`,
+			since, after, maxHealthCount).Scan(&latest, stream.count)
 		if err != nil {
 			return dbHealth{}, err
 		}
-		if at, err := time.Parse(timeFormat, latest.String); err == nil && !at.After(now) && at.After(result.last) {
+		if at, err := time.Parse(timeFormat, latest.String); err == nil && latest.String >= since && !at.After(now) && at.After(result.last) {
 			result.last = at
 		}
 	}

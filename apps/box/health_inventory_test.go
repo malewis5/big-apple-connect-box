@@ -17,26 +17,32 @@ func TestHealthInventoryWrapper(t *testing.T) {
 		t.Fatal("inventory wrapper isn't executable")
 	}
 	// Substitute the Linux tools without needing root, a service user or a Pi.
-	for _, tc := range []struct{ status, space, want string }{
-		{"0", "123", "bac_health_available=1\nbac_new_scans=2\nbac_free_mib=123\n"},
-		{"1", "disk-name", "bac_health_available=0\nbac_free_mib=-1\n"},
-		{"1", "98765432", "bac_health_available=0\nbac_free_mib=1000000\n"},
+	for _, tc := range []struct{ status, snapshot, space, want string }{
+		{"0", "bac_new_scans=2", "123", "bac_health_available=1\nbac_new_scans=2\nbac_free_mib=123\n"},
+		{"0", "bac_new_rounds=2", "disk-name", "bac_health_available=1\nbac_new_rounds=2\nbac_free_mib=-1\n"},
+		{"0", "bac_new_rounds=2", "98765432", "bac_health_available=1\nbac_new_rounds=2\nbac_free_mib=1000000\n"},
+		{"0", "", "123", ""},        // inactive
+		{"1", "partial", "123", ""}, // config error or timeout
 	} {
+		called := filepath.Join(t.TempDir(), "called-df")
 		cmd := exec.Command("sh", "-c", `
 			timeout() {
 				case "$*" in
-					*"runuser -u big-apple-connect-box -- /bin/sh -c "*"cd /data/big-apple-connect-box"*"exec /usr/bin/big-apple-connect-box health"*) ;;
+					*"runuser -u big-apple-connect-box -- /bin/sh -c "*"cd /data/big-apple-connect-box"*"exec /usr/bin/big-apple-connect-box inventory"*) ;;
 					*) return 99 ;;
 				esac
 				echo "private diagnostic" >&2
-				echo bac_new_scans=2
+				echo "$health"
 				return "$status"
 			}
-			df() { printf 'Avail\n%s\n' "$space"; }
-			status=$1 space=$2
-			. "$3"
-		`, "sh", tc.status, tc.space, path)
+			df() { touch "$called"; printf 'Avail\n%s\n' "$space"; }
+			status=$1 health=$2 space=$3 called=$4
+			. "$5"
+		`, "sh", tc.status, tc.snapshot, tc.space, called, path)
 		out, err := cmd.CombinedOutput()
+		if _, err := os.Stat(called); tc.want == "" && !os.IsNotExist(err) {
+			t.Error("wrapper measured free space without a snapshot")
+		}
 		if err != nil || string(out) != tc.want {
 			t.Errorf("wrapper: %q, %v; want %q", out, err, tc.want)
 		}

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,7 +18,7 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	at := time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	db := testDB(t, path)
-	_, err := save(db, Scan{StartedAt: at, CompletedAt: at, Version: "dev", ScanEvidence: ScanEvidence{BootID: "scan"}})
+	_, err := save(db, Scan{StartedAt: at, CompletedAt: at, Version: "dev", ScanEvidence: ScanEvidence{ClockSynchronized: true, BootID: "scan"}})
 	must(t, err)
 	for _, bootID := range []string{"a", "bad", "b"} {
 		must(t, saveRound(db, roundAt(at, bootID)))
@@ -42,13 +42,14 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	must(t, saveRound(testDB(t, monthlyPath(dir, later)), roundAt(later, "later")))
 
 	var delivered []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var fixed atomic.Bool
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var b wireBatch
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			t.Error(err)
 			return
 		}
-		if slices.Contains(bootIDs(b), "bad") && r.URL.Path != "/fixed" {
+		if slices.Contains(bootIDs(b), "bad") && !fixed.Load() {
 			http.Error(w, "invalid round", http.StatusBadRequest)
 			return
 		}
@@ -66,7 +67,7 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "test")
 	statePath := filepath.Join(dir, uploadStateFile)
 	checkPending := func(want []string) {
 		t.Helper()
@@ -86,7 +87,7 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	checkPending([]string{"scan", "a", "b", "later"})
 	must(t, saveRound(db, roundAt(at.Add(time.Minute), "fresh")))
 	checkPending([]string{"fresh"})
-	writeUploadConfig(t, dir, srv.URL+"/fixed", "test")
+	fixed.Store(true)
 	must(t, runUpload(dir, srv.Client()))
 	must(t, runUpload(dir, srv.Client()))
 	if !slices.Equal(delivered, []string{"bad"}) || len(loadUploadStateOrReset(statePath).Deferred) != 0 {
@@ -147,12 +148,12 @@ func TestUploadPrunesDeferredWithDatabase(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, uploadStateFile)
 	must(t, saveUploadState(path, uploadState{Deferred: []deferredBatch{{Month: "scans-2024-01.db", Scans: rowRange{1, 2}}}}))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newIngestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test")
+	writeUploadConfig(t, dir, srv.URL+ingestPath, "test")
 	must(t, runUpload(dir, srv.Client()))
 	data, err := os.ReadFile(path)
 	must(t, err)

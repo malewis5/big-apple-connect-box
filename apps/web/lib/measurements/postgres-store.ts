@@ -7,6 +7,7 @@ import {
   summarizeReachability,
   type BoxMeasurements,
   type BoxMeta,
+  type OwnedBox,
   type BoxRecord,
   type BoxViewData,
   type RoundEvidence,
@@ -18,9 +19,14 @@ import {
   type ProvisionBoxInput,
   type ScanRecord,
 } from "./model.ts";
-import { ConflictError, type MeasurementsStore } from "./store.ts";
+import { ConflictError, type MeasurementsStore, type UploadPolicy } from "./store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const CAN_UPLOAD = `owner_id IS NOT NULL AND upload_since IS NOT NULL`;
+// Wire times are in milliseconds. Round the PostgreSQL boundary up, never
+// down into the last fraction of a millisecond before consent.
+const UPLOAD_MS = `ceil(extract(epoch FROM upload_since) * 1000)::float8`;
 
 function toIso(value: Date | string): string {
   return value instanceof Date
@@ -53,12 +59,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     input: ProvisionBoxInput,
     now: Date = new Date(),
   ): Promise<BoxRecord> {
-    const [row] = await this.db
+    let [row] = await this.db
       .insert(boxes)
       .values({ ...input, created_at: now })
       .onConflictDoNothing()
       .returning();
-    if (!row) throw new ConflictError("box_id or token hash is already registered");
+    // An operator can retry after losing the registration response, never
+    // replace another box or reactivate an already consumed key.
+    if (!row && input.claim_key_hash) {
+      [row] = await this.db.select().from(boxes).where(eq(boxes.box_id, input.box_id));
+      if (!row || row.claim_key_hash !== input.claim_key_hash || row.ingest_token_hash !== input.ingest_token_hash ||
+          row.development !== input.development || row.isp !== input.isp) throw new ConflictError("Registration conflict");
+    }
+    if (!row) throw new ConflictError("Registration conflict");
     return {
       ...row,
       created_at: toIso(row.created_at),
@@ -66,12 +79,43 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     };
   }
 
-  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
-    const rows = await this.db
-      .select({ id: boxes.box_id })
-      .from(boxes)
-      .where(eq(boxes.ingest_token_hash, ingestTokenHash));
-    return rows.length > 0;
+  async uploadPolicy(ingestTokenHash: string): Promise<UploadPolicy | null> {
+    const { rows: [box] } = await this.pool.query<{ since: number | null }>(
+      `SELECT CASE WHEN ${CAN_UPLOAD} THEN ${UPLOAD_MS} END AS since
+         FROM boxes WHERE ingest_token_hash = $1`, [ingestTokenHash],
+    );
+    if (!box) return null;
+    return { upload_since: box.since === null ? null : new Date(box.since).toISOString() };
+  }
+
+  // For the future owner control. Duplicate requests never advance the window.
+  async setUploadsEnabled(userId: string, boxId: string, enabled: boolean): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `UPDATE boxes SET upload_since = CASE WHEN $3 THEN COALESCE(upload_since, clock_timestamp()) END
+        WHERE owner_id = $1 AND box_id = $2`, [userId, boxId, enabled],
+    );
+    return rowCount === 1;
+  }
+
+  async listOwnedBoxes(userId: string, boxId?: string): Promise<OwnedBox[]> {
+    const { rows } = await this.pool.query<{
+      box_id: string; development: string | null; isp: string | null; app_version: string | null;
+      last_seen_at: Date | null; server_now: Date; has_measurements: boolean;
+    }>(`SELECT b.box_id, b.development, b.isp, b.app_version, b.last_seen_at, now() AS server_now,
+               (EXISTS (SELECT 1 FROM rounds r WHERE r.box_id=b.box_id) OR
+                EXISTS (SELECT 1 FROM scans s WHERE s.box_id=b.box_id)) AS has_measurements
+        FROM boxes b WHERE owner_id=$1 AND ($2::text IS NULL OR box_id=$2)
+        ORDER BY claimed_at DESC, box_id`, [userId, boxId ?? null]);
+    return rows.map(({ server_now, last_seen_at, ...fields }) => ({
+      ...fields, last_seen_at: toOptIso(last_seen_at), status: deriveBoxStatus(toOptIso(last_seen_at), server_now),
+    }));
+  }
+
+  async getOwnedBoxReport(userId: string, boxId: string, days: number): Promise<BoxViewData | null> {
+    const [meta] = await this.listOwnedBoxes(userId, boxId);
+    if (!meta) return null;
+    const measurements = await this.getBoxMeasurements(boxId, days, undefined, userId);
+    return { ...meta, ...measurements };
   }
 
   async ingestByTokenHash(
@@ -85,9 +129,8 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     if (!hasRows) {
       const res = await this.pool.query<{ box_id: string }>(
         `UPDATE boxes
-            SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
-                app_version = $3
-          WHERE ingest_token_hash = $1
+            SET last_seen_at = GREATEST(last_seen_at, $2::timestamptz), app_version = $3
+          WHERE ingest_token_hash = $1 AND ${CAN_UPLOAD}
           RETURNING box_id`,
         [ingestTokenHash, now.toISOString(), batch.app_version],
       );
@@ -103,35 +146,24 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     try {
       await client.query("BEGIN");
 
-      // FOR UPDATE locks the box row against concurrent DELETE while
-      // serializing ingests for this box.
-      const boxRes = await client.query<{ box_id: string }>(
-        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1 FOR UPDATE",
+      // Recheck under the row lock: a pause or even a full pause/resume can
+      // commit while the HTTP handler is parsing a batch.
+      const { rows: [box] } = await client.query<{ box_id: string; since: number }>(
+        `SELECT box_id, ${UPLOAD_MS} AS since FROM boxes WHERE ingest_token_hash = $1
+          AND ${CAN_UPLOAD} FOR UPDATE`,
         [ingestTokenHash],
       );
-      if (boxRes.rows.length === 0) {
+      // Reject a mixed batch atomically. A test spanning the boundary is local
+      // only, as is any reading whose start time cannot be trusted.
+      if (!box ||
+          batch.rounds.some(r => !r.clock_synchronized || Date.parse(r.at) < box.since) ||
+          batch.scans.some(s => !s.clock_synchronized || Date.parse(s.started_at) < box.since)) {
         await client.query("ROLLBACK");
         return null;
       }
-      const boxId = boxRes.rows[0].box_id;
-
-      const rounds = await insertParents(client, boxId, "rounds", batch.rounds);
-      const scans = await insertParents(client, boxId, "scans", batch.scans);
-
-      await client.query(
-        `UPDATE boxes
-            SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
-                app_version = $3
-          WHERE box_id = $1`,
-        [boxId, now.toISOString(), batch.app_version],
-      );
-
+      const result = await writeBatch(client, box.box_id, batch, now);
       await client.query("COMMIT");
-      return {
-        box_id: boxId,
-        schema: 1,
-        accepted: { rounds, scans },
-      };
+      return result;
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});
       // If a concurrent DELETE raced right before the lock, treat as unauthorized.
@@ -175,6 +207,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     boxId: string,
     days: number,
     now?: Date,
+    ownerId?: string,
   ): Promise<BoxMeasurements> {
     // Use one connection for all three reads to avoid consuming multiple pool
     // slots per request, and take one consistent database timestamp when `now`
@@ -184,7 +217,11 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       const until =
         now ?? (await client.query<{ now: Date }>("SELECT now() AS now")).rows[0].now;
       const cutoffMs = until.getTime() - days * DAY_MS;
-      const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString()];
+      const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString(), ownerId ?? null];
+      // Recheck ownership inside each read, even if an ID was re-provisioned
+      // after its metadata was authorized. Null is for old QR reports only.
+      const visible = `EXISTS (SELECT 1 FROM boxes b WHERE b.box_id=$1
+                                AND b.owner_id IS NOT DISTINCT FROM $4::uuid)`;
 
       const scansRes = await client.query<{
         started_at: Date | string;
@@ -204,7 +241,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
                 upload_throughput, upload_latency,
                 link_type, link_speed_mbps
            FROM scans
-          WHERE box_id = $1 AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
+          WHERE box_id = $1 AND ${visible} AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
           ORDER BY started_at DESC`,
         window,
       );
@@ -215,7 +252,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       // Only collapse identical outcomes here; model.ts clips and classifies.
       const rounds = await client.query<RoundEvidence>(
         `WITH boots AS (
-           SELECT DISTINCT boot_id FROM rounds WHERE box_id = $1 AND at >= $2
+           SELECT DISTINCT boot_id FROM rounds WHERE box_id = $1 AND ${visible} AND at >= $2
          )
          SELECT r.boot_id, r.uptime_us::float8, r.at, r.clock_synchronized,
            CASE WHEN n.round_id IS NOT NULL THEN json_build_object(
@@ -288,6 +325,17 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       .returning({ id: boxes.box_id });
     return rows.length > 0;
   }
+}
+
+// The caller locks the target box in its transaction before writing.
+export async function writeBatch(client: PoolClient, boxId: string, batch: IngestBatch, now: Date): Promise<IngestResult> {
+  const rounds = await insertParents(client, boxId, "rounds", batch.rounds);
+  const scans = await insertParents(client, boxId, "scans", batch.scans);
+  await client.query(
+    `UPDATE boxes SET last_seen_at = GREATEST(last_seen_at, $2::timestamptz), app_version = $3
+      WHERE box_id = $1`, [boxId, now.toISOString(), batch.app_version],
+  );
+  return { box_id: boxId, schema: 1, accepted: { rounds, scans } };
 }
 
 const parentColumns = {
@@ -363,7 +411,7 @@ const globalForDb = globalThis as unknown as {
   __bacMeasurementsPool?: Pool;
 };
 
-export function getMeasurementsStore(): MeasurementsStore | null {
+export function getDatabasePool(): Pool | null {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return null;
   if (!globalForDb.__bacMeasurementsPool) {
@@ -379,5 +427,10 @@ export function getMeasurementsStore(): MeasurementsStore | null {
     });
     globalForDb.__bacMeasurementsPool = pool;
   }
-  return new PostgresMeasurementsStore(globalForDb.__bacMeasurementsPool);
+  return globalForDb.__bacMeasurementsPool;
+}
+
+export function getMeasurementsStore(): PostgresMeasurementsStore | null {
+  const pool = getDatabasePool();
+  return pool ? new PostgresMeasurementsStore(pool) : null;
 }

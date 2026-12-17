@@ -6,6 +6,7 @@ import {
   type ScanUpload,
 } from "../lib/measurements/model.ts";
 import { PostgresMeasurementsStore } from "../lib/measurements/postgres-store.ts";
+import { seedReport } from "./report-fixtures.ts";
 import { migrateDatabase } from "./migrate.ts";
 
 const DEFAULT_DB_URL = "postgres://localhost:5432/big_apple_connect_dev";
@@ -274,7 +275,7 @@ async function main() {
     }
 
     async function upload(spec: DemoBoxSpec, batch: IngestBatch, lastSeen: Date) {
-      const result = await store.ingestByTokenHash(hashToken(spec.ingest_token), batch, lastSeen);
+      const result = await seedReport(pool, spec.box_id, hashToken(spec.view_token), batch, lastSeen);
       if (result?.box_id !== spec.box_id) throw new Error("Demo ingest failed");
       // Ingest deduplicates by boot and uptime. Keep those exact samples inside
       // the dashboard window on later builds, without deleting or accumulating rows.

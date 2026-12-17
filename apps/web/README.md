@@ -28,12 +28,42 @@ folders in parentheses do not appear in URLs:
 - `(marketing)` wraps the homepage, information pages and newsletter confirmation
   in the public banner, navigation and footer. The navigation never shows Sign in or
   Dashboard, even for signed-in visitors.
-- `(dashboard)` uses UI SDK for the combined sign-in and sign-up form at
-  `/sign-in` and the Sign out button. `/dashboard` checks the session on the
-  server and shows a Coming Soon message beneath the wordmark and Sign out.
-  Neither page includes the City banner, marketing links or footer.
+- `(dashboard)` contains `/claim`, `/sign-in` and `/dashboard`. The server checks the signed-in account before listing or reading its boxes. Older private reports at `/b/` remain separate.
 
-QR reports under `/b/` keep their existing access and do not use account sign-in.
+## Provision and claim a box
+
+For managed Pis, use the [build with upload permission checks](../box/README.md#local-measurements-and-uploads) and a fresh identity per card. The flasher prepares files locally, then registers the box after a successful flash and ejection. The CLI also supports those stages separately.
+
+### Operator workflow
+
+1. Choose a fresh Claim Key in your flasher or let the CLI generate it. Preparation runs offline and writes a private `provisioned/<box_id>/` directory. Never include the Claim Key, `label.svg` or `registration.json` on the Pi.
+2. Flash the card and install only `upload.json` at `/data/big-apple-connect-box/upload.json` (owner `big-apple-connect-box`, mode `0600`). Verify the flash and eject the card.
+3. Register the prepared identity. For API registration, set `PROVISION_API_KEY` in the operator’s environment. Without `--api-url`, the CLI uses `DATABASE_URL` directly. On an uncertain response, retry registration with the same directory, not a new key.
+4. Print `label.svg` and pack it privately with the matching box. The QR opens `/claim`, not a private report. Keep the printed key and provisioning files out of Git and support logs.
+
+For a custom flasher, run the first command before flashing and the second only from the success handler. Set `prepared_dir` to the absolute directory printed by the first command:
+
+```sh
+pnpm --filter web db:provision --prepare
+pnpm --filter web db:provision --register "$prepared_dir" \
+  --api-url https://www.bigappleconnect.com
+```
+
+Use `--claim-key-stdin` with a private file or pipe to supply a custom key. Never put the key in a command argument. For local testing set both `--site-url` (prepare) and `--api-url` (register) to your local origin.
+
+### Resident workflow
+
+Open `/claim` from the setup card. If you’re signed out, the server redirects to `/sign-in?next=/claim`. Use the standard 10-minute sign-in link. It brings you back to `/claim` on whichever device opens it. Signing in alone never reserves a box or enables uploads.
+
+Check the displayed account, enter the printed Claim Key, review the measurement and privacy notice, and consent. Only **Claim this box** submits the key. The server rechecks the verified session and consent and limits attempts per account and network address. The key never travels in an email or URL.
+
+A single database update assigns the first verified owner and sets `upload_since` to the consent time. A null timestamp disables uploads without removing ownership or history. Resuming sets a new boundary. The key hash stays unique to prevent reissue, but can no longer claim a box. The owner can claim more boxes. The dashboard distinguishes a claimed box awaiting its first check-in, a heartbeat without data, measurement history and an offline device.
+
+### Rollout and existing boxes
+
+Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
+
+Verify the [upload policy endpoint](db/API.md#post-apiv1upload-policy) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
 
 ## Shared links and tokens
 
@@ -112,7 +142,7 @@ keep their original bindings.
 
 `/sign-in` uses Better Auth and Resend. The same form creates an account on
 first verification or signs in a returning user. The single-use link expires
-in 10 minutes. The link opens `/dashboard` for the current session.
+in 10 minutes. Normal sign-in opens `/dashboard`; sign-in from `/claim` returns to the claim form.
 This does not subscribe the user to updates or change box access.
 
 1. Set up [PostgreSQL migrations](#postgresql-migrations) for the site.
@@ -145,7 +175,7 @@ also emails `hello@bigappleconnect.com` with the subscriber's address and
 role). Nothing is stored before that; the code carries the address, signed. The
 code is in `app/signup/`.
 
-Set these in Vercel (Production and Preview):
+Set these in Vercel Production. Give Preview a separate `SIGNUP_SECRET` and leave Resend credentials unset:
 
 | Variable | What it is |
 |---|---|

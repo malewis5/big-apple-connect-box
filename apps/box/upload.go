@@ -7,20 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
 const (
-	uploadConfigFile = "upload.json"
-	uploadStateFile  = "upload-state.json"
+	uploadStateFile = "upload-state.json"
 
 	// A batch is whole parents: rounds and scans, each with its children. It
 	// is cut by its encoded size, well below the API's 512 KiB, 500-round and
@@ -35,13 +31,6 @@ const (
 	uploadRunTimeout     = 90 * time.Second
 	uploadRequestTimeout = 25 * time.Second
 )
-
-// uploadConfig lives in WorkingDirectory (/data/big-apple-connect-box/upload.json).
-// When absent, the box runs locally without uploading.
-type uploadConfig struct {
-	Endpoint    string `json:"endpoint"`
-	IngestToken string `json:"ingest_token"`
-}
 
 // Keep the high-water marks and outstanding retries in the same atomic file.
 type uploadState struct {
@@ -60,13 +49,9 @@ type monthCursor struct {
 
 type uploadHTTPError struct {
 	statusCode int
-	body       string
 }
 
 func (e *uploadHTTPError) Error() string {
-	if e.body != "" {
-		return fmt.Errorf("upload rejected (HTTP %d): %s", e.statusCode, e.body).Error()
-	}
 	return fmt.Sprintf("upload rejected (HTTP %d)", e.statusCode)
 }
 
@@ -86,20 +71,17 @@ func runUpload(dir string, client *http.Client) error {
 	if err != nil {
 		return fmt.Errorf("resolve data directory: %w", err)
 	}
-	cfg, ok, err := loadUploadConfig(filepath.Join(absDir, uploadConfigFile))
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return nil
-	}
-
-	if client == nil {
-		client = defaultUploadClient()
-	}
-
+	// Even a caller-provided client must not send cookies or forward a bearer
+	// token to a redirect target. Keep its transport for local test servers.
+	client = uploadClient(client)
 	runCtx, cancel := context.WithTimeout(context.Background(), uploadRunTimeout)
 	defer cancel()
+	checkCtx, stop := context.WithTimeout(runCtx, uploadRequestTimeout)
+	cfg, since, err := fetchUploadPolicy(checkCtx, absDir, client)
+	stop()
+	if err != nil || since == "" {
+		return err
+	}
 
 	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
@@ -128,7 +110,7 @@ func runUpload(dir string, client *http.Client) error {
 	state.Deferred = slices.DeleteFunc(state.Deferred, func(d deferredBatch) bool { return !existing[d.Month] })
 	stateDirty = stateDirty || before != len(state.Deferred)
 	// Give new measurements priority. Only retry ranges from previous runs.
-	retries := min(len(state.Deferred), maxRetriesPerRun)
+	previousRanges := len(state.Deferred)
 	u := batchSender{send: func(batch wireBatch) error { return postIngest(runCtx, client, cfg, batch) }}
 	var shardErrs []error
 	processed := 0
@@ -141,7 +123,7 @@ func runUpload(dir string, client *http.Client) error {
 		cursor := state.Months[month]
 
 		for processed < maxBatchesPerRun && runCtx.Err() == nil {
-			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor)
+			batch, nextCursor, hasRows, err := readUploadBatch(dbPath, cursor, since)
 			if err != nil {
 				// Skip an unreadable or racing-pruned shard so newer months
 				// still upload, and record the error so systemd surfaces it.
@@ -175,9 +157,17 @@ func runUpload(dir string, client *http.Client) error {
 		}
 	}
 
-	for i := 0; i < retries && runCtx.Err() == nil; i++ {
+	for attempts := 0; previousRanges > 0 && attempts < maxRetriesPerRun && runCtx.Err() == nil; previousRanges-- {
 		d := state.Deferred[0]
-		batch, err := d.read(absDir)
+		batch, err := d.read(absDir, since)
+		// Old ranges can be entirely outside the new sharing window. Retire
+		// them without spending a retry slot or sending an empty batch.
+		if err == nil && len(batch.Scans)+len(batch.Rounds) == 0 {
+			state.Deferred = state.Deferred[1:]
+			stateDirty = true
+			continue
+		}
+		attempts++
 		if err != nil {
 			shardErrs = append(shardErrs, fmt.Errorf("retry %s: %w", d.Month, err))
 			state.Deferred = append(state.Deferred[1:], d)
@@ -225,58 +215,14 @@ func runUpload(dir string, client *http.Client) error {
 	return errors.Join(shardErrs...)
 }
 
-func defaultUploadClient() *http.Client {
-	return &http.Client{
-		// Never follow redirects on POST so Authorization is never forwarded.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+func uploadClient(client *http.Client) *http.Client {
+	var c http.Client
+	if client != nil {
+		c.Transport = client.Transport
+		c.Timeout = client.Timeout
 	}
-}
-
-func loadUploadConfig(path string) (uploadConfig, bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return uploadConfig{}, false, nil
-		}
-		return uploadConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg uploadConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return uploadConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
-	cfg.IngestToken = strings.TrimSpace(cfg.IngestToken)
-	if cfg.Endpoint == "" {
-		return uploadConfig{}, false, fmt.Errorf("%s: endpoint is required", path)
-	}
-	if cfg.IngestToken == "" {
-		return uploadConfig{}, false, fmt.Errorf("%s: ingest_token is required", path)
-	}
-	if err := validateUploadEndpoint(cfg.Endpoint); err != nil {
-		return uploadConfig{}, false, fmt.Errorf("%s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func validateUploadEndpoint(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return errors.New("endpoint must be a valid URL")
-	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := u.Hostname()
-		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-			return nil
-		}
-		return errors.New("endpoint must use https (http is only allowed for localhost)")
-	default:
-		return errors.New("endpoint must use https")
-	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &c
 }
 
 func loadUploadStateOrReset(path string) uploadState {
@@ -303,32 +249,27 @@ func saveUploadState(path string, state uploadState) error {
 	if err != nil {
 		return fmt.Errorf("encode upload state: %w", err)
 	}
-	data = append(data, '\n')
+	return writePrivateFile(path, append(data, '\n'))
+}
 
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+// Create a private file in the same directory and publish only complete writes.
+func writePrivateFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
-		return fmt.Errorf("write %s: %w", tmp, err)
+		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("write %s: %w", tmp, err)
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("sync %s: %w", tmp, err)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("close %s: %w", tmp, err)
+	if err != nil {
+		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
+	return os.Rename(f.Name(), path)
 }
 
 func openReadOnlyDB(path string) (*sql.DB, error) {
@@ -384,7 +325,7 @@ func clampCursorToMaxID(db *sql.DB, table string, cursor int64) (int64, error) {
 // database: scans first, then rounds, each parent whole, until the batch
 // would pass maxBatchBytes encoded. It always takes at least one parent
 // when there is one, and returns the cursor that follows what it took.
-func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor, bool, error) {
+func readUploadBatch(dbPath string, cursor monthCursor, since string) (wireBatch, monthCursor, bool, error) {
 	db, err := openReadOnlyDB(dbPath)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
@@ -401,11 +342,18 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 	if cursor.Generation != generation {
 		cursor = monthCursor{Generation: generation}
 	}
-	if cursor.ScanID, err = clampCursorToMaxID(db, "scans", cursor.ScanID); err != nil {
+	// Capture upper bounds before selecting eligible rows. This lets us skip
+	// entire ineligible tails once without skipping concurrent inserts.
+	var maxScan, maxRound int64
+	if err := db.QueryRow(`SELECT coalesce((SELECT max(id) FROM scans), 0),
+		coalesce((SELECT max(id) FROM rounds), 0)`).Scan(&maxScan, &maxRound); err != nil {
 		return wireBatch{}, cursor, false, err
 	}
-	if cursor.RoundID, err = clampCursorToMaxID(db, "rounds", cursor.RoundID); err != nil {
-		return wireBatch{}, cursor, false, err
+	if cursor.ScanID < 0 || cursor.ScanID > maxScan {
+		cursor.ScanID = 0
+	}
+	if cursor.RoundID < 0 || cursor.RoundID > maxRound {
+		cursor.RoundID = 0
 	}
 
 	next := cursor
@@ -420,7 +368,7 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		return true
 	}
 
-	scans, err := loadScans(db, cursor.ScanID, math.MaxInt64, maxScansPerBatch)
+	scans, err := loadScans(db, cursor.ScanID, maxScan, maxScansPerBatch, since)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
@@ -435,8 +383,11 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		batch.Scans = append(batch.Scans, w)
 		next.ScanID = w.id
 	}
+	if len(scans) < maxScansPerBatch && len(scans) == len(batch.Scans) {
+		next.ScanID = maxScan
+	}
 
-	rounds, err := loadRounds(db, cursor.RoundID, math.MaxInt64, maxRoundsPerBatch)
+	rounds, err := loadRounds(db, cursor.RoundID, maxRound, maxRoundsPerBatch, since)
 	if err != nil {
 		return wireBatch{}, cursor, false, err
 	}
@@ -450,6 +401,9 @@ func readUploadBatch(dbPath string, cursor monthCursor) (wireBatch, monthCursor,
 		}
 		batch.Rounds = append(batch.Rounds, w)
 		next.RoundID = w.id
+	}
+	if len(rounds) < maxRoundsPerBatch && len(rounds) == len(batch.Rounds) {
+		next.RoundID = maxRound
 	}
 
 	return batch, next, len(batch.Scans)+len(batch.Rounds) > 0, nil
@@ -475,7 +429,7 @@ func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build upload request: %w", err)
+		return errors.New("invalid upload endpoint")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.IngestToken)
@@ -483,16 +437,12 @@ func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("upload request failed: %w", err)
+		return errors.New("upload request failed")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &uploadHTTPError{
-			statusCode: resp.StatusCode,
-			body:       strings.TrimSpace(string(respBody)),
-		}
+		return &uploadHTTPError{statusCode: resp.StatusCode}
 	}
 	return validateIngestAck(resp.Body, payload)
 }

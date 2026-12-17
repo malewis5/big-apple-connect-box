@@ -97,16 +97,14 @@ export function parseProvisionBox(body: unknown): ProvisionBoxInput {
       "body.ingest_token_hash must be a 64-character lowercase SHA-256 hex digest",
     );
   }
-  const view_token_hash = reqString(body, "view_token_hash", 64, "body");
-  if (!SHA256_HEX_RE.test(view_token_hash)) {
-    throw new ValidationError(
-      "body.view_token_hash must be a 64-character lowercase SHA-256 hex digest",
-    );
+  // A newly registered box must never work as an anonymous report.
+  const claim_key_hash = reqString(body, "claim_key_hash", 64, "body");
+  if (!SHA256_HEX_RE.test(claim_key_hash) || ingest_token_hash === claim_key_hash) {
+    throw new ValidationError("A separate SHA-256 claim key hash is required");
   }
-  if (ingest_token_hash === view_token_hash) {
-    throw new ValidationError(
-      "body.ingest_token_hash and body.view_token_hash must be distinct",
-    );
+  if (body.view_token_hash != null || Object.keys(body).some((k) =>
+    !["box_id", "ingest_token_hash", "claim_key_hash", "view_token_hash", "development", "isp"].includes(k))) {
+    throw new ValidationError("Unexpected box registration field");
   }
   const development = optString(body, "development", 120, "body");
   const isp = optString(body, "isp", 32, "body");
@@ -116,7 +114,7 @@ export function parseProvisionBox(body: unknown): ProvisionBoxInput {
     );
   }
 
-  return { box_id, ingest_token_hash, view_token_hash, development, isp };
+  return { box_id, ingest_token_hash, claim_key_hash, view_token_hash: null, development, isp };
 }
 
 // Each parser constructs a fresh allowlisted value. Errors identify the schema

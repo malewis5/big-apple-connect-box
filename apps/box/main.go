@@ -32,9 +32,11 @@ func start(args []string) error {
 		return runPings(".", system{})
 	case len(args) == 1 && args[0] == "upload":
 		return runUpload(".", nil)
+	case len(args) == 1 && args[0] == "inventory":
+		return runInventory(".", nil, system{}, os.Stdout)
 	case len(args) == 1 && args[0] == "health":
 		runHealth(".", system{}, os.Stdout)
 		return nil
 	}
-	return errors.New("usage: big-apple-connect-box [ping | upload | health | version]")
+	return errors.New("usage: big-apple-connect-box [ping | upload | health | inventory | version]")
 }

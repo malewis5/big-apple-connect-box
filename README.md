@@ -27,8 +27,7 @@ It's early. Here's what's real today and what isn't yet.
 
 - **Works now:** the measuring box on Raspberry Pi 5 (and any 64-bit Linux
   system with systemd timers) with over-the-air updates via
-  [Mender](https://mender.io). It runs unattended and saves every result to
-  SQLite.
+  [Mender](https://mender.io). Managed boxes measure locally and share new results only after the resident claims them.
 - **Later:** an AI helper that reads your results, finds what's wrong and helps
   fix what it can, such as a busy Wi-Fi channel. When a provider blames your
   home or your equipment, it helps you push back. Also a website for a quick
@@ -36,7 +35,9 @@ It's early. Here's what's real today and what isn't yet.
 
 ## Quick start
 
-On a 64-bit Raspberry Pi, install the program and its systemd timers:
+For managed devices, follow [Provision and claim a box](apps/web/README.md#provision-and-claim-a-box). Use a release with upload permission checks. Builds through v0.2.9 lack those checks.
+
+For a standalone 64-bit Raspberry Pi, install the program and its systemd timers:
 
 ```sh
 curl -L -o big-apple-connect-box.tar.gz https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64.tar.gz

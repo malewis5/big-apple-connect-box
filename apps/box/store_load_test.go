@@ -174,12 +174,12 @@ func TestHTTPSExistingShard(t *testing.T) {
 
 			// Upload and health must work without upgrading a historical file.
 			before := readRows(t, raw, `PRAGMA schema_version`)
-			batch, cursor, _, err := readUploadBatch(path, monthCursor{})
+			batch, cursor, _, err := readUploadBatch(path, monthCursor{}, testUploadSince)
 			must(t, err)
 			if len(batch.Rounds) != 1 || len(batch.Scans) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, old.HTTPS) || cursor.Generation == "" {
 				t.Fatalf("before migration: batch %+v, cursor %+v", batch, cursor)
 			}
-			_, err = readDBHealth(path, cursor, old.At)
+			_, err = readDBHealth(path, cursor, old.At, "")
 			must(t, err)
 			if got := readRows(t, raw, `PRAGMA schema_version`); !reflect.DeepEqual(got, before) {
 				t.Fatal("read-only access changed the schema")
@@ -192,7 +192,7 @@ func TestHTTPSExistingShard(t *testing.T) {
 			if version, tables := layout(t, raw); version != 1 || !reflect.DeepEqual(tables, allTables) {
 				t.Fatalf("after migration: version %d with tables %v", version, tables)
 			}
-			again, next, _, err := readUploadBatch(path, monthCursor{})
+			again, next, _, err := readUploadBatch(path, monthCursor{}, testUploadSince)
 			must(t, err)
 			if next != cursor || !reflect.DeepEqual(batch, again) {
 				t.Fatalf("migration changed observations or cursor: %+v -> %+v", cursor, next)
@@ -200,7 +200,7 @@ func TestHTTPSExistingShard(t *testing.T) {
 			fresh := fullRound()
 			fresh.UptimeUS += 60_000_000
 			must(t, saveRound(testDB(t, path), fresh))
-			batch, next, _, err = readUploadBatch(path, cursor)
+			batch, next, _, err = readUploadBatch(path, cursor, testUploadSince)
 			must(t, err)
 			cursor.RoundID++
 			if next != cursor || len(batch.Scans) != 0 || len(batch.Rounds) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, fresh.HTTPS) {
@@ -214,17 +214,17 @@ func TestUploadRoundRange(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
 	full := fullRound()
-	// A round before the clock was set, with no route: no router to ping,
+	// A synchronized round with no route: no router to ping,
 	// no readings, and nothing looked up.
 	bare := Round{
-		RoundStamp: RoundStamp{At: time.Unix(48, 0).UTC(), BootID: "7c1e", UptimeUS: 48_250_000, Version: "cc63008199f7"},
+		RoundStamp: RoundStamp{At: time.Unix(48, 0).UTC(), ClockSynchronized: true, BootID: "7c1e", UptimeUS: 48_250_000, Version: "cc63008199f7"},
 		Probes: []Probe{
 			{Role: TargetCloudflare, Target: "1.1.1.1", Sequence: 1, Outcome: ProbeSendError, Error: ProbeErrNetworkUnreachable},
 		},
 	}
 	// A round in which nothing at all could be attempted is still a round:
 	// the box was running.
-	empty := Round{RoundStamp: RoundStamp{At: time.Unix(108, 0).UTC(), BootID: "7c1e", UptimeUS: 108_250_000}}
+	empty := Round{RoundStamp: RoundStamp{At: time.Unix(108, 0).UTC(), ClockSynchronized: true, BootID: "7c1e", UptimeUS: 108_250_000}}
 	for _, r := range []Round{full, bare, empty} {
 		must(t, saveRound(db, r))
 	}
@@ -241,7 +241,7 @@ func TestUploadRoundRange(t *testing.T) {
 		{3, 99, 10, nil},
 		{0, 99, 0, nil},
 	} {
-		rounds, err := loadRounds(db, c.after, c.through, c.limit)
+		rounds, err := loadRounds(db, c.after, c.through, c.limit, testUploadSince)
 		must(t, err)
 		var ids []int64
 		for _, r := range rounds {
@@ -309,18 +309,20 @@ func TestRoundColumns(t *testing.T) {
 func TestUploadProjection(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 	must(t, saveRound(db, fullRound()))
-	for _, scan := range []Scan{fullScan(), failedScan(), fullScan()} {
+	failed := failedScan()
+	failed.ClockSynchronized = true
+	for _, scan := range []Scan{fullScan(), failed, fullScan()} {
 		_, err := save(db, scan)
 		must(t, err)
 	}
 	_, err := db.Exec(`DROP TABLE device_health; DROP TABLE scan_samples`)
 	must(t, err)
-	rounds, err := loadRounds(db, 0, 1, 1)
+	rounds, err := loadRounds(db, 0, 1, 1, testUploadSince)
 	must(t, err)
 	if len(rounds) != 1 || len(rounds[0].Probes) != 6 {
 		t.Fatalf("unexpected rounds: %+v", rounds)
 	}
-	scans, err := loadScans(db, 1, 3, 1)
+	scans, err := loadScans(db, 1, 3, 1, testUploadSince)
 	must(t, err)
 	if len(scans) != 1 || scans[0].id != 2 || scans[0].Passed || scans[0].Network != nil || len(scans[0].Latency) != 1 || len(scans[0].Phases) != 2 {
 		t.Fatalf("wrong scan or children: %+v", scans)

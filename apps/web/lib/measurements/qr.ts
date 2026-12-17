@@ -1,10 +1,7 @@
-// Pure-TypeScript QR code (Version 4-L, mask 0) and printable sticker SVG
-// generator for resident box URLs.
-//
-// Version 4-L uses a single Reed-Solomon block (80 data codewords, 20 ECC
-// codewords) and holds up to 78 UTF-8 bytes — comfortably fitting
-// `https://www.bigappleconnect.com/b/<22-char-128-bit-token>` (56 bytes) as
-// well as longer self-hosted municipal URLs.
+import { formatClaimKey } from "../claims/key.ts";
+
+// Pure-TypeScript QR code (Version 4-L, mask 0) for the public claim page.
+// One Reed-Solomon block (80 data codewords, 20 ECC) holds 78 UTF-8 bytes.
 
 const SIZE = 33;
 const DATA_WORDS = 80;
@@ -162,40 +159,37 @@ function escapeXml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function formatDisplayUrl(url: string): string {
-  return url.replace(/^https?:\/\//i, "");
-}
-
-/**
- * Renders a printable sticker SVG containing the scannable QR code, the
- * human-readable resident URL for anyone who cannot scan, and the box_id
- * for asset tracking.
- */
+/** The key is printed on the private sticker, never encoded in its QR or URL. */
 export function renderBoxLabelSvg(opts: {
   boxId: string;
-  url: string;
+  siteUrl: string;
+  claimKey: string;
 }): string {
-  const path = qrSvgPath(opts.url);
+  const site = new URL(opts.siteUrl);
+  const path = qrSvgPath(`${site.origin}/claim`);
+  const displayUrl = `${site.host}/claim`;
+  const urlFontSize = Math.min(14, Math.floor(460 / displayUrl.length));
   const scale = 6;
-  const qrPx = QR_VIEWBOX_SIZE * scale; // 246px
-  const topPad = 20;
+  const qrPx = QR_VIEWBOX_SIZE * scale;
   const width = 320;
   const qrX = (width - qrPx) / 2;
-  const height = qrPx + topPad + 92;
-  const displayUrl = formatDisplayUrl(opts.url);
-  const urlFontSize =
-    displayUrl.length > 56 ? 8 : displayUrl.length > 46 ? 9 : 10;
+  const baseline = qrPx + 8;
+  const height = baseline + 140;
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `  <rect width="${width}" height="${height}" rx="16" fill="#ffffff" stroke="#e4e4e7" stroke-width="2"/>`,
-    `  <g transform="translate(${qrX}, ${topPad}) scale(${scale})">`,
+    `  <g transform="translate(${qrX}, 8) scale(${scale})">`,
     `    <rect width="${QR_VIEWBOX_SIZE}" height="${QR_VIEWBOX_SIZE}" fill="#ffffff"/>`,
     `    <path d="${path}" fill="#18181b" shape-rendering="crispEdges"/>`,
     `  </g>`,
-    `  <text x="${width / 2}" y="${qrPx + topPad + 26}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#18181b">Scan to check your internet</text>`,
-    `  <text x="${width / 2}" y="${qrPx + topPad + 48}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="${urlFontSize}" fill="#3f3f46">${escapeXml(displayUrl)}</text>`,
-    `  <text x="${width / 2}" y="${qrPx + topPad + 70}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#71717a">Box ${escapeXml(opts.boxId)}</text>`,
+    `  <g transform="translate(${width / 2}, ${baseline})" text-anchor="middle" font-family="system-ui, sans-serif" fill="#18181b">`,
+    `    <text y="10" font-size="16" font-weight="600">Scan to claim your box</text>`,
+    `    <text y="32" font-family="monospace" font-size="${urlFontSize}">${escapeXml(displayUrl)}</text>`,
+    `    <text y="61" font-size="13">Claim Key</text>`,
+    `    <text id="claim-key" y="90" font-family="monospace" font-size="24" font-weight="700">${formatClaimKey(opts.claimKey)}</text>`,
+    `    <text y="119" font-family="monospace" font-size="12">Device ID: ${escapeXml(opts.boxId)}</text>`,
+    `  </g>`,
     `</svg>`,
     "",
   ].join("\n");

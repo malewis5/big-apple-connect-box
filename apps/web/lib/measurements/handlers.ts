@@ -166,6 +166,19 @@ export async function handleProvisionBox(
   }
 }
 
+// The Pi polls without sending measurements or updating the check-in time.
+export async function handleUploadPolicy(request: Request, ctx: HandlerContext) {
+  const bearer = extractBearerToken(request.headers.get("authorization"));
+  if (!bearer) return unauthorizedResponse();
+  if (!ctx.store) return errorResponse("Upload policy unavailable", 503);
+  try {
+    const permission = await ctx.store.uploadPolicy(hashToken(bearer));
+    return permission === null ? unauthorizedResponse() : jsonResponse(permission, 200);
+  } catch {
+    return errorResponse("Upload policy unavailable", 503);
+  }
+}
+
 export async function handleIngest(
   request: Request,
   ctx: HandlerContext,
@@ -182,10 +195,9 @@ export async function handleIngest(
   // Authenticate before reading or validating up to 512 KiB of request body.
   const tokenHash = hashToken(bearer);
   try {
-    const known = await ctx.store.hasIngestTokenHash(tokenHash);
-    if (!known) {
-      return unauthorizedResponse();
-    }
+    const permission = await ctx.store.uploadPolicy(tokenHash);
+    if (permission === null) return unauthorizedResponse();
+    if (permission.upload_since === null) return errorResponse("Uploads disabled", 403);
   } catch {
     console.error("handleIngest auth lookup error");
     return errorResponse("Internal server error", 500);
@@ -215,9 +227,7 @@ export async function handleIngest(
       batch,
       ctx.now?.(),
     );
-    if (!result) {
-      return unauthorizedResponse();
-    }
+    if (!result) return errorResponse("Outside upload window", 403);
     return jsonResponse(result, 200);
   } catch {
     console.error("handleIngest write error");

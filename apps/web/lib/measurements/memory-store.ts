@@ -12,10 +12,11 @@ import {
   type ProvisionBoxInput,
   type ScanRecord,
 } from "./model.ts";
-import { ConflictError, type MeasurementsStore } from "./store.ts";
+import { ConflictError, type MeasurementsStore, type UploadPolicy } from "./store.ts";
 
 interface StoredBox {
   record: BoxRecord;
+  uploadSince: string | null;
   scans: Map<string, ScanUpload>;
   rounds: Map<string, RoundRecord>;
 }
@@ -60,13 +61,20 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     input: ProvisionBoxInput,
     now: Date = new Date(),
   ): Promise<BoxRecord> {
+    const existing = this.boxes.get(input.box_id)?.record;
+    if (existing && input.claim_key_hash && existing.claim_key_hash === input.claim_key_hash &&
+        existing.ingest_token_hash === input.ingest_token_hash && existing.development === input.development &&
+        existing.isp === input.isp) return { ...existing };
+    if (input.claim_key_hash && Array.from(this.boxes.values()).some(b => b.record.claim_key_hash === input.claim_key_hash)) {
+      throw new ConflictError("Claim key already registered");
+    }
     if (this.boxes.has(input.box_id)) {
       throw new ConflictError(`box_id "${input.box_id}" is already registered`);
     }
     if (this.byIngestHash.has(input.ingest_token_hash)) {
       throw new ConflictError("ingest_token_hash is already registered");
     }
-    if (this.byViewHash.has(input.view_token_hash)) {
+    if (input.view_token_hash && this.byViewHash.has(input.view_token_hash)) {
       throw new ConflictError("view_token_hash is already registered");
     }
 
@@ -74,6 +82,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       box_id: input.box_id,
       ingest_token_hash: input.ingest_token_hash,
       view_token_hash: input.view_token_hash,
+      claim_key_hash: input.claim_key_hash,
       development: input.development,
       isp: input.isp,
       app_version: null,
@@ -83,29 +92,46 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
 
     this.boxes.set(input.box_id, {
       record,
+      uploadSince: null,
       scans: new Map(),
       rounds: new Map(),
     });
     this.byIngestHash.set(input.ingest_token_hash, input.box_id);
-    this.byViewHash.set(input.view_token_hash, input.box_id);
+    if (input.view_token_hash) this.byViewHash.set(input.view_token_hash, input.box_id);
 
     return { ...record };
   }
 
-  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
-    return this.byIngestHash.has(ingestTokenHash);
+  // The in-memory test store has no auth database. Simulate a verified claim.
+  claim(boxId: string, since: Date) {
+    const box = this.boxes.get(boxId);
+    if (!box?.record.claim_key_hash || box.record.view_token_hash) throw new Error("Not claimable");
+    box.uploadSince = since.toISOString();
   }
 
-  async ingestByTokenHash(
-    ingestTokenHash: string,
-    batch: IngestBatch,
-    now: Date = new Date(),
-  ): Promise<IngestResult | null> {
-    const boxId = this.byIngestHash.get(ingestTokenHash);
-    if (!boxId) return null;
-    const entry = this.boxes.get(boxId);
-    if (!entry) return null;
+  async uploadPolicy(ingestTokenHash: string): Promise<UploadPolicy | null> {
+    const id = this.byIngestHash.get(ingestTokenHash);
+    const box = id && this.boxes.get(id);
+    return box ? { upload_since: box.uploadSince } : null;
+  }
 
+  async ingestByTokenHash(ingestTokenHash: string, batch: IngestBatch, now = new Date()) {
+    const id = this.byIngestHash.get(ingestTokenHash);
+    const entry = id && this.boxes.get(id);
+    if (!entry || !entry.uploadSince) return null;
+    const since = entry.uploadSince;
+    if (batch.rounds.some(r => !r.clock_synchronized || r.at < since) ||
+        batch.scans.some(s => !s.clock_synchronized || s.started_at < since)) return null;
+    return this.write(entry, batch, now);
+  }
+
+  async seedReport(boxId: string, viewHash: string, batch: IngestBatch, now: Date) {
+    const entry = this.boxes.get(boxId);
+    if (!entry || entry.record.view_token_hash !== viewHash) throw new Error("Missing synthetic report");
+    return this.write(entry, batch, now);
+  }
+
+  private write(entry: StoredBox, batch: IngestBatch, now: Date): IngestResult {
     const nowIso = now.toISOString();
     if (!entry.record.last_seen_at || nowIso > entry.record.last_seen_at) {
       entry.record.last_seen_at = nowIso;
@@ -113,7 +139,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     entry.record.app_version = batch.app_version;
     return {
       schema: 1,
-      box_id: boxId,
+      box_id: entry.record.box_id,
       accepted: {
         rounds: insert(batch.rounds, entry.rounds),
         scans: insert(batch.scans, entry.scans),
@@ -194,7 +220,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
 
     this.boxes.delete(boxId);
     this.byIngestHash.delete(entry.record.ingest_token_hash);
-    this.byViewHash.delete(entry.record.view_token_hash);
+    this.byViewHash.delete(viewTokenHash);
     return true;
   }
 }
