@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { BoxMark } from "./box-mark";
 import { getContent, getInfoPage } from "./content";
+import { Link } from "./link";
 import { publicMetadata } from "./metadata";
 import { NavLink } from "./nav-link";
 import { CONTACT_EMAIL, REPO, SITE_NAME, SITE_URL, type InfoSlug } from "./site";
 import { TrackedLink } from "./tracked-link";
-import { CONTAINER } from "./ui";
+import { CONTAINER, PAGE_SHELL, PAGE_TITLE, TEXT_LINK } from "./ui";
 
 export async function infoMetadata(slug: InfoSlug): Promise<Metadata> {
   const page = await getInfoPage(slug);
@@ -14,7 +14,7 @@ export async function infoMetadata(slug: InfoSlug): Promise<Metadata> {
 }
 
 const FOOTER_LINK =
-  "inline-flex min-h-11 max-w-full items-center rounded-sm py-2 text-emerald-900 underline decoration-emerald-700/50 underline-offset-4 hover:text-emerald-950 hover:decoration-current";
+  "inline-flex min-h-11 max-w-full items-center rounded-sm py-2 text-emerald-900 underline decoration-emerald-700/50 underline-offset-4 hover:text-ink hover:decoration-current";
 
 // The foot of every page, in plain columns: the home page's sections, the
 // site's other pages and how to reach the project. Then the small print:
@@ -26,14 +26,12 @@ export async function SiteFooter() {
       id: "footer-project",
       title: footer.project,
       links: [
-        /* eslint-disable @next/next/no-html-link-for-pages -- Next Link scrolls to these fragments but leaves the next Tab in the footer. */
-        <a key="how" href="/#how-it-works" className={FOOTER_LINK}>
+        <Link key="how" href="/#how-it-works" className={FOOTER_LINK}>
           {how.title}
-        </a>,
-        <a key="chicago" href="/#chicago" className={FOOTER_LINK}>
+        </Link>,
+        <Link key="chicago" href="/#chicago" className={FOOTER_LINK}>
           {chicago.title}
-        </a>,
-        /* eslint-enable @next/next/no-html-link-for-pages */
+        </Link>,
         <TrackedLink key="pilot" href="/#partners" event="Partner clicked" place="footer" className={FOOTER_LINK}>
           {partners.title}
         </TrackedLink>,
@@ -67,12 +65,12 @@ export async function SiteFooter() {
     },
   ];
   return (
-    <footer className="border-t border-ink/15 bg-mint/50 text-sm wrap-anywhere text-ink">
+    <footer className="border-t border-ink/15 bg-mint/50 text-sm wrap-anywhere text-ink print:hidden">
       <div className={`${CONTAINER} py-9 sm:py-14`}>
         <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-8">
           <Link href="/" className="col-span-full inline-flex min-h-11 items-center gap-2.5 place-self-start rounded-sm text-base font-semibold tracking-tight hover:text-emerald-800 lg:col-span-1">
             <BoxMark />
-            {SITE_NAME}
+            <span translate="no">{SITE_NAME}</span>
           </Link>
           {columns.map((column) => (
             <nav key={column.id} aria-labelledby={column.id} className={`min-w-0 ${"wide" in column ? "col-span-full md:col-span-1" : ""}`}>
@@ -131,16 +129,16 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
   };
 
   return (
-    <div className="flex flex-1 flex-col bg-white text-zinc-900">
+    <div className={PAGE_SHELL}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-6 pt-9 pb-24 wrap-anywhere outline-none">
         <nav aria-label="Breadcrumb">
-          <ol className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+          <ol className="flex flex-wrap items-center gap-2 text-sm text-copy">
             <li>
-              <Link href="/" className="-mx-1.5 inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 font-medium underline-offset-4 hover:text-zinc-900 hover:underline">
+              <Link href="/" className="-mx-1.5 inline-flex min-h-11 min-w-11 items-center justify-center px-1.5 font-medium underline-offset-4 hover:text-ink hover:underline">
                 Home
               </Link>
             </li>
@@ -148,13 +146,13 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
             <li aria-current="page">{page.title}</li>
           </ol>
         </nav>
-        <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-6xl">{page.title}</h1>
-        <p className="mt-6 text-xl leading-relaxed text-pretty text-zinc-600">{page.description}</p>
+        <h1 className={`${PAGE_TITLE} mt-3`}>{page.title}</h1>
+        <p className="mt-6 text-xl leading-relaxed text-pretty text-copy">{page.description}</p>
         {page.sections.map((section) => (
-          <section key={section.title} className="mt-14">
+          <section key={section.title} className="mt-14 border-t border-ink/15 pt-10">
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{section.title}</h2>
             {section.paragraphs.map((paragraph) => (
-              <p key={paragraph} className="mt-4 text-lg leading-relaxed text-zinc-600">
+              <p key={paragraph} className="mt-4 text-lg leading-relaxed text-copy">
                 {paragraph}
               </p>
             ))}
@@ -162,9 +160,9 @@ export default async function InfoPageView({ slug }: { slug: InfoSlug }) {
               <ul className="mt-3 text-lg">
                 {section.links.map((link) => (
                   <li key={link.href}>
-                    <a href={link.href} className="inline-flex min-h-11 max-w-full items-center font-medium text-emerald-800 underline underline-offset-4 hover:text-emerald-900">
+                    <Link href={link.href} className={`${TEXT_LINK} inline-flex min-h-11 max-w-full items-center`}>
                       {link.label}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>

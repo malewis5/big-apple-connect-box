@@ -88,7 +88,6 @@ async function load(locale: string) {
         body: t("Header.notice.body"),
         link: t("Header.notice.link"),
       },
-      signIn: t("Header.signIn"),
       notify: t("Header.notify"),
       partners: t("Header.partners"),
     },
@@ -114,18 +113,18 @@ async function load(locale: string) {
     chicago: {
       eyebrow: t("Home.chicago.eyebrow"),
       title: t("Home.chicago.title"),
-      scale: t("Home.chicago.scale"),
       body: t("Home.chicago.body"),
+      findingLabel: t("Home.chicago.findingLabel"),
+      findingTitle: t("Home.chicago.findingTitle"),
+      findings: list("Home.chicago.findings", (key, f) => ({
+        key,
+        label: t(`${f}.label`),
+        body: t(`${f}.body`),
+      })),
       takeaway: t("Home.chicago.takeaway"),
       report: {
         label: t("Home.chicago.report.label"),
         href: t("Home.chicago.report.href"),
-      },
-      details: {
-        title: t("Home.chicago.details.title"),
-        body: t("Home.chicago.details.body"),
-        label: t("Home.chicago.details.label"),
-        href: t("Home.chicago.details.href"),
       },
       note: t("Home.chicago.note"),
     },
@@ -214,6 +213,7 @@ async function load(locale: string) {
       expired: t("Confirm.expired"),
       unavailable: t("Confirm.unavailable"),
       back: t("Confirm.back"),
+      noscript: t("Confirm.noscript"),
     },
     email: {
       subject: t("Email.subject"),
@@ -228,16 +228,7 @@ async function load(locale: string) {
       eyebrow: t("NotFound.eyebrow"),
       title: t("NotFound.title"),
       back: t("NotFound.back"),
-      otherPages: t("NotFound.otherPages"),
-      check: {
-        title: t("NotFound.check.title"),
-        done: t("NotFound.check.done"),
-        rows: [
-          { label: t("NotFound.check.internet.label"), value: t("NotFound.check.internet.value"), note: t("NotFound.check.internet.note"), ok: true },
-          { label: t("NotFound.check.site.label"), value: t("NotFound.check.site.value"), note: t("NotFound.check.site.note"), ok: true },
-          { label: t("NotFound.check.page.label"), value: t("NotFound.check.page.value"), note: "", ok: false },
-        ],
-      },
+      body: t("NotFound.body"),
     },
     whenToUse: {
       recommend: list("WhenToUse.recommend", (_, k) => t(k)),
@@ -247,6 +238,7 @@ async function load(locale: string) {
     boxPage: {
       title: t("BoxPage.title"),
       description: t("BoxPage.description"),
+      noscript: t("BoxPage.noscript"),
       checking: t("BoxPage.checking"),
       boxIdLabel: t("BoxPage.boxIdLabel"),
       updated: (time: string) => t("BoxPage.updated", { time }),

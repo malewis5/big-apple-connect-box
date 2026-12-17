@@ -30,15 +30,13 @@ ${how.steps.map((step, k) => `${k + 1}. **${step.title}** ${step.body}`).join("\
 
 ## ${chicago.title}
 
-**${chicago.eyebrow} · ${chicago.scale}.** [${chicago.report.label}](${chicago.report.href})
+**${chicago.eyebrow}.** [${chicago.report.label}](${chicago.report.href})
 
 ${chicago.body}
 
+${chicago.findingTitle} ${chicago.findings.map((item) => `${item.label}: ${item.body}`).join(" ")}
+
 ${chicago.takeaway}
-
-### ${chicago.details.title}
-
-${chicago.details.body} [${chicago.details.label}](${chicago.details.href})
 
 ${chicago.note}
 

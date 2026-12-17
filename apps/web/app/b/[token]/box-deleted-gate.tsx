@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { SUBPAGE_TITLE } from "../../ui";
 
 interface DeletedContextValue {
   markDeleted: () => void;
@@ -49,10 +50,8 @@ export default function BoxDeletedGate({
         tabIndex={-1}
         className="space-y-3 outline-none"
       >
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          {deletedHeading}
-        </h1>
-        <p className="text-base text-zinc-600">{deletedBody}</p>
+        <h1 className={SUBPAGE_TITLE}>{deletedHeading}</h1>
+        <p className="text-base text-copy">{deletedBody}</p>
       </section>
     );
   }

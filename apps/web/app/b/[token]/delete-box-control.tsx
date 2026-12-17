@@ -1,7 +1,21 @@
 "use client";
 
-import { useRef, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@ui-sdk/react/alert-dialog";
+import { useState } from "react";
 import type { Content } from "../../content";
+import {
+  BUTTON_DANGER_OUTLINE,
+  BUTTON_DANGER_SOLID,
+  BUTTON_SECONDARY,
+} from "../../ui";
 import { useBoxDeleted } from "./box-deleted-gate";
 
 export default function DeleteBoxControl({
@@ -12,22 +26,9 @@ export default function DeleteBoxControl({
   labels: Content["boxPage"]["privacy"];
 }) {
   const { markDeleted } = useBoxDeleted();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const openDialog = () => {
-    setError(null);
-    dialogRef.current?.showModal();
-  };
-
-  const closeDialog = () => {
-    if (deleting) return;
-    dialogRef.current?.close();
-  };
-
   const handleDelete = async () => {
-    setDeleting(true);
     setError(null);
     try {
       const res = await fetch(`/api/v1/boxes/${encodeURIComponent(token)}`, {
@@ -35,73 +36,53 @@ export default function DeleteBoxControl({
         cache: "no-store",
       });
       if (res.status === 204 || res.status === 404) {
-        dialogRef.current?.close();
         markDeleted();
         return;
       }
-      setError(labels.deleteError);
     } catch {
-      setError(labels.deleteError);
-    } finally {
-      setDeleting(false);
+      // Fall through to the shared failure path below.
     }
+    setError(labels.deleteError);
+    throw new Error("delete failed");
   };
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={openDialog}
-        className="inline-flex min-h-11 items-center rounded-full border border-red-200 bg-white px-4 py-1.5 text-sm font-medium text-red-700 transition hover:bg-red-50"
-      >
+    <AlertDialog
+      onOpenChange={(open) => {
+        if (open) setError(null);
+      }}
+      pendingAnnouncement={labels.deleting}
+    >
+      <AlertDialogTrigger className={BUTTON_DANGER_OUTLINE}>
         {labels.deleteButton}
-      </button>
-
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="delete-box-title"
-        aria-describedby="delete-box-prompt"
-        onCancel={(e) => {
-          if (deleting) e.preventDefault();
-        }}
-        onClick={(e) => {
-          if (e.target === dialogRef.current) closeDialog();
-        }}
-        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-zinc-200 bg-white p-4 wrap-anywhere text-zinc-900 shadow-xl backdrop:bg-zinc-900/40 sm:p-6"
-      >
-        <h2
-          id="delete-box-title"
-          className="text-lg font-semibold tracking-tight"
-        >
+      </AlertDialogTrigger>
+      <AlertDialogBackdrop className="fixed inset-0 z-50 bg-ink/40" />
+      <AlertDialogContent className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-6 wrap-anywhere text-ink shadow-card ring-1 ring-ink/10 sm:p-7">
+        <AlertDialogTitle className="text-lg font-semibold tracking-tight">
           {labels.confirmTitle}
-        </h2>
-        <p id="delete-box-prompt" className="mt-2 text-sm leading-relaxed text-zinc-600">
+        </AlertDialogTitle>
+        <AlertDialogDescription className="mt-2 text-sm leading-relaxed text-copy">
           {labels.confirmPrompt}
-        </p>
+        </AlertDialogDescription>
         {error ? (
-          <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+          <p role="alert" className="mt-3 text-sm font-medium text-red-800">
             {error}
           </p>
         ) : null}
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={closeDialog}
-            className="inline-flex min-h-11 items-center rounded-full border border-zinc-300 bg-white px-4 py-1.5 text-sm font-medium text-zinc-900 transition hover:bg-zinc-50 disabled:opacity-50"
-          >
+          <AlertDialogClose className={BUTTON_SECONDARY}>
             {labels.cancelButton}
-          </button>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={() => void handleDelete()}
-            className="inline-flex min-h-11 items-center rounded-full bg-red-600 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
+          </AlertDialogClose>
+          <AlertDialogClose
+            value="confirm"
+            data-agent-confirm={labels.confirmPrompt}
+            action={handleDelete}
+            className={BUTTON_DANGER_SOLID}
           >
-            {deleting ? labels.deleting : labels.confirmButton}
-          </button>
+            {labels.confirmButton}
+          </AlertDialogClose>
         </div>
-      </dialog>
-    </>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

@@ -6,7 +6,7 @@ import { currentUserId } from "@/lib/auth/server";
 import { BoxMark } from "../../box-mark";
 import { SITE_NAME } from "../../site";
 import { getContent } from "../../content";
-import { TEXT_LINK } from "../../ui";
+import { CARD, TEXT_LINK } from "../../ui";
 import { MailSkyline } from "./mail-skyline";
 import SignInForm from "./sign-in-form";
 
@@ -39,7 +39,7 @@ export default async function SignInPage(props: PageProps<"/sign-in">) {
             <span translate="no">{SITE_NAME}</span>
           </Button>
         </div>
-        <div className="rounded-3xl bg-white shadow-[0_12px_36px_-16px_rgb(7_63_53/0.18)] ring-1 ring-ink/10">
+        <div className={CARD}>
           <MailSkyline />
           <div className="p-6 sm:p-9">
             <SignInForm labels={signIn.form}>

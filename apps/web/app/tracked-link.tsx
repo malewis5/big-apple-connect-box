@@ -2,6 +2,7 @@
 
 import { track } from "@vercel/analytics";
 import type { ComponentProps } from "react";
+import { Link } from "./link";
 
 // The custom events the site records, as named in Vercel Web Analytics. They
 // show which calls to action people use. Custom events need a Pro or
@@ -16,11 +17,16 @@ export function TrackedLink({
   place,
   href,
   onClick,
+  children,
   ...props
 }: Omit<ComponentProps<"a">, "href"> & { href: string; event: TrackedEvent; place: string }) {
   const handleClick: ComponentProps<"a">["onClick"] = (e) => {
     track(event, { place });
     onClick?.(e);
   };
-  return <a href={href} onClick={handleClick} {...props} />;
+  return (
+    <Link href={href} onClick={handleClick} {...props}>
+      {children}
+    </Link>
+  );
 }

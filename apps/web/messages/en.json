@@ -12,7 +12,6 @@
       "body": "It’s an independent project.",
       "link": "Get free internet or help at NYC.gov"
     },
-    "signIn": "Sign in",
     "notify": "Get updates",
     "partners": "For partners"
   },
@@ -52,18 +51,27 @@
     "chicago": {
       "eyebrow": "University of Chicago research",
       "title": "What one speed test can miss",
-      "scale": "88 Chicago homes",
-      "body": "Researchers put small boxes in Chicago homes. Over a month, download speeds tended to dip about twice as much in South Shore as in Logan Square.",
-      "takeaway": "The study inspired us to track speeds over time in New York. You can compare your results with the typical speeds your provider lists.",
+      "body": "Researchers at the University of Chicago put small boxes in 88 Chicago homes and tracked their internet for a month.",
+      "findingLabel": "What the study found",
+      "findingTitle": "Connections varied across neighborhoods in three ways:",
+      "findings": {
+        "speed": {
+          "label": "Speed",
+          "body": "How quickly downloads and uploads moved."
+        },
+        "consistency": {
+          "label": "Consistency",
+          "body": "How much performance varied from one check to the next."
+        },
+        "reliability": {
+          "label": "Reliability",
+          "body": "How often connections slowed down or lost data."
+        }
+      },
+      "takeaway": "The study inspired our work in New York. Our box checks connections repeatedly so residents can see patterns and share evidence with their provider.",
       "report": {
         "label": "Read the Chicago study (PDF)",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
-      },
-      "details": {
-        "title": "How did they compare slowdowns?",
-        "body": "For each home, researchers compared a slower speed with a faster one, at the 10th and 90th percentiles. They measured the gap as a percentage of the faster speed. They compared those percentages across neighborhoods, not average speeds.",
-        "label": "See the findings (PDF, page 7)",
-        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=7"
+        "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
       },
       "note": "We’re not affiliated with or endorsed by the University of Chicago."
     },
@@ -186,7 +194,8 @@
     "invalid": "This link doesn't work. It may have been copied only in part. Please sign up again on the home page.",
     "expired": "This link has expired. Links work for 7 days. Please sign up again on the home page.",
     "unavailable": "We couldn't confirm right now. Please try again in a few minutes, or email hello@bigappleconnect.com.",
-    "back": "Back to the home page"
+    "back": "Back to the home page",
+    "noscript": "This page uses JavaScript to read the code from your confirmation link. Please enable JavaScript and reload to finish signing up."
   },
   "Email": {
     "subject": "Confirm your email for Big Apple Connect Box updates",
@@ -198,28 +207,10 @@
   },
   "NotFound": {
     "metaTitle": "Page not found",
-    "eyebrow": "Page not found",
-    "title": "We can't find that page.",
-    "back": "Back to the home page",
-    "otherPages": "Other pages",
-    "check": {
-      "title": "What happened",
-      "done": "404",
-      "internet": {
-        "label": "Your browser",
-        "value": "Page loaded",
-        "note": "You can see this message. It isn’t a test of your connection."
-      },
-      "site": {
-        "label": "This website",
-        "value": "Responded",
-        "note": "Check the address or try the home page."
-      },
-      "page": {
-        "label": "This page",
-        "value": "Not here"
-      }
-    }
+    "eyebrow": "Error 404",
+    "title": "Page not found",
+    "body": "You reached our website. This error means there’s no page at this address, not that your internet is down.",
+    "back": "Back to the home page"
   },
   "WhenToUse": {
     "recommend": {
@@ -285,7 +276,7 @@
           "links": {
             "study": {
               "label": "Read the Chicago study (PDF)",
-              "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf#page=4"
+              "href": "https://tarunmangla.github.io/files/benchmarks_tprc22.pdf"
             },
             "netrics": {
               "label": "Netrics",
@@ -500,6 +491,7 @@
   "BoxPage": {
     "title": "Your internet report",
     "description": "Speed tests and connection checks from your Big Apple Connect Box.",
+    "noscript": "This page uses JavaScript to load your results. Please enable JavaScript and reload to see your report.",
     "checking": "Checking…",
     "boxIdLabel": "Box ID",
     "updated": "Last check-in: {time} (New York time)",

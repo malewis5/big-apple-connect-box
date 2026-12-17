@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import { Button } from "@ui-sdk/react/button";
 import { useActionState, useSyncExternalStore } from "react";
 import { confirmSignup, type ConfirmState } from "../../signup/actions";
+import { Link } from "../../link";
+import { BUTTON_PRIMARY, TEXT_LINK } from "../../ui";
 
 type ConfirmLabels = {
   body: string;
@@ -26,10 +28,7 @@ const noCode = () => null;
 
 const INITIAL: ConfirmState = { status: "idle" };
 
-const BUTTON =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-base font-semibold text-white transition hover:bg-zinc-700 disabled:cursor-wait disabled:opacity-80";
-const BACK =
-  "inline-flex min-h-11 items-center font-medium text-emerald-800 underline underline-offset-4 hover:text-emerald-900";
+const BACK = `${TEXT_LINK} inline-flex min-h-11 max-w-full items-center`;
 
 export default function ConfirmForm({ labels }: { labels: ConfirmLabels }) {
   const code = useSyncExternalStore(subscribe, readCode, noCode);
@@ -37,17 +36,17 @@ export default function ConfirmForm({ labels }: { labels: ConfirmLabels }) {
 
   if (state.status === "done") {
     return (
-      <div role="status" className="mt-8">
+      <div role="status">
         <p className="flex items-center gap-3 text-2xl font-semibold">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-mint text-ink">
             <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
               <path d="m5 10.5 3.5 3.5L15 7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
           {labels.successTitle}
         </p>
-        <p className="mt-4 text-lg leading-relaxed text-zinc-600">{labels.successBody}</p>
-        <Link href="/" className={`mt-6 ${BACK}`}>
+        <p className="mt-4 text-lg leading-relaxed text-copy">{labels.successBody}</p>
+        <Link href="/" className={`${BACK} mt-6`}>
           {labels.back}
         </Link>
       </div>
@@ -55,13 +54,13 @@ export default function ConfirmForm({ labels }: { labels: ConfirmLabels }) {
   }
 
   // Still loading in the browser: show nothing rather than a false "missing".
-  if (code === null) return <div className="mt-8 min-h-12" />;
+  if (code === null) return <div className="min-h-12" />;
 
   if (!code) {
     return (
-      <div className="mt-8">
-        <p className="text-lg leading-relaxed text-zinc-600">{labels.missing}</p>
-        <Link href="/#updates" className={`mt-4 ${BACK}`}>
+      <div>
+        <p className="text-lg leading-relaxed text-copy">{labels.missing}</p>
+        <Link href="/#updates" className={`${BACK} mt-4`}>
           {labels.back}
         </Link>
       </div>
@@ -69,16 +68,21 @@ export default function ConfirmForm({ labels }: { labels: ConfirmLabels }) {
   }
 
   return (
-    <form action={action} className="mt-8">
-      <p className="text-lg leading-relaxed text-zinc-600">{labels.body}</p>
+    <form action={action}>
+      <p className="text-lg leading-relaxed text-copy">{labels.body}</p>
       <input type="hidden" name="token" value={code} />
-      <button type="submit" disabled={pending} className={`mt-6 ${BUTTON}`}>
+      <Button
+        type="submit"
+        disabled={pending}
+        data-agent-confirm={labels.button}
+        className={`${BUTTON_PRIMARY} mt-6`}
+      >
         {pending ? labels.confirming : labels.button}
-      </button>
+      </Button>
       {state.status === "error" && (
         <div role="alert" className="mt-6">
           <p className="text-lg leading-relaxed text-red-800">{state.message}</p>
-          <Link href="/#updates" className={`mt-2 ${BACK}`}>
+          <Link href="/#updates" className={`${BACK} mt-2`}>
             {labels.back}
           </Link>
         </div>

@@ -26,15 +26,24 @@ rules for writing them, and `i18n/request.ts` explains how to add a language.
 folders in parentheses do not appear in URLs:
 
 - `(marketing)` wraps the homepage, information pages and newsletter confirmation
-  in the public banner, navigation and footer. Only the account link streams in
-  based on the presence of the session cookie. It does not query the database.
-  The homepage shows Dashboard for returning sessions but never a Sign in link.
+  in the public banner, navigation and footer. The navigation never shows Sign in or
+  Dashboard, even for signed-in visitors.
 - `(dashboard)` uses UI SDK for the combined sign-in and sign-up form at
   `/sign-in` and the Sign out button. `/dashboard` checks the session on the
   server and shows a Coming Soon message beneath the wordmark and Sign out.
   Neither page includes the City banner, marketing links or footer.
 
 QR reports under `/b/` keep their existing access and do not use account sign-in.
+
+## Shared links and tokens
+
+`app/ui.ts` holds the design tokens as Tailwind class strings: page shells and
+titles, cards and panels, buttons, field controls and link styles. `app/link.tsx`
+exports the shared `Link` that renders a UI SDK button link: an internal path
+uses Next's `Link`, and a fragment or external URL uses a native anchor, so a
+fragment keeps the next Tab's starting point and off-site links never route
+client-side. `TrackedLink` records clicks and `NavLink` marks the current page.
+Disclosure panels render natively before hydration, so their content stays reachable with JavaScript off.
 
 ## Account sign-in
 

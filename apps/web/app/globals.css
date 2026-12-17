@@ -13,26 +13,20 @@
   --color-paper: #fffdf7;
   --color-mint: #e5f6ed;
   --color-sun: #ffd583;
-
-  /* The 404 page's check rows appear one after another. */
-  --animate-check-in: check-in 0.5s ease-out both;
-
-  @keyframes check-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
+  --shadow-card: 0 12px 36px -16px rgb(7 63 53 / 0.18);
 }
 
 body {
-  background: #ffffff;
-  color: #171717;
+  background: var(--color-paper);
+  color: var(--color-ink);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
 }
 
 @layer base {
