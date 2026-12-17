@@ -45,6 +45,51 @@ fragment keeps the next Tab's starting point and off-site links never route
 client-side. `TrackedLink` records clicks and `NavLink` marks the current page.
 Disclosure panels render natively before hydration, so their content stays reachable with JavaScript off.
 
+## PostgreSQL migrations
+
+The Vercel project root is `apps/web`. Keep the Git production branch set to
+`main`, system environment variables enabled, and `DATABASE_URL` set in
+Production to the intended PostgreSQL database. The role needs permission to
+create and change the app's tables in `public`. Use Node 24 or newer. Keep
+Production credentials out of Preview, Development and GitHub Actions.
+
+When Vercel builds `main` for Production, [vercel.json](vercel.json) runs
+`pnpm run build` first, then `node db/run-migrations.ts --vercel` before
+publishing the website and ingest API. This step is outside the Turbo cache.
+Preview and development builds skip it. Local `pnpm build` and request handlers
+never run migrations. Promote changes through a production **build** of `main`;
+promoting a prebuilt preview does not rerun its build command.
+
+The first deployment creates missing tables or adopts the existing v1
+measurement and Better Auth tables without replacing rows. The runner checks
+baseline columns and constraint names. An incompatible pre-v1 database requires
+separate review, not an automatic reset. The journal is
+`public.__drizzle_migrations`. Deploys serialize on a PostgreSQL transaction
+lock. Pending SQL and journal entries commit together. A migration failure
+blocks deployment; check the Vercel build log and enable failed-deployment
+notifications for the project. A failed production build leaves the previous
+deployment serving traffic.
+
+For local setup or self-hosting, export `DATABASE_URL` for that environment and
+run `pnpm --filter web db:migrate` from the repository root. Direct database
+provisioning expects an initialized database. `db:seed` prepares its demo
+database first; it is not part of deployment.
+
+For a schema change:
+
+1. Edit [db/schema](db/schema) and run `pnpm --filter web db:generate --name describe_the_change`.
+2. Review the SQL and commit it with its snapshot and journal. Don't edit
+   applied migrations. Use additive changes that work with the previous app
+   and box versions. Backfill separately before retiring old columns. Don't
+   include transaction control or nontransactional DDL in a migration.
+3. Run `pnpm --filter web db:check` and
+   `BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)" pnpm --filter web test`.
+   CI checks for missing migrations and runs the tests on isolated databases.
+
+Rolling back application code does not reverse committed SQL. Restore a known
+working deployment or ship a forward fix. A build with edited or missing
+migration history is refused. Never use `drizzle-kit push` on production.
+
 ## Account sign-in
 
 `/sign-in` uses Better Auth and Resend. The same form creates an account on
@@ -52,8 +97,7 @@ first verification or signs in a returning user. The single-use link expires
 in 10 minutes. The link opens `/dashboard` for the current session.
 This does not subscribe the user to updates or change box access.
 
-1. Apply the separate auth tables to the site's PostgreSQL database before
-   enabling sign-in: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/db/auth.sql`.
+1. Set up [PostgreSQL migrations](#postgresql-migrations) for the site.
 2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET` (generate a dedicated secret with
    `openssl rand -base64 32`) and `RESEND_API_KEY`. Reuse the verified sender
    `SIGNUP_FROM` below. Do not reuse the newsletter's `SIGNUP_SECRET`.
@@ -65,14 +109,15 @@ This does not subscribe the user to updates or change box access.
    Use separate databases and secrets for development, previews and production.
 
 The React client uses Better Auth's `/api/auth/[...all]` handler. Better Auth
-shares per-IP limits through `auth_rate_limit` in PostgreSQL. If you already
-applied an earlier revision of `db/auth.sql`, rerun it to add that table.
+uses the Drizzle adapter with the existing `auth_*` tables and shares per-IP
+limits through `auth_rate_limit` in PostgreSQL.
 The Resend callback also caps deliveries to one inbox per server instance.
 
 Unlike newsletter confirmation, account links are never printed in development.
 Use a test inbox. Disable email click tracking for these one-time links.
-Run `pnpm --filter web test` with `DATABASE_URL` pointing to a disposable test
-DB to exercise sign-up, link reuse, sign-out and return sign-in without sending mail.
+The PostgreSQL tests use `BAC_TEST_POSTGRES_BIN` as above. For just the auth
+and store contract suites you can instead supply `TEST_DATABASE_URL` for a
+disposable test database. Tests never use the app's `DATABASE_URL`.
 
 ## Email updates
 

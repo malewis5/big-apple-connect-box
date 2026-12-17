@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { eq, sql } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { boxes } from "../../db/schema/measurements.ts";
 import { Pool, type PoolClient } from "pg";
 import {
   deriveBoxStatus,
@@ -38,73 +40,38 @@ function pgErrorCode(err: unknown): string | null {
   return null;
 }
 
-export async function applySchema(pool: Pool): Promise<void> {
-  const schemaUrl = new URL("../../db/schema.sql", import.meta.url);
-  const sql = await readFile(schemaUrl, "utf8");
-  await pool.query(sql);
-}
-
 export class PostgresMeasurementsStore implements MeasurementsStore {
   private readonly pool: Pool;
+  private readonly db: NodePgDatabase;
 
   constructor(pool: Pool) {
     this.pool = pool;
+    this.db = drizzle(pool);
   }
 
   async provisionBox(
     input: ProvisionBoxInput,
     now: Date = new Date(),
   ): Promise<BoxRecord> {
-    try {
-      const res = await this.pool.query<{
-        box_id: string;
-        ingest_token_hash: string;
-        view_token_hash: string;
-        development: string | null;
-        isp: string | null;
-        app_version: string | null;
-        created_at: Date | string;
-        last_seen_at: Date | string | null;
-      }>(
-        `INSERT INTO boxes (
-           box_id, ingest_token_hash, view_token_hash, development, isp, created_at
-         )
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING box_id, ingest_token_hash, view_token_hash, development, isp, app_version, created_at, last_seen_at`,
-        [
-          input.box_id,
-          input.ingest_token_hash,
-          input.view_token_hash,
-          input.development,
-          input.isp,
-          now.toISOString(),
-        ],
-      );
-      const row = res.rows[0];
-      return {
-        box_id: row.box_id,
-        ingest_token_hash: row.ingest_token_hash,
-        view_token_hash: row.view_token_hash,
-        development: row.development,
-        isp: row.isp,
-        app_version: row.app_version,
-        created_at: toIso(row.created_at),
-        last_seen_at: toOptIso(row.last_seen_at),
-      };
-    } catch (err) {
-      if (pgErrorCode(err) === "23505") {
-        throw new ConflictError("box_id or token hash is already registered");
-      }
-      throw err;
-    }
+    const [row] = await this.db
+      .insert(boxes)
+      .values({ ...input, created_at: now })
+      .onConflictDoNothing()
+      .returning();
+    if (!row) throw new ConflictError("box_id or token hash is already registered");
+    return {
+      ...row,
+      created_at: toIso(row.created_at),
+      last_seen_at: toOptIso(row.last_seen_at),
+    };
   }
 
   async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
-    const res = await this.pool.query<{ ok: number }>(
-      "SELECT 1 AS ok FROM boxes WHERE ingest_token_hash = $1",
-      [ingestTokenHash],
-    );
-    return res.rows.length > 0;
+    const rows = await this.db
+      .select({ id: boxes.box_id })
+      .from(boxes)
+      .where(eq(boxes.ingest_token_hash, ingestTokenHash));
+    return rows.length > 0;
   }
 
   async ingestByTokenHash(
@@ -181,32 +148,22 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     viewTokenHash: string,
     now?: Date,
   ): Promise<BoxMeta | null> {
-    const boxRes = await this.pool.query<{
-      box_id: string;
-      development: string | null;
-      isp: string | null;
-      app_version: string | null;
-      last_seen_at: Date | string | null;
-      server_now: Date | string;
-    }>(
-      `SELECT box_id, development, isp, app_version, last_seen_at, now() AS server_now
-         FROM boxes
-        WHERE view_token_hash = $1`,
-      [viewTokenHash],
-    );
-    if (boxRes.rows.length === 0) return null;
-
-    const box = boxRes.rows[0];
+    const [box] = await this.db
+      .select({
+        box_id: boxes.box_id,
+        development: boxes.development,
+        isp: boxes.isp,
+        app_version: boxes.app_version,
+        last_seen_at: boxes.last_seen_at,
+        server_now: sql`now()`.mapWith(boxes.created_at),
+      })
+      .from(boxes)
+      .where(eq(boxes.view_token_hash, viewTokenHash));
+    if (!box) return null;
     const lastSeenAt = toOptIso(box.last_seen_at);
-    const effectiveNow =
-      now ??
-      (box.server_now instanceof Date
-        ? box.server_now
-        : new Date(box.server_now));
-
     return {
       box_id: box.box_id,
-      status: deriveBoxStatus(lastSeenAt, effectiveNow),
+      status: deriveBoxStatus(lastSeenAt, now ?? box.server_now),
       development: box.development,
       isp: box.isp,
       app_version: box.app_version,
@@ -325,11 +282,11 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
   }
 
   async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
-    const res = await this.pool.query(
-      "DELETE FROM boxes WHERE view_token_hash = $1",
-      [viewTokenHash],
-    );
-    return (res.rowCount ?? 0) > 0;
+    const rows = await this.db
+      .delete(boxes)
+      .where(eq(boxes.view_token_hash, viewTokenHash))
+      .returning({ id: boxes.box_id });
+    return rows.length > 0;
   }
 }
 

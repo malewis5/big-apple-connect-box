@@ -1,3 +1,5 @@
+-- Adopt existing v1 and Better Auth tables in place. All names, constraints
+-- and defaults are the original DDL; never drop, recreate or copy user data.
 -- Big Apple Connect Box — zero-PII measurements schema (PostgreSQL 14+)
 --
 -- Design goals:
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS boxes (
   CONSTRAINT boxes_development_len CHECK (development IS NULL OR (length(development) > 0 AND length(development) <= 120)),
   CONSTRAINT boxes_isp_format CHECK (isp IS NULL OR isp ~ '^[a-z0-9_-]{1,32}$')
 );
+--> statement-breakpoint
 
 CREATE TABLE IF NOT EXISTS rounds (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -42,8 +45,11 @@ CREATE TABLE IF NOT EXISTS rounds (
   probe_timeout_us bigint NOT NULL CHECK (probe_timeout_us >= 0),
   UNIQUE (box_id, boot_id, uptime_us)
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS rounds_box_at_idx ON rounds (box_id, at);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS rounds_unsynced_idx ON rounds (box_id, boot_id) WHERE NOT clock_synchronized;
+--> statement-breakpoint
 
 CREATE TABLE IF NOT EXISTS scans (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -65,7 +71,9 @@ CREATE TABLE IF NOT EXISTS scans (
   link_speed_mbps integer CHECK (link_speed_mbps BETWEEN 0 AND 1000000),
   UNIQUE (box_id, boot_id, uptime_us)
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS scans_box_at_idx ON scans (box_id, started_at);
+--> statement-breakpoint
 
 -- A packet belongs to exactly one parent. Scan packets never vote in a round.
 CREATE TABLE IF NOT EXISTS probes (
@@ -83,6 +91,7 @@ CREATE TABLE IF NOT EXISTS probes (
   UNIQUE (round_id, target, seq),
   UNIQUE (scan_id, target, seq)
 );
+--> statement-breakpoint
 
 CREATE TABLE IF NOT EXISTS lookups (
   round_id bigint NOT NULL REFERENCES rounds ON DELETE CASCADE,
@@ -94,8 +103,10 @@ CREATE TABLE IF NOT EXISTS lookups (
   address_count bigint CHECK (address_count >= 0),
   PRIMARY KEY (round_id, ordinal)
 );
+--> statement-breakpoint
 
 -- Optional round evidence. Only the two fixed endpoints and typed outcomes;
+--> statement-breakpoint
 -- no URL, IP address, headers, certificate, body or error text.
 CREATE TABLE IF NOT EXISTS https_checks (
   round_id bigint NOT NULL REFERENCES rounds ON DELETE CASCADE,
@@ -111,6 +122,7 @@ CREATE TABLE IF NOT EXISTS https_checks (
   timed_out boolean NOT NULL,
   PRIMARY KEY (round_id, target)
 );
+--> statement-breakpoint
 
 CREATE TABLE IF NOT EXISTS scan_phases (
   scan_id bigint NOT NULL REFERENCES scans ON DELETE CASCADE,
@@ -124,6 +136,7 @@ CREATE TABLE IF NOT EXISTS scan_phases (
   truncated boolean NOT NULL,
   PRIMARY KEY (scan_id, direction)
 );
+--> statement-breakpoint
 
 CREATE TABLE IF NOT EXISTS network_readings (
   round_id bigint UNIQUE REFERENCES rounds ON DELETE CASCADE,
@@ -149,3 +162,71 @@ CREATE TABLE IF NOT EXISTS network_readings (
   route_on_wired boolean,
   has_gateway boolean
 );
+--> statement-breakpoint
+
+-- Better Auth 1.7.30, including installations predating auth_rate_limit.
+CREATE TABLE IF NOT EXISTS "auth_user" (
+  "id" uuid default pg_catalog.gen_random_uuid() not null primary key,
+  "name" text not null,
+  "email" text not null unique,
+  "emailVerified" boolean not null,
+  "image" text,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz default CURRENT_TIMESTAMP not null
+);
+--> statement-breakpoint
+
+CREATE TABLE IF NOT EXISTS "auth_session" (
+  "id" uuid default pg_catalog.gen_random_uuid() not null primary key,
+  "expiresAt" timestamptz not null,
+  "token" text not null unique,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz not null,
+  "ipAddress" text,
+  "userAgent" text,
+  "userId" uuid not null references "auth_user" ("id") on delete cascade
+);
+--> statement-breakpoint
+
+CREATE TABLE IF NOT EXISTS "auth_account" (
+  "id" uuid default pg_catalog.gen_random_uuid() not null primary key,
+  "accountId" text not null,
+  "providerId" text not null,
+  "userId" uuid not null references "auth_user" ("id") on delete cascade,
+  "accessToken" text,
+  "refreshToken" text,
+  "idToken" text,
+  "accessTokenExpiresAt" timestamptz,
+  "refreshTokenExpiresAt" timestamptz,
+  "scope" text,
+  "password" text,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz not null
+);
+--> statement-breakpoint
+
+CREATE TABLE IF NOT EXISTS "auth_verification" (
+  "id" uuid default pg_catalog.gen_random_uuid() not null primary key,
+  "identifier" text not null,
+  "value" text not null,
+  "expiresAt" timestamptz not null,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz default CURRENT_TIMESTAMP not null
+);
+--> statement-breakpoint
+
+CREATE TABLE IF NOT EXISTS "auth_rate_limit" (
+  "id" uuid default pg_catalog.gen_random_uuid() not null primary key,
+  "key" text not null unique,
+  "count" integer not null,
+  "lastRequest" bigint not null
+);
+--> statement-breakpoint
+
+CREATE INDEX IF NOT EXISTS "auth_session_userId_idx" on "auth_session" ("userId");
+--> statement-breakpoint
+
+CREATE INDEX IF NOT EXISTS "auth_account_userId_idx" on "auth_account" ("userId");
+--> statement-breakpoint
+
+CREATE INDEX IF NOT EXISTS "auth_verification_identifier_idx" on "auth_verification" ("identifier");

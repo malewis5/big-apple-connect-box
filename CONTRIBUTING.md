@@ -20,6 +20,9 @@ install and the commands to build, test and run the apps.
 - CI checks have to pass before merging:
   - `Vercel CI` runs lint and build for the website (`apps/web`) through
     Turborepo. Run them yourself with `pnpm lint` and `pnpm build`.
+  - The `web-database` job checks [Drizzle migrations](apps/web/README.md#postgresql-migrations)
+    and runs the web tests against disposable PostgreSQL databases. Run
+    `BAC_TEST_POSTGRES_BIN="$(pg_config --bindir)" pnpm --filter web test` locally.
   - GitHub Actions `ci` runs `go vet`, `go test`, and the Linux `arm64` build
     for the measuring program (`apps/box`). Run them yourself from `apps/box`
     with `go vet ./...`, `go test -count=1 ./...`, and

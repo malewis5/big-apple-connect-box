@@ -161,7 +161,7 @@ export async function handleProvisionBox(
     if (err instanceof ConflictError) {
       return errorResponse(err.message, 409);
     }
-    console.error("handleProvisionBox error:", err);
+    console.error("handleProvisionBox error");
     return errorResponse("Internal server error", 500);
   }
 }
@@ -260,8 +260,8 @@ export async function handleGetBoxView(
       return errorResponse("Box not found", 404);
     }
     return jsonResponse(data, 200);
-  } catch (err) {
-    console.error("handleGetBoxView error:", err);
+  } catch {
+    console.error("handleGetBoxView error");
     return errorResponse("Internal server error", 500);
   }
 }
@@ -286,8 +286,8 @@ export async function handleDeleteBoxView(
       return errorResponse("Box not found", 404);
     }
     return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
-  } catch (err) {
-    console.error("handleDeleteBoxView error:", err);
+  } catch {
+    console.error("handleDeleteBoxView error");
     return errorResponse("Internal server error", 500);
   }
 }

@@ -1,6 +1,7 @@
+import { testDatabaseURL } from "../db/test-postgres.ts";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { migrateDatabase } from "../../db/migrate.ts";
 import { it } from "node:test";
 import { magicLinkClient } from "better-auth/client/plugins";
 import { toNextJsHandler } from "better-auth/next-js";
@@ -8,6 +9,7 @@ import { createAuthClient } from "better-auth/react";
 import { Pool } from "pg";
 import { authBaseURL, createAuth } from "./create.ts";
 
+const connectionString = testDatabaseURL();
 const baseURL = "http://localhost:3000";
 
 // Exercise the real client and Next adapter without listening on a port.
@@ -35,9 +37,9 @@ function testAddress() {
 }
 
 it("creates one verified account and returns to /dashboard on each sign-in", {
-  skip: !process.env.DATABASE_URL,
+  skip: !connectionString,
 }, async (t) => {
-  const database = new Pool({ connectionString: process.env.DATABASE_URL });
+  const database = new Pool({ connectionString });
   const email = `${randomUUID()}@example.com`;
   const ip = testAddress();
   const headers = { "x-forwarded-for": ip };
@@ -55,7 +57,7 @@ it("creates one verified account and returns to /dashboard on each sign-in", {
     await database.query("DELETE FROM auth_user WHERE email = $1", [email]);
     await database.end();
   });
-  await database.query(await readFile(new URL("../../db/auth.sql", import.meta.url), "utf8"));
+  await migrateDatabase(database);
   const client = testClient(auth, ip);
   const { GET } = toNextJsHandler(auth);
   const send = async () => {
@@ -95,11 +97,11 @@ it("creates one verified account and returns to /dashboard on each sign-in", {
 });
 
 it("shares magic-link request limits between Better Auth instances", {
-  skip: !process.env.DATABASE_URL,
+  skip: !connectionString,
 }, async (t) => {
-  const database = new Pool({ connectionString: process.env.DATABASE_URL });
+  const database = new Pool({ connectionString });
   t.after(() => database.end());
-  await database.query(await readFile(new URL("../../db/auth.sql", import.meta.url), "utf8"));
+  await migrateDatabase(database);
   const ip = testAddress();
   const options = {
     database,
@@ -136,9 +138,9 @@ it("only uses Vercel preview hosts for previews without an explicit override", (
 });
 
 it("keeps magic links, redirects and sessions on the initiating preview host", {
-  skip: !process.env.DATABASE_URL,
+  skip: !connectionString,
 }, async (t) => {
-  const database = new Pool({ connectionString: process.env.DATABASE_URL });
+  const database = new Pool({ connectionString });
   const email = `${randomUUID()}@example.com`;
   const links: string[] = [];
   const auth = createAuth({
@@ -151,7 +153,7 @@ it("keeps magic links, redirects and sessions on the initiating preview host", {
     await database.query("DELETE FROM auth_user WHERE email = $1", [email]);
     await database.end();
   });
-  await database.query(await readFile(new URL("../../db/auth.sql", import.meta.url), "utf8"));
+  await migrateDatabase(database);
   const { GET } = toNextJsHandler(auth);
   for (const host of [preview.VERCEL_URL, preview.VERCEL_BRANCH_URL]) {
     const origin = `https://${host}`;

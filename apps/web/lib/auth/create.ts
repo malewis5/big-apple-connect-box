@@ -1,8 +1,11 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink, type MagicLinkOptions } from "better-auth/plugins/magic-link";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { SITE_URL } from "../../app/site.ts";
+import * as schema from "../../db/schema/auth.ts";
 import { LINK_MINUTES } from "./shared.ts";
 
 type AuthBaseURL = NonNullable<BetterAuthOptions["baseURL"]>;
@@ -26,7 +29,11 @@ export function createAuth(options: {
   sendMagicLink: MagicLinkOptions["sendMagicLink"];
 }) {
   return betterAuth({
-    database: options.database,
+    database: drizzleAdapter(drizzle(options.database), {
+      provider: "pg",
+      schema,
+      transaction: true,
+    }),
     baseURL: options.baseURL,
     secret: options.secret,
     user: { modelName: "auth_user" },

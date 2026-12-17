@@ -5,10 +5,8 @@ import {
   type RoundRecord,
   type ScanUpload,
 } from "../lib/measurements/model.ts";
-import {
-  applySchema,
-  PostgresMeasurementsStore,
-} from "../lib/measurements/postgres-store.ts";
+import { PostgresMeasurementsStore } from "../lib/measurements/postgres-store.ts";
+import { migrateDatabase } from "./migrate.ts";
 
 const DEFAULT_DB_URL = "postgres://localhost:5432/big_apple_connect_dev";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -219,7 +217,7 @@ async function main() {
 
   const pool = new Pool({ connectionString });
   try {
-    await applySchema(pool);
+    await migrateDatabase(pool);
     const store = new PostgresMeasurementsStore(pool);
 
     await pool.query("DELETE FROM boxes WHERE box_id = ANY($1::text[])", [
