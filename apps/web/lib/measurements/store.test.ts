@@ -245,8 +245,8 @@ function runStoreContractTests(
       );
       assert.equal(provisioned.box_id, boxId);
       assert.equal(provisioned.last_seen_at, null);
-      assert.equal(await store.hasIngestTokenHash(ingestHash), true);
-      assert.equal(await store.hasIngestTokenHash(hashToken("unknown")), false);
+      assert.equal(await store.activationStatus(ingestHash), true);
+      assert.equal(await store.activationStatus(hashToken("unknown")), null);
 
       // Duplicate box_id fails with ConflictError
       await assert.rejects(
@@ -374,7 +374,7 @@ function runStoreContractTests(
 }
 
 runStoreContractTests("MemoryMeasurementsStore", async () => ({
-  store: new MemoryMeasurementsStore(),
+  store: new MemoryMeasurementsStore({ allowLegacyFixtures: true }),
   cleanup: async () => {},
 }));
 
@@ -384,7 +384,7 @@ if (connectionString) {
     const pool = new Pool({ connectionString });
     await migrateDatabase(pool);
     return {
-      store: new PostgresMeasurementsStore(pool),
+      store: new PostgresMeasurementsStore(pool, { allowLegacyFixtures: true }),
       cleanup: async () => {
         await pool.end();
       },

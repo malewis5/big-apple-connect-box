@@ -167,7 +167,7 @@ fi
 
 sync
 
-echo "Installed. Scans and pings are saved to /data/$name/scans-YYYY-MM.db."
+echo "Installed. Measurements require activation or explicit standalone configuration in /data/$name/upload.json."
 if [ -n "$active_timers" ]; then
 	# shellcheck disable=SC2086
 	systemctl list-timers $active_timers --no-pager || true

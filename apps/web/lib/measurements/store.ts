@@ -17,7 +17,8 @@ export class ConflictError extends Error {
 
 export interface MeasurementsStore {
   provisionBox(input: ProvisionBoxInput, now?: Date): Promise<BoxRecord>;
-  hasIngestTokenHash(ingestTokenHash: string): Promise<boolean>;
+  // null: unknown device, false: known but not authorized to measure.
+  activationStatus(ingestTokenHash: string): Promise<boolean | null>;
   ingestByTokenHash(
     ingestTokenHash: string,
     batch: IngestBatch,

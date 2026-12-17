@@ -40,6 +40,7 @@ func TestSelfContainedBoundary(t *testing.T) {
 		"/sys/class/hwmon/":                     true,
 		"/sys/class/net/":                       true,
 		"/sys/class/thermal/thermal_zone0/temp": true,
+		"/usr/lib/big-apple-connect-box/mender-inventory-bac-health": true,
 	}
 
 	osPrefixes := []string{

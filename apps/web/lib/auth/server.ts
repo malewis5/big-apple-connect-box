@@ -28,19 +28,24 @@ export const auth = database && BETTER_AUTH_SECRET ? createAuth({
     if (!allow(`auth-email:${email.toLowerCase()}`, 5, 10 * 60_000)) {
       throw new APIError("TOO_MANY_REQUESTS");
     }
-    const { signInEmail, site } = await getContent();
+    const { signInEmail, claimEmail, site } = await getContent();
+    const callback = new URL(url).searchParams.get("callbackURL");
+    const forClaim = callback?.startsWith("/claim/finish#");
     const resend = new Resend(process.env.RESEND_API_KEY);
     const result = await resend.emails.send({
       from: process.env.SIGNUP_FROM || `${SITE_NAME} <${CONTACT_EMAIL}>`,
       to: email,
-      ...confirmationEmail(signInEmail, site.disclaimer, url),
+      ...confirmationEmail(forClaim ? claimEmail : signInEmail, site.disclaimer, url),
     });
     if (result.error) throw new APIError("BAD_GATEWAY");
   },
 }) : null;
 
-export const currentUserId = cache(async () => {
+export const currentAccount = cache(async () => {
   const requestHeaders = await headers();
   const session = await auth?.api.getSession({ headers: requestHeaders });
-  return session?.user.id ?? null;
+  if (!session?.user.emailVerified) return null;
+  return { id: session.user.id, email: session.user.email };
 });
+
+export const currentUserId = async () => (await currentAccount())?.id ?? null;

@@ -28,12 +28,40 @@ folders in parentheses do not appear in URLs:
 - `(marketing)` wraps the homepage, information pages and newsletter confirmation
   in the public banner, navigation and footer. The navigation never shows Sign in or
   Dashboard, even for signed-in visitors.
-- `(dashboard)` uses UI SDK for the combined sign-in and sign-up form at
-  `/sign-in` and the Sign out button. `/dashboard` checks the session on the
-  server and shows a Coming Soon message beneath the wordmark and Sign out.
-  Neither page includes the City banner, marketing links or footer.
+- `(dashboard)` contains `/claim`, `/sign-in` and `/dashboard`. The server checks the signed-in account before listing or reading its boxes. Older private reports at `/b/` remain separate.
 
-QR reports under `/b/` keep their existing access and do not use account sign-in.
+## Provision and claim a box
+
+For managed Pis, use the [activation-aware build](../box/README.md#activation-and-standalone-use) and a fresh identity per card. The flasher prepares files locally, then registers the box after a successful flash and ejection. The CLI also supports those stages separately.
+
+### Operator workflow
+
+1. Choose a fresh Claim Key in your flasher or let the CLI generate it. Preparation runs offline and writes a private `provisioned/<box_id>/` directory. Never include the Claim Key, `label.svg`, `registration.json` or an activation marker on the Pi.
+2. Flash the card and install only `upload.json` at `/data/big-apple-connect-box/upload.json` (owner `big-apple-connect-box`, mode `0600`). Verify the flash and eject the card.
+3. Register the prepared identity. For API registration, set `PROVISION_API_KEY` in the operator’s environment. Without `--api-url`, the CLI uses `DATABASE_URL` directly. On an uncertain response, retry registration with the same directory, not a new key.
+4. Print `label.svg` and pack it privately with the matching box. The QR opens `/claim`, not a private report. Keep the printed key and provisioning files out of Git and support logs.
+
+For a custom flasher, run the first command before flashing and the second only from the success handler. Set `prepared_dir` to the absolute directory printed by the first command:
+
+```sh
+pnpm --filter web db:provision --prepare
+pnpm --filter web db:provision --register "$prepared_dir" \
+  --api-url https://www.bigappleconnect.com
+```
+
+Use `--claim-key-stdin` with a private file or pipe to supply a custom key. Never put the key in a command argument. For local testing set both `--site-url` (prepare) and `--api-url` (register) to your local origin.
+
+### Resident workflow
+
+Enter the key at `/claim`, review the measurement and upload notice, and consent. A signed-in resident confirms the displayed account. Otherwise a 10-minute email link signs them in and finishes the claim, even on another device. The server matches a short-lived ticket to the verified email. Expiration or failed delivery doesn’t consume the printed key.
+
+A single database update assigns the first verified owner. The key hash stays unique to prevent reissue, but can no longer claim a box. The owner can claim more boxes. The dashboard distinguishes a claimed box awaiting activation, a heartbeat without data, measurement history and an offline device.
+
+### Rollout and existing boxes
+
+Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 can still run local tests without consent. Reprovision with a fresh identity and an activation-aware build. Don’t reuse old credentials or clone an activated card.
+
+Verify the [activation endpoint](db/API.md#post-apiv1activation) on a bench Pi. Before claiming, expect no measurements, check-ins or application health metrics. Claim while unplugged, connect the Pi, then check for a heartbeat and a real round in the dashboard. A heartbeat alone is not proof of measurement.
 
 ## Shared links and tokens
 
@@ -145,7 +173,7 @@ also emails `hello@bigappleconnect.com` with the subscriber's address and
 role). Nothing is stored before that; the code carries the address, signed. The
 code is in `app/signup/`.
 
-Set these in Vercel (Production and Preview):
+Set these in Vercel Production. Give Preview a separate `SIGNUP_SECRET` and leave Resend credentials unset:
 
 | Variable | What it is |
 |---|---|

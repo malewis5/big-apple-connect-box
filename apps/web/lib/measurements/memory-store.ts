@@ -52,6 +52,12 @@ function summary(s: ScanUpload): ScanRecord {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class MemoryMeasurementsStore implements MeasurementsStore {
+  // Only the synthetic demo and legacy report tests ingest with no owner.
+  private readonly allowLegacyFixtures: boolean;
+  constructor(options: { allowLegacyFixtures?: boolean } = {}) {
+    this.allowLegacyFixtures = options.allowLegacyFixtures === true;
+  }
+
   private readonly boxes = new Map<string, StoredBox>();
   private readonly byIngestHash = new Map<string, string>();
   private readonly byViewHash = new Map<string, string>();
@@ -60,13 +66,20 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     input: ProvisionBoxInput,
     now: Date = new Date(),
   ): Promise<BoxRecord> {
+    const existing = this.boxes.get(input.box_id)?.record;
+    if (existing && input.claim_key_hash && existing.claim_key_hash === input.claim_key_hash &&
+        existing.ingest_token_hash === input.ingest_token_hash && existing.development === input.development &&
+        existing.isp === input.isp) return { ...existing };
+    if (input.claim_key_hash && Array.from(this.boxes.values()).some(b => b.record.claim_key_hash === input.claim_key_hash)) {
+      throw new ConflictError("Claim key already registered");
+    }
     if (this.boxes.has(input.box_id)) {
       throw new ConflictError(`box_id "${input.box_id}" is already registered`);
     }
     if (this.byIngestHash.has(input.ingest_token_hash)) {
       throw new ConflictError("ingest_token_hash is already registered");
     }
-    if (this.byViewHash.has(input.view_token_hash)) {
+    if (input.view_token_hash && this.byViewHash.has(input.view_token_hash)) {
       throw new ConflictError("view_token_hash is already registered");
     }
 
@@ -74,6 +87,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       box_id: input.box_id,
       ingest_token_hash: input.ingest_token_hash,
       view_token_hash: input.view_token_hash,
+      claim_key_hash: input.claim_key_hash,
       development: input.development,
       isp: input.isp,
       app_version: null,
@@ -87,13 +101,15 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       rounds: new Map(),
     });
     this.byIngestHash.set(input.ingest_token_hash, input.box_id);
-    this.byViewHash.set(input.view_token_hash, input.box_id);
+    if (input.view_token_hash) this.byViewHash.set(input.view_token_hash, input.box_id);
 
     return { ...record };
   }
 
-  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
-    return this.byIngestHash.has(ingestTokenHash);
+  async activationStatus(ingestTokenHash: string): Promise<boolean | null> {
+    const id = this.byIngestHash.get(ingestTokenHash);
+    if (!id) return null;
+    return this.allowLegacyFixtures && !!this.boxes.get(id)?.record.view_token_hash;
   }
 
   async ingestByTokenHash(
@@ -104,7 +120,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     const boxId = this.byIngestHash.get(ingestTokenHash);
     if (!boxId) return null;
     const entry = this.boxes.get(boxId);
-    if (!entry) return null;
+    if (!entry || !this.allowLegacyFixtures || !entry.record.view_token_hash) return null;
 
     const nowIso = now.toISOString();
     if (!entry.record.last_seen_at || nowIso > entry.record.last_seen_at) {
@@ -194,7 +210,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
 
     this.boxes.delete(boxId);
     this.byIngestHash.delete(entry.record.ingest_token_hash);
-    this.byViewHash.delete(entry.record.view_token_hash);
+    this.byViewHash.delete(viewTokenHash);
     return true;
   }
 }

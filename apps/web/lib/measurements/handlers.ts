@@ -166,6 +166,19 @@ export async function handleProvisionBox(
   }
 }
 
+// The Pi polls without sending measurements or updating the check-in time.
+export async function handleActivation(request: Request, ctx: HandlerContext) {
+  const bearer = extractBearerToken(request.headers.get("authorization"));
+  if (!bearer) return unauthorizedResponse();
+  if (!ctx.store) return errorResponse("Activation unavailable", 503);
+  try {
+    const active = await ctx.store.activationStatus(hashToken(bearer));
+    return active === null ? unauthorizedResponse() : jsonResponse({ active }, 200);
+  } catch {
+    return errorResponse("Activation unavailable", 503);
+  }
+}
+
 export async function handleIngest(
   request: Request,
   ctx: HandlerContext,
@@ -182,10 +195,9 @@ export async function handleIngest(
   // Authenticate before reading or validating up to 512 KiB of request body.
   const tokenHash = hashToken(bearer);
   try {
-    const known = await ctx.store.hasIngestTokenHash(tokenHash);
-    if (!known) {
-      return unauthorizedResponse();
-    }
+    const active = await ctx.store.activationStatus(tokenHash);
+    if (active === null) return unauthorizedResponse();
+    if (!active) return errorResponse("Box not activated", 403);
   } catch {
     console.error("handleIngest auth lookup error");
     return errorResponse("Internal server error", 500);

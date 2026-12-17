@@ -27,8 +27,7 @@ It's early. Here's what's real today and what isn't yet.
 
 - **Works now:** the measuring box on Raspberry Pi 5 (and any 64-bit Linux
   system with systemd timers) with over-the-air updates via
-  [Mender](https://mender.io). It runs unattended and saves every result to
-  SQLite.
+  [Mender](https://mender.io). Managed boxes start measuring only after the resident claims them.
 - **Later:** an AI helper that reads your results, finds what's wrong and helps
   fix what it can, such as a busy Wi-Fi channel. When a provider blames your
   home or your equipment, it helps you push back. Also a website for a quick
@@ -36,7 +35,9 @@ It's early. Here's what's real today and what isn't yet.
 
 ## Quick start
 
-On a 64-bit Raspberry Pi, install the program and its systemd timers:
+For managed devices, follow [Provision and claim a box](apps/web/README.md#provision-and-claim-a-box). Use an image that includes activation support. Builds through v0.2.9 don’t wait for a claim.
+
+For a standalone 64-bit Raspberry Pi, install the program and its systemd timers. With the activation-aware build, also [enable local-only measurements](apps/box/README.md#activation-and-standalone-use):
 
 ```sh
 curl -L -o big-apple-connect-box.tar.gz https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64.tar.gz
@@ -44,7 +45,7 @@ mkdir -p big-apple-connect-box && tar -xzf big-apple-connect-box.tar.gz -C big-a
 sudo sh big-apple-connect-box/install.sh
 ```
 
-To run a single check by hand instead:
+To run a single check by hand instead, use a fresh directory with the [standalone opt-in file](apps/box/README.md#activation-and-standalone-use):
 
 ```sh
 curl -L -o big-apple-connect-box https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64

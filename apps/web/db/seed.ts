@@ -242,7 +242,7 @@ async function main() {
     // single direct session holds the lock until pool.end(), including on error.
     if (preview) await pool.query("SELECT pg_advisory_lock(hashtext('bac-preview-seed'))");
     await migrateDatabase(pool);
-    const store = new PostgresMeasurementsStore(pool);
+    const store = new PostgresMeasurementsStore(pool, { allowLegacyFixtures: true });
 
     if (!preview) {
       await pool.query("DELETE FROM boxes WHERE box_id = ANY($1::text[])", [

@@ -43,7 +43,7 @@ func TestShardGenerationCreatedOnce(t *testing.T) {
 // has never seen, whatever their ids. The cursor is bound to the file's
 // generation, so every replacement is sent from its first row.
 func TestRunUploadRecreatedShardGeneration(t *testing.T) {
-	dir := t.TempDir()
+	root, dir := uploadTestDirs(t)
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	var requests []wireBatch
@@ -57,12 +57,12 @@ func TestRunUploadRecreatedShardGeneration(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test-token")
+	writeActiveConfig(t, root, srv.URL, "test-token")
 
 	upload := func(n int, bootID string) monthCursor {
 		t.Helper()
 		requests = nil
-		must(t, runUpload(dir, srv.Client()))
+		must(t, runUpload(root, srv.Client()))
 		if len(requests) != 1 {
 			t.Fatalf("got %d requests, want 1", len(requests))
 		}

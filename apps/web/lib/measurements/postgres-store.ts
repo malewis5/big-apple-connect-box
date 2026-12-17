@@ -7,6 +7,7 @@ import {
   summarizeReachability,
   type BoxMeasurements,
   type BoxMeta,
+  type OwnedBox,
   type BoxRecord,
   type BoxViewData,
   type RoundEvidence,
@@ -44,7 +45,10 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
   private readonly pool: Pool;
   private readonly db: NodePgDatabase;
 
-  constructor(pool: Pool) {
+  // The demo seed and legacy report tests alone may populate unowned QR fixtures.
+  private readonly allowLegacyFixtures: boolean;
+  constructor(pool: Pool, options: { allowLegacyFixtures?: boolean } = {}) {
+    this.allowLegacyFixtures = options.allowLegacyFixtures === true;
     this.pool = pool;
     this.db = drizzle(pool);
   }
@@ -53,12 +57,19 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     input: ProvisionBoxInput,
     now: Date = new Date(),
   ): Promise<BoxRecord> {
-    const [row] = await this.db
+    let [row] = await this.db
       .insert(boxes)
       .values({ ...input, created_at: now })
       .onConflictDoNothing()
       .returning();
-    if (!row) throw new ConflictError("box_id or token hash is already registered");
+    // An operator can retry after losing the registration response, never
+    // replace another box or reactivate an already consumed key.
+    if (!row && input.claim_key_hash) {
+      [row] = await this.db.select().from(boxes).where(eq(boxes.box_id, input.box_id));
+      if (!row || row.claim_key_hash !== input.claim_key_hash || row.ingest_token_hash !== input.ingest_token_hash ||
+          row.development !== input.development || row.isp !== input.isp) throw new ConflictError("Registration conflict");
+    }
+    if (!row) throw new ConflictError("Registration conflict");
     return {
       ...row,
       created_at: toIso(row.created_at),
@@ -66,12 +77,33 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     };
   }
 
-  async hasIngestTokenHash(ingestTokenHash: string): Promise<boolean> {
-    const rows = await this.db
-      .select({ id: boxes.box_id })
-      .from(boxes)
-      .where(eq(boxes.ingest_token_hash, ingestTokenHash));
-    return rows.length > 0;
+  async activationStatus(ingestTokenHash: string): Promise<boolean | null> {
+    const { rows } = await this.pool.query<{ active: boolean }>(
+      `SELECT (owner_id IS NOT NULL OR ($2 AND view_token_hash IS NOT NULL)) AS active
+         FROM boxes WHERE ingest_token_hash = $1`, [ingestTokenHash, this.allowLegacyFixtures],
+    );
+    return rows[0]?.active ?? null;
+  }
+
+  async listOwnedBoxes(userId: string, boxId?: string): Promise<OwnedBox[]> {
+    const { rows } = await this.pool.query<{
+      box_id: string; development: string | null; isp: string | null; app_version: string | null;
+      last_seen_at: Date | null; server_now: Date; has_measurements: boolean;
+    }>(`SELECT b.box_id, b.development, b.isp, b.app_version, b.last_seen_at, now() AS server_now,
+               (EXISTS (SELECT 1 FROM rounds r WHERE r.box_id=b.box_id) OR
+                EXISTS (SELECT 1 FROM scans s WHERE s.box_id=b.box_id)) AS has_measurements
+        FROM boxes b WHERE owner_id=$1 AND ($2::text IS NULL OR box_id=$2)
+        ORDER BY claimed_at DESC, box_id`, [userId, boxId ?? null]);
+    return rows.map(({ server_now, last_seen_at, ...fields }) => ({
+      ...fields, last_seen_at: toOptIso(last_seen_at), status: deriveBoxStatus(toOptIso(last_seen_at), server_now),
+    }));
+  }
+
+  async getOwnedBoxReport(userId: string, boxId: string, days: number): Promise<BoxViewData | null> {
+    const [meta] = await this.listOwnedBoxes(userId, boxId);
+    if (!meta) return null;
+    const measurements = await this.getBoxMeasurements(boxId, days, undefined, userId);
+    return { ...meta, ...measurements };
   }
 
   async ingestByTokenHash(
@@ -87,9 +119,9 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
         `UPDATE boxes
             SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2::timestamptz), $2::timestamptz),
                 app_version = $3
-          WHERE ingest_token_hash = $1
+          WHERE ingest_token_hash = $1 AND (owner_id IS NOT NULL OR ($4 AND view_token_hash IS NOT NULL))
           RETURNING box_id`,
-        [ingestTokenHash, now.toISOString(), batch.app_version],
+        [ingestTokenHash, now.toISOString(), batch.app_version, this.allowLegacyFixtures],
       );
       if (res.rows.length === 0) return null;
       return {
@@ -106,8 +138,9 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       // FOR UPDATE locks the box row against concurrent DELETE while
       // serializing ingests for this box.
       const boxRes = await client.query<{ box_id: string }>(
-        "SELECT box_id FROM boxes WHERE ingest_token_hash = $1 FOR UPDATE",
-        [ingestTokenHash],
+        `SELECT box_id FROM boxes WHERE ingest_token_hash = $1
+          AND (owner_id IS NOT NULL OR ($2 AND view_token_hash IS NOT NULL)) FOR UPDATE`,
+        [ingestTokenHash, this.allowLegacyFixtures],
       );
       if (boxRes.rows.length === 0) {
         await client.query("ROLLBACK");
@@ -175,6 +208,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     boxId: string,
     days: number,
     now?: Date,
+    ownerId?: string,
   ): Promise<BoxMeasurements> {
     // Use one connection for all three reads to avoid consuming multiple pool
     // slots per request, and take one consistent database timestamp when `now`
@@ -184,7 +218,11 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       const until =
         now ?? (await client.query<{ now: Date }>("SELECT now() AS now")).rows[0].now;
       const cutoffMs = until.getTime() - days * DAY_MS;
-      const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString()];
+      const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString(), ownerId ?? null];
+      // Recheck ownership inside each read, even if an ID was re-provisioned
+      // after its metadata was authorized. Null is for old QR reports only.
+      const visible = `EXISTS (SELECT 1 FROM boxes b WHERE b.box_id=$1
+                                AND b.owner_id IS NOT DISTINCT FROM $4::uuid)`;
 
       const scansRes = await client.query<{
         started_at: Date | string;
@@ -204,7 +242,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
                 upload_throughput, upload_latency,
                 link_type, link_speed_mbps
            FROM scans
-          WHERE box_id = $1 AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
+          WHERE box_id = $1 AND ${visible} AND started_at BETWEEN $2::timestamptz AND $3::timestamptz
           ORDER BY started_at DESC`,
         window,
       );
@@ -215,7 +253,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       // Only collapse identical outcomes here; model.ts clips and classifies.
       const rounds = await client.query<RoundEvidence>(
         `WITH boots AS (
-           SELECT DISTINCT boot_id FROM rounds WHERE box_id = $1 AND at >= $2
+           SELECT DISTINCT boot_id FROM rounds WHERE box_id = $1 AND ${visible} AND at >= $2
          )
          SELECT r.boot_id, r.uptime_us::float8, r.at, r.clock_synchronized,
            CASE WHEN n.round_id IS NOT NULL THEN json_build_object(
@@ -363,7 +401,7 @@ const globalForDb = globalThis as unknown as {
   __bacMeasurementsPool?: Pool;
 };
 
-export function getMeasurementsStore(): MeasurementsStore | null {
+export function getDatabasePool(): Pool | null {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return null;
   if (!globalForDb.__bacMeasurementsPool) {
@@ -379,5 +417,10 @@ export function getMeasurementsStore(): MeasurementsStore | null {
     });
     globalForDb.__bacMeasurementsPool = pool;
   }
-  return new PostgresMeasurementsStore(globalForDb.__bacMeasurementsPool);
+  return globalForDb.__bacMeasurementsPool;
+}
+
+export function getMeasurementsStore(): PostgresMeasurementsStore | null {
+  const pool = getDatabasePool();
+  return pool ? new PostgresMeasurementsStore(pool) : null;
 }

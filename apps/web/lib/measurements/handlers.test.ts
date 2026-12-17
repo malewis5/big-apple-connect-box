@@ -33,7 +33,7 @@ describe("Measurements HTTP handlers", () => {
   const VIEW_TOKEN = "view_secret_token_value_1234";
 
   it("handles full provision -> ingest -> view -> delete lifecycle with strict headers", async () => {
-    const store = new MemoryMeasurementsStore();
+    const store = new MemoryMeasurementsStore({ allowLegacyFixtures: true });
     const now = () => new Date("2026-12-10T15:00:00.000Z");
     const ctx = { store, provisionApiKey: PROVISION_KEY, now };
 
@@ -46,40 +46,11 @@ describe("Measurements HTTP handlers", () => {
     assert.equal(unauth.headers.get("www-authenticate"), "Bearer");
     assert.equal(unauth.headers.get("cache-control"), "no-store");
 
-    // 2. Provision with auth -> 201
-    const created = await handleProvisionBox(
-      jsonReq(
-        "http://localhost/api/v1/boxes",
-        "POST",
-        {
-          box_id: "bac_7k4m9p2x",
-          ingest_token_hash: hashToken(INGEST_TOKEN),
-          view_token_hash: hashToken(VIEW_TOKEN),
-          development: "Queensbridge Houses",
-          isp: "optimum",
-        },
-        { Authorization: `Bearer ${PROVISION_KEY}` },
-      ),
-      ctx,
-    );
-    assert.equal(created.status, 201);
-    assert.equal((await created.json()).box_id, "bac_7k4m9p2x");
-
-    // 3. Duplicate provision -> 409
-    const dup = await handleProvisionBox(
-      jsonReq(
-        "http://localhost/api/v1/boxes",
-        "POST",
-        {
-          box_id: "bac_7k4m9p2x",
-          ingest_token_hash: hashToken(INGEST_TOKEN),
-          view_token_hash: hashToken(VIEW_TOKEN),
-        },
-        { Authorization: `Bearer ${PROVISION_KEY}` },
-      ),
-      ctx,
-    );
-    assert.equal(dup.status, 409);
+    // Existing QR data remains readable. New registrations cannot opt into this mode.
+    await store.provisionBox({
+      box_id: "bac_7k4m9p2x", ingest_token_hash: hashToken(INGEST_TOKEN),
+      view_token_hash: hashToken(VIEW_TOKEN), development: "Queensbridge Houses", isp: "optimum",
+    }, now());
 
     // 4. Ingest with wrong token + invalid body -> 401 (auth happens before body parse!)
     const badTokenBadBody = await handleIngest(
@@ -206,7 +177,7 @@ describe("Measurements HTTP handlers", () => {
   });
 
   it("rejects oversized request bodies with 413 and malformed JSON with 400 for authenticated boxes", async () => {
-    const store = new MemoryMeasurementsStore();
+    const store = new MemoryMeasurementsStore({ allowLegacyFixtures: true });
     await store.provisionBox({
       box_id: "bac_size_test",
       ingest_token_hash: hashToken(INGEST_TOKEN),
@@ -249,7 +220,7 @@ describe("Measurements HTTP handlers", () => {
 
     const resNoKey = await handleProvisionBox(
       jsonReq("http://localhost/api/v1/boxes", "POST", {}),
-      { store: new MemoryMeasurementsStore() },
+      { store: new MemoryMeasurementsStore({ allowLegacyFixtures: true }) },
     );
     assert.equal(resNoKey.status, 503);
   });

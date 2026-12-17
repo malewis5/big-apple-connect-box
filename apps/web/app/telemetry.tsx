@@ -6,7 +6,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 function isPrivateUrl(rawUrl: string): boolean {
   try {
     const path = new URL(rawUrl, window.location.origin).pathname;
-    return path.startsWith("/b/") || path === "/sign-in" || path === "/dashboard";
+    return path.startsWith("/b/") || path === "/sign-in" || /^\/(claim|dashboard)(?:\/|$)/.test(path);
   } catch {
     return true;
   }

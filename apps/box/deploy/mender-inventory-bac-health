@@ -4,10 +4,12 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 if snapshot=$(timeout 12s runuser -u big-apple-connect-box -- /bin/sh -c '
     cd /data/big-apple-connect-box || exit 1
     exec /usr/bin/big-apple-connect-box health
-' 2>/dev/null); then
+' 2>/dev/null) && [ -n "$snapshot" ]; then
     printf 'bac_health_available=1\n%s\n' "$snapshot"
 else
-    printf 'bac_health_available=0\n'
+    # Unclaimed and unconfigured boxes return no snapshot. Don't run df or
+    # emit an availability metric unless local health collection is enabled.
+    exit 0
 fi
 
 # Only the free space on the data filesystem, never its name or mount path.

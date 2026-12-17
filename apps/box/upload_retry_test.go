@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
-	dir := t.TempDir()
+	root, dir := uploadTestDirs(t)
 	at := time.Date(2026, 11, 12, 1, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	db := testDB(t, path)
@@ -42,13 +43,14 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	must(t, saveRound(testDB(t, monthlyPath(dir, later)), roundAt(later, "later")))
 
 	var delivered []string
+	var fixed atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var b wireBatch
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			t.Error(err)
 			return
 		}
-		if slices.Contains(bootIDs(b), "bad") && r.URL.Path != "/fixed" {
+		if slices.Contains(bootIDs(b), "bad") && !fixed.Load() {
 			http.Error(w, "invalid round", http.StatusBadRequest)
 			return
 		}
@@ -66,11 +68,11 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test")
+	writeActiveConfig(t, root, srv.URL, "test")
 	statePath := filepath.Join(dir, uploadStateFile)
 	checkPending := func(want []string) {
 		t.Helper()
-		if err := runUpload(dir, srv.Client()); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
+		if err := runUpload(root, srv.Client()); err == nil || !strings.Contains(err.Error(), "HTTP 400") {
 			t.Fatalf("want visible rejection, got %v", err)
 		}
 		if !slices.Equal(delivered, want) {
@@ -86,9 +88,9 @@ func TestUploadKeepsRejectedRowAndDeliversNewData(t *testing.T) {
 	checkPending([]string{"scan", "a", "b", "later"})
 	must(t, saveRound(db, roundAt(at.Add(time.Minute), "fresh")))
 	checkPending([]string{"fresh"})
-	writeUploadConfig(t, dir, srv.URL+"/fixed", "test")
-	must(t, runUpload(dir, srv.Client()))
-	must(t, runUpload(dir, srv.Client()))
+	fixed.Store(true)
+	must(t, runUpload(root, srv.Client()))
+	must(t, runUpload(root, srv.Client()))
 	if !slices.Equal(delivered, []string{"bad"}) || len(loadUploadStateOrReset(statePath).Deferred) != 0 {
 		t.Fatalf("expected only the deferred round to replay once, got %v", delivered)
 	}
@@ -144,7 +146,7 @@ func TestUploadRetryBoundsAndTransientFailures(t *testing.T) {
 }
 
 func TestUploadPrunesDeferredWithDatabase(t *testing.T) {
-	dir := t.TempDir()
+	root, dir := uploadTestDirs(t)
 	path := filepath.Join(dir, uploadStateFile)
 	must(t, saveUploadState(path, uploadState{Deferred: []deferredBatch{{Month: "scans-2024-01.db", Scans: rowRange{1, 2}}}}))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,8 +154,8 @@ func TestUploadPrunesDeferredWithDatabase(t *testing.T) {
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "test")
-	must(t, runUpload(dir, srv.Client()))
+	writeActiveConfig(t, root, srv.URL, "test")
+	must(t, runUpload(root, srv.Client()))
 	data, err := os.ReadFile(path)
 	must(t, err)
 	if strings.Contains(string(data), "scans-2024-01.db") {

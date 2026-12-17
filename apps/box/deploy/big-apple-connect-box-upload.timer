@@ -1,13 +1,13 @@
 [Unit]
-Description=Upload new measurements every 5 minutes
+Description=Check activation or upload new measurements every 5 minutes
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Timer]
-# Check in quickly after boot so the resident QR setup page turns online fast,
-# then flush new pings, DNS lookups, and scans every 5 minutes.
-OnBootSec=45s
+# Give claimed boxes a chance to activate before the first ping round.
+OnBootSec=15s
 OnUnitActiveSec=5min
-RandomizedDelaySec=15s
+AccuracySec=1s
+RandomizedDelaySec=10s
 
 [Install]
 WantedBy=timers.target

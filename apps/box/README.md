@@ -5,6 +5,7 @@ connection and saves raw results to a monthly SQLite database. For the project's
 quick-start download commands, see the [main README](../../README.md).
 
 - [Usage](#usage)
+- [Activation and standalone use](#activation-and-standalone-use)
 - [Systemd installation](#systemd-installation)
 - [Mender deployment](#mender-deployment)
 - [Fleet health](#fleet-health)
@@ -19,12 +20,53 @@ quick-start download commands, see the [main README](../../README.md).
 ```sh
 ./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
 ./big-apple-connect-box ping   # save one round of pings, DNS lookups and HTTPS checks
-./big-apple-connect-box upload # upload new PII-stripped measurements if upload.json is present
-./big-apple-connect-box health # print local health metrics from this directory; no network
+./big-apple-connect-box upload # check activation, or upload PII-stripped measurements
+./big-apple-connect-box health # print local health metrics if enabled; no network
+./big-apple-connect-box version # print the build version, even before activation
 ```
 
 Each invocation does one job and exits. Scheduling is handled by systemd timers
-rather than a long-lived daemon.
+rather than a long-lived daemon. The speed scan, `ping` and `health` do
+nothing until enabled as described below.
+
+## Activation and standalone use
+
+**Managed cards start inactive.** Install the provisioner's `upload.json` in
+`/data/big-apple-connect-box`, owned by `big-apple-connect-box` with mode
+`0600`. For manual runs the program looks in its current directory. Use the
+original two fields only: `endpoint` (an HTTPS origin plus `/api/v1/ingest`)
+and `ingest_token`. No QR, view or admin credential belongs on the box. HTTP
+is allowed only on loopback for tests.
+
+- Before activation there are no measurements, host snapshots, probes,
+  database opens or creation, health metrics, uploads or heartbeats. Missing
+  configuration is a no-op; malformed, linked or incorrectly permissioned
+  configuration fails closed. Basic Mender operation continues independently.
+- Only `upload` checks the server. It sends an empty `POST /api/v1/activation`
+  to the same origin with the ingest token as a Bearer credential, without
+  following redirects. `{"active":false}`, an error or an invalid reply leaves
+  the box idle. The upload timer tries again on its next run.
+- After the resident claims the box, HTTP 200 with `{"active":true}` lets the
+  uploader create a fresh `measurements-…/` directory (`0700`) and atomically
+  save `activation.json` (`0600`). Its HMAC binds that directory and endpoint
+  to the token without storing the token again. Only then can the uploader
+  send a heartbeat or data. The next scheduled scan and ping can run.
+- Each subsequent command checks the file locally. Measurements continue
+  offline across restarts; no network check is needed to start them. A new
+  endpoint or token requires a new activation. Never clone an activated card
+  or reuse credentials. Stop the timers and services before reprovisioning.
+  Old directories and legacy flat databases, upload cursors and retries are
+  left alone, **not** adopted by a new activation. Protect or archive old data
+  separately before reassigning hardware. Do not roll back managed cards to
+  builds without this gate: older builds can measure and upload flat files.
+
+**Standalone, local-only:** to opt in on an unmanaged installation, create a
+private `upload.json` containing only `{"local_only":true}` in a fresh data
+folder (mode `0700`, config `0600`, owned by the account running the program).
+This enables local tests and `health`, not activation checks or uploads. Tests
+still use the network. The opt-in is refused if the managed package's inventory
+wrapper or an activation marker is present. Missing or broken credentials never
+select this mode. A standalone install alone does not enable measurement.
 
 ## Systemd installation
 
@@ -45,15 +87,14 @@ sudo sh install.sh
 - `big-apple-connect-box-ping.timer` runs pings, DNS lookups and HTTPS checks
   every minute from 30 seconds after boot. It does not wait for a network
   connection or a synchronized clock.
-- `big-apple-connect-box-upload.timer` runs 45 seconds after boot and then
-  every 5 minutes. When `/data/big-apple-connect-box/upload.json` is present
-  (`{"endpoint":"https://.../api/v1/ingest","ingest_token":"..."}`), it
-  uploads only structured measurements (timestamps, numbers, booleans,
-  ephemeral `boot_id`, build `version`, and closed enums) — omitting
+- `big-apple-connect-box-upload.timer` first runs 15 seconds after boot and
+  then every 5 minutes (up to 10 seconds of jitter, after network-online).
+  It checks activation until claimed. Once active, it uploads only structured
+  measurements (timestamps, numbers, booleans, ephemeral `boot_id`, build
+  `version`, and closed enums) — omitting
   `ClientIP`, M-Lab UUIDs, `ServerIP`, `ServerFQDN`, `interface`,
   `nameservers`, and all free-text `error`/`output` fields — and tracks
-  progress in `/data/big-apple-connect-box/upload-state.json`. When
-  `upload.json` is absent, it exits cleanly without making network calls.
+  progress in `upload-state.json` alongside the active databases.
   If the server rejects a batch with HTTP 400, 413 or 422, the uploader
   splits it to isolate bad rows. It saves outstanding SQLite row ranges in
   `upload-state.json` together with the new cursors. Later runs process fresh
@@ -62,11 +103,9 @@ sudo sh install.sh
   Pending retries cause a nonzero exit even if the heartbeat succeeds. The
   original rows stay in SQLite until normal monthly retention removes them.
   A network, authentication or server failure stops the run without skipping
-  the affected batch. If rolling back to an uploader that predates retries,
-  keep a backup of the state file and replay from empty state to include
-  pending ranges; the ingest API ignores duplicates.
-- Data is stored in `/data/big-apple-connect-box/scans-YYYY-MM.db` and kept
-  when `install.sh` runs again.
+  the affected batch. The ingest API ignores duplicates.
+- Re-running `install.sh` preserves [the databases](#the-database), activation
+  and upload state.
 
 ## Mender deployment
 
@@ -89,7 +128,7 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   prune any units added by the failed release. On a failed first deploy, the
   rollback script stops any started timers and removes its links while leaving
   `/data/big-apple-connect-box` untouched.
-- **Persistent data:** both services run with
+- **Persistent data:** all three services run with
   `WorkingDirectory=/data/big-apple-connect-box` and
   `ReadWritePaths=/data/big-apple-connect-box` (created with mode `0700` and
   recursively chowned via `Z` in `deploy/tmpfiles.conf`), so monthly SQLite
@@ -120,17 +159,20 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
 
 ## Fleet health
 
-`health` reads monthly databases in read-only mode and inspects upload state,
-not `upload.json`. It prints fixed `key=integer` lines, with no identifiers,
-addresses, timestamps, measurement values or error text. It makes no network
+`health` checks `upload.json` and activation locally before reading monthly
+databases in read-only mode and inspecting upload state. It prints fixed
+`key=integer` lines without identifiers, addresses, timestamps, measurement
+values or error text. It makes no network
 requests and does not change what the resident API receives. On managed boxes,
 Mender picks up the wrapper during its existing
 [inventory poll](https://docs.mender.io/client-installation/inventory).
 
 The signed application update includes `deploy/mender-inventory-bac-health`.
 The installer links it into `/usr/share/mender/inventory` and leaves existing
-manual inventory scripts alone. Rolling back to a release without the wrapper
-removes only the package's link. No separate artifact or timer is needed.
+manual inventory scripts alone. Before deployment, check for manual copies:
+older wrappers can still measure free space even when `health` is silent.
+Rolling back to a release without the wrapper removes only the package's link.
+No separate artifact or timer is needed.
 
 For a managed first boot from the verified release archive, run
 `sudo sh install.sh --mender`. The normal `sudo sh install.sh` from an unpacked
@@ -138,15 +180,17 @@ archive is standalone: it does not install the wrapper, even on a base image
 with Mender installed. Neither command enrolls a device in Mender.
 
 The wrapper uses `runuser` to run `health` as `big-apple-connect-box` in
-`/data/big-apple-connect-box`, with a 12-second timeout. It adds free space
-from GNU `df`. Check `bac_health_available=1` and compare the following values
-with the next Mender inventory report. `-1` means unknown.
+`/data/big-apple-connect-box`, with a 12-second timeout. Only a successful,
+nonempty snapshot enables the GNU `df` free-space check and the following
+`bac_*` inventory, including `bac_health_available=1`. An inactive box or
+failed command emits nothing and skips `df`. Check the latest Mender report;
+`-1` means unknown.
 
 | Attribute | Meaning at collection time |
 | --- | --- |
 | `bac_measurement_age_min` | Minutes since the latest recorded attempt (including failures). Checks the last insertion in each table of each readable month, using scan completion or ping/DNS round start. |
 | `bac_data_upload_age_min` | Minutes since the uploader last saved a successful non-empty batch. Heartbeats don't count. Unknown until a data upload with this version, including when upload is disabled on a new box. |
-| `bac_new_scans`, `bac_new_pings`, `bac_new_dns_lookups` | Rows awaiting initial processing past the saved cursors. No state file means all rows; unreadable state means unknown. |
+| `bac_new_scans`, `bac_new_rounds` | Scans and whole ping/DNS/HTTPS rounds awaiting initial processing past the saved cursors. No state file means all rows; unreadable state means unknown. |
 | `bac_deferred_batches` | Outstanding rejected batches if a deferred queue exists in upload state, otherwise zero. Separate from new rows. |
 | `bac_unreadable_dbs` | Months that failed a query, not a full integrity check. Counts and ages cover readable months only; all unreadable means unknown row counts. |
 | `bac_clock_synchronized` | `1` if the systemd time-sync marker is readable, `0` otherwise. This doesn't measure clock accuracy. |
@@ -158,13 +202,13 @@ or upload; this is a snapshot, not proof of delivery or internet service.
 With normal timers, investigate measurements older than 5 minutes or data
 uploads older than 15 minutes with a growing backlog on a configured box.
 Check Mender's own last check-in first: an offline device can't refresh these
-values. A failed wrapper invocation reports `bac_health_available=0`; ignore
-previous CLI metrics then.
+values. Previously reported metrics can be stale; absence of a new snapshot
+is not evidence of a healthy box.
 
-Deploy to one bench Pi first. Check the application version and wait for a
-fresh inventory report. Verify `bac_health_available=1`, recent measurement
-and data upload ages, and a draining backlog. Confirm that the original QR
-page still shows both history and new results before expanding the rollout.
+Deploy to one bench Pi first. Before claiming, check the application version
+and confirm there is no `bac_*` snapshot. Claim the box and wait for a fresh
+inventory report. Verify `bac_health_available=1`, recent measurement
+and data upload ages, and a draining backlog. Sign in to the owning account and confirm new results appear on the dashboard before expanding the rollout.
 Recheck inventory after OS updates. A rollback does not erase past reports.
 
 ## What a scan records
@@ -213,15 +257,18 @@ timed out. Times are in microseconds. A missing timing is `NULL`, not zero.
 An unset clock can cause certificate verification to fail. Check the round's
 `clock_synchronized` flag before interpreting a TLS failure.
 
-These requests run even when measurement uploads are off. Each endpoint sees
-an ordinary incoming connection, including the source IP. The box does not
+These requests run on activated boxes and in standalone local-only mode,
+never on unclaimed managed boxes. Each endpoint sees an ordinary incoming
+connection, including the source IP. The box does not
 record response content, headers, certificates, addresses or error messages
 for these checks. They do not affect the dashboard's connectivity score.
 
 ## The database
 
-Each UTC month has its own `scans-YYYY-MM.db` under
-`/data/big-apple-connect-box/`. SQLite uses a write-ahead log.
+Each UTC month has its own `scans-YYYY-MM.db`. On a managed box, look in
+`/data/big-apple-connect-box/` under the `data_dir` named in `activation.json`.
+Standalone mode writes directly in the working directory. SQLite uses a
+write-ahead log.
 Once the clock is synchronized, measurements remove files for months older
 than 12 months, but always keep the 13 newest monthly databases in case the
 clock jumped forward.

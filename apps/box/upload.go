@@ -7,20 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
 const (
-	uploadConfigFile = "upload.json"
-	uploadStateFile  = "upload-state.json"
+	uploadStateFile = "upload-state.json"
 
 	// A batch is whole parents: rounds and scans, each with its children. It
 	// is cut by its encoded size, well below the API's 512 KiB, 500-round and
@@ -35,13 +32,6 @@ const (
 	uploadRunTimeout     = 90 * time.Second
 	uploadRequestTimeout = 25 * time.Second
 )
-
-// uploadConfig lives in WorkingDirectory (/data/big-apple-connect-box/upload.json).
-// When absent, the box runs locally without uploading.
-type uploadConfig struct {
-	Endpoint    string `json:"endpoint"`
-	IngestToken string `json:"ingest_token"`
-}
 
 // Keep the high-water marks and outstanding retries in the same atomic file.
 type uploadState struct {
@@ -60,13 +50,9 @@ type monthCursor struct {
 
 type uploadHTTPError struct {
 	statusCode int
-	body       string
 }
 
 func (e *uploadHTTPError) Error() string {
-	if e.body != "" {
-		return fmt.Errorf("upload rejected (HTTP %d): %s", e.statusCode, e.body).Error()
-	}
 	return fmt.Sprintf("upload rejected (HTTP %d)", e.statusCode)
 }
 
@@ -87,20 +73,32 @@ func runUpload(dir string, client *http.Client) error {
 		return fmt.Errorf("resolve data directory: %w", err)
 	}
 	cfg, ok, err := loadUploadConfig(filepath.Join(absDir, uploadConfigFile))
+	if err != nil || !ok || cfg.LocalOnly {
+		return err
+	}
+	dataDir, err := activatedDir(absDir, cfg)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return nil
-	}
-
-	if client == nil {
-		client = defaultUploadClient()
-	}
-
+	// Even a caller-provided client must not send cookies or forward a bearer
+	// token to a redirect target. Keep its transport for local test servers.
+	client = uploadClient(client)
 	runCtx, cancel := context.WithTimeout(context.Background(), uploadRunTimeout)
 	defer cancel()
+	if dataDir == "" {
+		active, err := pollActivation(runCtx, client, cfg)
+		if err != nil || !active {
+			return err
+		}
+		dataDir, err = activate(absDir, cfg)
+		if err != nil {
+			return err
+		}
+	}
+	return uploadMeasurements(runCtx, dataDir, client, cfg)
+}
 
+func uploadMeasurements(runCtx context.Context, absDir string, client *http.Client, cfg uploadConfig) error {
 	statePath := filepath.Join(absDir, uploadStateFile)
 	state := loadUploadStateOrReset(statePath)
 	postIngest := state.postIngest
@@ -225,58 +223,14 @@ func runUpload(dir string, client *http.Client) error {
 	return errors.Join(shardErrs...)
 }
 
-func defaultUploadClient() *http.Client {
-	return &http.Client{
-		// Never follow redirects on POST so Authorization is never forwarded.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+func uploadClient(client *http.Client) *http.Client {
+	var c http.Client
+	if client != nil {
+		c.Transport = client.Transport
+		c.Timeout = client.Timeout
 	}
-}
-
-func loadUploadConfig(path string) (uploadConfig, bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return uploadConfig{}, false, nil
-		}
-		return uploadConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg uploadConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return uploadConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
-	cfg.IngestToken = strings.TrimSpace(cfg.IngestToken)
-	if cfg.Endpoint == "" {
-		return uploadConfig{}, false, fmt.Errorf("%s: endpoint is required", path)
-	}
-	if cfg.IngestToken == "" {
-		return uploadConfig{}, false, fmt.Errorf("%s: ingest_token is required", path)
-	}
-	if err := validateUploadEndpoint(cfg.Endpoint); err != nil {
-		return uploadConfig{}, false, fmt.Errorf("%s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func validateUploadEndpoint(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return errors.New("endpoint must be a valid URL")
-	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		host := u.Hostname()
-		if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-			return nil
-		}
-		return errors.New("endpoint must use https (http is only allowed for localhost)")
-	default:
-		return errors.New("endpoint must use https")
-	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &c
 }
 
 func loadUploadStateOrReset(path string) uploadState {
@@ -303,32 +257,27 @@ func saveUploadState(path string, state uploadState) error {
 	if err != nil {
 		return fmt.Errorf("encode upload state: %w", err)
 	}
-	data = append(data, '\n')
+	return writePrivateFile(path, append(data, '\n'))
+}
 
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+// Create a private file in the same directory and publish only complete writes.
+func writePrivateFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
-		return fmt.Errorf("write %s: %w", tmp, err)
+		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("write %s: %w", tmp, err)
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("sync %s: %w", tmp, err)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("close %s: %w", tmp, err)
+	if err != nil {
+		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
+	return os.Rename(f.Name(), path)
 }
 
 func openReadOnlyDB(path string) (*sql.DB, error) {
@@ -475,7 +424,7 @@ func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build upload request: %w", err)
+		return errors.New("invalid upload endpoint")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.IngestToken)
@@ -483,16 +432,12 @@ func sendIngest(parent context.Context, client *http.Client, cfg uploadConfig, p
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("upload request failed: %w", err)
+		return errors.New("upload request failed")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &uploadHTTPError{
-			statusCode: resp.StatusCode,
-			body:       strings.TrimSpace(string(respBody)),
-		}
+		return &uploadHTTPError{statusCode: resp.StatusCode}
 	}
 	return validateIngestAck(resp.Body, payload)
 }

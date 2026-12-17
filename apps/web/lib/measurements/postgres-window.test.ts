@@ -22,7 +22,7 @@ if (bin) {
       const socket = new URL(url).searchParams.get("host");
       assert.deepEqual(identity.rows, [{ dir: `${socket}/db`, listeners: "" }]);
       await migrateDatabase(pool);
-      const store = new PostgresMeasurementsStore(pool);
+      const store = new PostgresMeasurementsStore(pool, { allowLegacyFixtures: true });
       const ingest = hashToken("synthetic-ingest"),
         view = hashToken("synthetic-view");
       await store.provisionBox({

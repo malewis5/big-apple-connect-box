@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -110,34 +111,35 @@ func TestHealthBounds(t *testing.T) {
 }
 
 func TestHealthDataUploadAgeExcludesHeartbeatsAndErrors(t *testing.T) {
-	dir := t.TempDir()
+	root, dir := uploadTestDirs(t)
 	db := testDB(t, monthlyPath(dir, time.Now()))
 	_, err := save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
 	must(t, err)
+	var fail atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/fail" {
+		if fail.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 		_, _ = w.Write([]byte(ackZero))
 	}))
 	defer srv.Close()
-	writeUploadConfig(t, dir, srv.URL, "secret")
+	writeActiveConfig(t, root, srv.URL, "secret")
 	before := time.Now()
-	must(t, runUpload(dir, srv.Client()))
+	must(t, runUpload(root, srv.Client()))
 	path := filepath.Join(dir, uploadStateFile)
 	uploaded := loadUploadStateOrReset(path).LastDataUploadAt
 	if uploaded.Before(before) || uploaded.After(time.Now()) {
 		t.Fatalf("data upload time = %v, want time of this upload", uploaded)
 	}
-	must(t, runUpload(dir, srv.Client())) // only a heartbeat
+	must(t, runUpload(root, srv.Client())) // only a heartbeat
 	if !loadUploadStateOrReset(path).LastDataUploadAt.Equal(uploaded) {
 		t.Fatal("heartbeat changed last data upload time")
 	}
 	_, err = save(db, Scan{StartedAt: time.Now(), CompletedAt: time.Now()})
 	must(t, err)
-	writeUploadConfig(t, dir, srv.URL+"/fail", "secret")
-	if err := runUpload(dir, srv.Client()); err == nil {
+	fail.Store(true)
+	if err := runUpload(root, srv.Client()); err == nil {
 		t.Fatal("expected upload failure")
 	}
 	if !loadUploadStateOrReset(path).LastDataUploadAt.Equal(uploaded) {

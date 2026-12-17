@@ -26,7 +26,7 @@ export const DEFAULT_LOCALE = "en";
 export const HOME_UPDATED = "2026-12-17";
 export const PAGE_UPDATED = {
   about: "2026-12-16",
-  contact: "2026-12-16",
+  contact: "2026-12-17",
   privacy: "2026-12-17",
 } as const;
 

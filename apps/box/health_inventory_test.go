@@ -17,11 +17,14 @@ func TestHealthInventoryWrapper(t *testing.T) {
 		t.Fatal("inventory wrapper isn't executable")
 	}
 	// Substitute the Linux tools without needing root, a service user or a Pi.
-	for _, tc := range []struct{ status, space, want string }{
-		{"0", "123", "bac_health_available=1\nbac_new_scans=2\nbac_free_mib=123\n"},
-		{"1", "disk-name", "bac_health_available=0\nbac_free_mib=-1\n"},
-		{"1", "98765432", "bac_health_available=0\nbac_free_mib=1000000\n"},
+	for _, tc := range []struct{ status, snapshot, space, want string }{
+		{"0", "bac_new_scans=2", "123", "bac_health_available=1\nbac_new_scans=2\nbac_free_mib=123\n"},
+		{"0", "bac_new_rounds=2", "disk-name", "bac_health_available=1\nbac_new_rounds=2\nbac_free_mib=-1\n"},
+		{"0", "bac_new_rounds=2", "98765432", "bac_health_available=1\nbac_new_rounds=2\nbac_free_mib=1000000\n"},
+		{"0", "", "123", ""},        // inactive
+		{"1", "partial", "123", ""}, // config error or timeout
 	} {
+		called := filepath.Join(t.TempDir(), "called-df")
 		cmd := exec.Command("sh", "-c", `
 			timeout() {
 				case "$*" in
@@ -29,14 +32,17 @@ func TestHealthInventoryWrapper(t *testing.T) {
 					*) return 99 ;;
 				esac
 				echo "private diagnostic" >&2
-				echo bac_new_scans=2
+				echo "$health"
 				return "$status"
 			}
-			df() { printf 'Avail\n%s\n' "$space"; }
-			status=$1 space=$2
-			. "$3"
-		`, "sh", tc.status, tc.space, path)
+			df() { touch "$called"; printf 'Avail\n%s\n' "$space"; }
+			status=$1 health=$2 space=$3 called=$4
+			. "$5"
+		`, "sh", tc.status, tc.snapshot, tc.space, called, path)
 		out, err := cmd.CombinedOutput()
+		if _, err := os.Stat(called); tc.want == "" && !os.IsNotExist(err) {
+			t.Error("wrapper measured free space without a snapshot")
+		}
 		if err != nil || string(out) != tc.want {
 			t.Errorf("wrapper: %q, %v; want %q", out, err, tc.want)
 		}
@@ -65,11 +71,17 @@ func TestManagedInventoryLifecycle(t *testing.T) {
 	stageReleaseDir(t, archive, "standalone")
 	env.runScript(t, filepath.Join(archive, "install.sh"))
 	absent()
+	if got, err := standaloneDir(env.root, env.root+managedWrapper); err != nil || got != env.root {
+		t.Fatalf("standalone installation rejected local mode: %v", err)
+	}
 	// Managed first boot, then a repeat signed update.
 	if out, err := env.runCommand(t, `sh "`+filepath.Join(archive, "install.sh")+`" --mender`); err != nil {
 		t.Fatalf("managed install: %v: %s", err, out)
 	}
 	assertSymlink(t, link, target)
+	if got, err := standaloneDir(env.root, env.root+managedWrapper); err == nil || got != "" {
+		t.Fatal("managed installation permitted standalone mode")
+	}
 	assertMode(t, env.root+target, 0o755)
 	stageReleaseDir(t, dest, "new")
 	env.runScript(t, install)

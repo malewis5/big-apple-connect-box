@@ -89,11 +89,15 @@ export default function MeasurementsPanel({
   initial,
   labels,
 }: {
-  token: string;
+  // Only the private-link report has a token. Dashboard reads require a session.
+  token?: string;
   locale: string;
   initial: BoxViewData;
   labels: MeasurementsPanelLabels;
 }) {
+  const reportUrl = token === undefined
+    ? `/api/dashboard/boxes/${encodeURIComponent(initial.box_id)}`
+    : `/api/v1/boxes/${encodeURIComponent(token)}`;
   const [data, setData] = useState<BoxViewData>(initial);
   const [pendingDays, setPendingDays] = useState<number | null>(null);
   const [loadingWindow, setLoadingWindow] = useState(false);
@@ -120,7 +124,7 @@ export default function MeasurementsPanel({
       setWindowError(null);
       try {
         const res = await fetch(
-          `/api/v1/boxes/${encodeURIComponent(token)}?days=${targetDays}`,
+          `${reportUrl}?days=${targetDays}`,
           { cache: "no-store", signal: controller.signal },
         );
         if (seq !== reqSeqRef.current) return;
@@ -144,7 +148,7 @@ export default function MeasurementsPanel({
         }
       }
     },
-    [token, labels.windowError],
+    [reportUrl, labels.windowError],
   );
 
   // Sync client state whenever the server re-renders `initial` (e.g. Refresh).

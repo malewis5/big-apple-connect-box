@@ -4,6 +4,9 @@
 # Local bench provisioning artifacts (contains per-box upload.json tokens!)
 provisioned/
 
+# The local macOS SD card provisioner is private.
+apps/provisioner/
+
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
 .env*
 !.env.example

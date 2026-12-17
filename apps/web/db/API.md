@@ -6,12 +6,10 @@ This API is served inside `apps/web` for single-deploy simplicity, but its datab
 
 ## Privacy model
 
-- **Structurally zero-PII, zero free-text measurements.** Measurement tables accept only timestamps, numbers, booleans, compile-time build `version`, ephemeral per-boot kernel `boot_id`, and closed enums (`router | 1.1.1.1 | 8.8.8.8`, `cloudflare.com | google.com`, `ethernet | wifi | other`).
-- **Local-only columns never enter the cloud.** The ingest API explicitly rejects `client_ip`, `download_uuid`, `upload_uuid`, `server_ip`, `server_fqdn`, `interface`, `nameservers`, `error`, and `output`. Those stay only in the box's local SQLite database.
-- **Split custody.** If an agency or partner wants to track which apartment received which unit, they keep `box_id <-> apartment` in their own system — never in this database.
-- **Separated tokens.** Each box has two independent random secrets stored only as SHA-256 hashes in Postgres:
-  - `ingest_token`: stays on the Pi; authorizes `POST /api/v1/ingest`.
-  - `view_token`: printed in the resident's QR URL; authorizes `GET` and `DELETE` on `/api/v1/boxes/:viewToken`.
+- **Resident**: the printed Claim Key links one box to one verified account. The resident can claim multiple boxes. The QR code points to `/claim` and contains no key.
+- **Device**: the Pi uses a separate random token for activation and upload. Only the provisioning operator handles the registration credential. Don’t put account information or a Claim Key on the Pi.
+- **Storage**: the server stores hashes of both secrets. It associates results with a box ID linked to the account. The measurement [allowlist](../lib/measurements/validate.ts) accepts error categories but excludes arbitrary error messages, addresses of clients and resolvers, interface names and M-Lab IDs.
+- **Legacy**: existing report tokens are not Claim Keys. They only grant access to their original QR reports. A claimed box has no view token.
 
 ## Environment variables
 
@@ -28,84 +26,68 @@ export `DATABASE_URL` and run `pnpm --filter web db:migrate` from the repository
 
 ### `POST /api/v1/boxes`
 
-Register a provisioned box. Requires `Authorization: Bearer <PROVISION_API_KEY>` and `Content-Type: application/json`.
+Register an unclaimed box after verifying the flash. Requires `Authorization: Bearer <PROVISION_API_KEY>` and `Content-Type: application/json`.
 
-Request body:
+Hash the ingest token as issued. For the Claim Key, remove spaces and hyphens, convert to uppercase, and hash the 12 ASCII characters. Use SHA-256 with lowercase hexadecimal output for both hashes. The key alphabet is `23456789ABCDEFGHJKMNPQRSTUVWXYZ`.
+
+Example registration with illustrative hashes:
 
 ```json
 {
   "box_id": "bac_7k4m9p2x",
-  "ingest_token_hash": "<64-char lowercase sha256 hex>",
-  "view_token_hash": "<64-char lowercase sha256 hex>",
+  "ingest_token_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "claim_key_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "development": "Queensbridge Houses",
   "isp": "optimum"
 }
 ```
 
-- `201 Created`: box registered.
-- `409 Conflict`: `box_id` or a token hash is already registered.
+- `201 Created`: registered or retried the same registration without changing ownership.
+- `409 Conflict`: another registration uses the ID or a hash.
 - `400 Bad Request`: invalid field format.
 - `401 Unauthorized`: missing or wrong `PROVISION_API_KEY`.
 - `415 Unsupported Media Type`: non-JSON `Content-Type`.
 
+### `POST /api/v1/activation`
+
+Send an empty request with `Authorization: Bearer <ingest_token>`. The server returns `200` with `{"active":false}` for an unclaimed or legacy device, or `{"active":true}` for a claimed device. The response contains no account details. Missing or unknown credentials return `401`. Unavailable storage returns `503`. Polling never updates `last_seen_at` or saves measurements.
+
+Only a positive response enables local measurement. Cache activation with the matching device identity so outages don’t stop tests. See [Pi activation](../../box/README.md#activation-and-standalone-use).
+
 ### `POST /api/v1/ingest`
 
-Upload a batch of measurements (or an empty heartbeat) from a box. Requires `Authorization: Bearer <ingest_token>` and `Content-Type: application/json`. Authentication is verified before parsing the batch body.
+Send `Authorization: Bearer <ingest_token>` and `Content-Type: application/json`. The server checks ownership before it reads the request body and again when writing. An unclaimed device cannot even register a heartbeat.
 
-Request body (all arrays optional; omitted arrays default to empty):
+Send `schema: 1` and `app_version` on every request. Omit `rounds` and `scans` for a heartbeat:
 
 ```json
 {
-  "app_version": "0.2.3",
-  "scans": [
-    {
-      "started_at": "2026-12-10T14:00:00.000Z",
-      "completed_at": "2026-12-10T14:00:22.410Z",
-      "version": "0.2.3",
-      "passed": true,
-      "download_throughput": 285.4,
-      "download_latency": 12.8,
-      "download_retransmission": 0.14,
-      "upload_throughput": 34.2,
-      "upload_latency": 18.1,
-      "link_type": "ethernet",
-      "link_speed_mbps": 1000
-    }
-  ],
-  "pings": [
-    {
-      "at": "2026-12-10T14:01:00.000Z",
-      "clock_synchronized": true,
-      "boot_id": "550e8400-e29b-41d4-a716-446655440000",
-      "uptime": 3600.5,
-      "version": "0.2.3",
-      "target": "router",
-      "received": true,
-      "rtt_ms": 0.42,
-      "ran": true
-    }
-  ],
-  "dns_lookups": [
-    {
-      "at": "2026-12-10T14:01:00.000Z",
-      "clock_synchronized": true,
-      "boot_id": "550e8400-e29b-41d4-a716-446655440000",
-      "uptime": 3600.5,
-      "version": "0.2.3",
-      "name": "cloudflare.com",
-      "resolved": true,
-      "rtt_ms": 14.2
-    }
-  ]
+  "schema": 1,
+  "app_version": "dev"
 }
 ```
 
-- Inserts are idempotent (`ON CONFLICT DO NOTHING`). `accepted` counts newly inserted rows (`0` on exact retry).
-- Updates `boxes.last_seen_at` monotonically and (when supplied) `boxes.app_version`.
-- Batch limits: max `50` scans, `1500` pings, `1000` DNS lookups per request; max request body `512 KiB`.
-- `200 OK`: `{ "box_id": "...", "accepted": { "scans": 1, "pings": 1, "dns_lookups": 1 } }`.
-- `401 Unauthorized`: invalid bearer token.
-- `400 Bad Request`: invalid fields or forbidden local-only keys (`client_ip`, `download_uuid`, `upload_uuid`, `server_ip`, `server_fqdn`, `interface`, `nameservers`, `error`, `output`).
+A heartbeat updates `last_seen_at` and `app_version` without adding measurements. For a data upload, include `rounds` or `scans` with their nested observations. Don’t send top-level `pings` or `dns_lookups`.
+
+A request can include up to 500 rounds and 50 scans within 512 KiB. Each batch commits atomically. Rounds and scans each use `(box_id, boot_id, uptime_us)` to identify duplicates. Retrying a parent doesn’t append or replace observations.
+
+A `200 OK` receipt counts newly inserted rounds and scans. Heartbeats and exact retries return both counts as zero:
+
+```json
+{
+  "box_id": "bac_7k4m9p2x",
+  "schema": 1,
+  "accepted": { "rounds": 0, "scans": 0 }
+}
+```
+
+Error responses:
+
+- `400 Bad Request`: unsupported schema, unknown field or invalid value
+- `401 Unauthorized`: missing or invalid bearer token
+- `403 Forbidden`: no owner has claimed this box
+- `413 Content Too Large`: request body over 512 KiB
+- `415 Unsupported Media Type`: content type other than JSON
 
 #### Optional HTTPS observations (schema 1)
 
@@ -126,7 +108,11 @@ Deploy the updated web app **before** updating upload-enabled boxes. The
 production migration adds `https_checks` if missing; older ingest validators
 reject the new field.
 
-### `GET /api/v1/boxes/:viewToken?days=7`
+### `GET /api/dashboard/boxes/:boxId?days=7`
+
+Requires the owner’s signed-in session. Returns a private, uncached report for the selected box. A missing session returns `401`. An unknown box or a box that belongs to another account returns `404`. The report covers 1 to 30 days. Check `reachability.total_rounds` and `scans` for actual measurements, not just a recent check-in.
+
+### `GET /api/v1/boxes/:viewToken?days=7` (legacy only)
 
 Read status, recent speed tests, and reachability/outage summary for the box matching `:viewToken`, strictly scoped to the last `days` days (`1`–`30`, default `7`).
 
@@ -134,7 +120,7 @@ Read status, recent speed tests, and reachability/outage summary for the box mat
 - `status` is `"waiting"` (never checked in), `"online"` (seen within the last 15 minutes), or `"offline"`.
 - `404 Not Found`: unknown or malformed `viewToken`.
 
-### `DELETE /api/v1/boxes/:viewToken`
+### `DELETE /api/v1/boxes/:viewToken` (legacy only)
 
 Delete the box and all of its stored measurements (`ON DELETE CASCADE`).
 

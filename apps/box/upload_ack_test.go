@@ -75,7 +75,7 @@ func TestIngestAckSizeLimit(t *testing.T) {
 }
 
 func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
-	dir := t.TempDir()
+	root, dir := uploadTestDirs(t)
 	at := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
 	path := monthlyPath(dir, at)
 	db := testDB(t, path)
@@ -111,8 +111,8 @@ func TestRunUploadRetriesUntilAcknowledged(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, step.body)
 		}))
-		writeUploadConfig(t, dir, srv.URL, "test-token")
-		err := runUpload(dir, srv.Client())
+		writeActiveConfig(t, root, srv.URL, "test-token")
+		err := runUpload(root, srv.Client())
 		srv.Close()
 		if (err != nil) != step.wantError {
 			t.Fatalf("%s: runUpload() = %v, want error=%t", step.name, err, step.wantError)

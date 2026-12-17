@@ -1,281 +1,267 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { Pool } from "pg";
+import { generateClaimKey, normalizeClaimKey } from "../lib/claims/key.ts";
 import { hashToken, type ProvisionBoxInput } from "../lib/measurements/model.ts";
-import { PostgresMeasurementsStore } from "../lib/measurements/postgres-store.ts";
 import { renderBoxLabelSvg } from "../lib/measurements/qr.ts";
 import { ConflictError } from "../lib/measurements/store.ts";
-import { parseProvisionBox } from "../lib/measurements/validate.ts";
+import { parseProvisionBox, ValidationError } from "../lib/measurements/validate.ts";
 
 const CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz";
-const DEFAULT_SITE_URL = "https://www.bigappleconnect.com";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+export const DEFAULT_SITE_URL = "https://www.bigappleconnect.com";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
-/**
- * Thrown only when the server or database definitively rejected registration
- * without committing the box row, making it safe to delete local credentials.
- */
-class DefinitiveRegistrationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "DefinitiveRegistrationError";
-  }
-}
+// Only intentional diagnostics are safe to print. In particular, never echo
+// argv parsing errors, JSON input, HTTP response bodies or database errors.
+class CliError extends Error {}
 
 function generateBoxId(): string {
-  const bytes = randomBytes(8);
   let suffix = "";
-  for (const b of bytes) {
-    suffix += CROCKFORD[b % CROCKFORD.length];
-  }
+  for (const b of randomBytes(8)) suffix += CROCKFORD[b % CROCKFORD.length];
   return `bac_${suffix}`;
 }
 
-function generateToken(byteCount: number): string {
-  return randomBytes(byteCount).toString("base64url");
-}
-
-function validateBaseUrl(raw: string, flagName: string): URL {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new Error(`${flagName} must be a valid URL`);
+export function validateOrigin(raw: string, flag = "URL"): string {
+  const url = URL.parse(raw);
+  if (
+    !url ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    raw.includes("?") ||
+    raw.includes("#") ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname)))
+  ) {
+    throw new CliError(
+      `${flag} must be an HTTPS origin, without credentials, path, query or fragment (HTTP allowed on localhost)`,
+    );
   }
-  if (u.search || u.hash) {
-    throw new Error(`${flagName} must not include a query string or fragment`);
-  }
-  if (u.username || u.password) {
-    throw new Error(`${flagName} must not include credentials`);
-  }
-  if (u.protocol === "https:") {
-    return u;
-  }
-  if (u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname)) {
-    return u;
-  }
-  throw new Error(
-    `${flagName} must use https:// (http:// is only allowed for localhost)`,
-  );
+  return url.origin;
 }
 
 function usage(): string {
   return [
-    "Usage: pnpm --filter web db:provision [options]",
+    "Usage: pnpm --filter web db:provision --prepare [options]",
+    "       pnpm --filter web db:provision --register <dir> [--api-url <origin>]",
     "",
-    "Generates a random box_id, 256-bit ingest_token, and 128-bit view_token,",
-    "writes upload.json and printable label.svg (both mode 0600, exclusive),",
-    "and registers the hashed tokens via POST /api/v1/boxes (or DATABASE_URL).",
+    "1. Prepare locally. No API or database call is made.",
+    "   --out-dir <path>      New private folder (default: <repo>/provisioned/<box_id>)",
+    `   --site-url <origin>   Claim page and ingest site (default: ${DEFAULT_SITE_URL})`,
+    "   --development <name>  Optional NYCHA development (no apartment number)",
+    "   --isp <slug>          Optional ISP slug (e.g. optimum, spectrum)",
+    "   --claim-key-stdin     Read one key from a pipe or private file instead of generating it",
+    "   --dry-run             Alias for --prepare",
     "",
-    "Options:",
-    "  --development <name>   Optional NYCHA development tag (no apartment #)",
-    "  --isp <slug>           Optional ISP slug (e.g. optimum, spectrum)",
-    "  --site-url <url>       Public base URL for QR + ingest (default: https://www.bigappleconnect.com)",
-    "  --api-url <url>        Register over HTTPS via <url>/api/v1/boxes using PROVISION_API_KEY",
-    "  --out-dir <path>       Output folder (default: <repo>/provisioned/<box_id>)",
-    "  --show-url             Print the secret resident URL to stdout",
-    "  --dry-run              Generate files locally without registering in DB/API",
-    "  -h, --help             Show this help",
+    "2. Flash only upload.json to the Pi. Verify the flash before registering.",
+    "   Keep label.svg private; the QR opens /claim and the printed key grants access.",
+    "",
+    "3. Register from the prepared directory. Retry with the same directory.",
+    "   --api-url <origin>    POST to /api/v1/boxes using PROVISION_API_KEY;",
+    "                         omit to use DATABASE_URL directly instead",
+    "   -h, --help            Show this help",
   ].join("\n");
 }
 
-async function registerViaApi(
-  apiUrl: URL,
-  apiKey: string,
-  payload: ProvisionBoxInput,
-): Promise<void> {
-  const endpoint = `${apiUrl.toString().replace(/\/+$/, "")}/api/v1/boxes`;
-  const res = await fetch(endpoint, {
+function readOptions() {
+  try {
+    return parseArgs({
+      options: {
+        prepare: { type: "boolean" },
+        register: { type: "string" },
+        development: { type: "string" },
+        isp: { type: "string" },
+        "site-url": { type: "string" },
+        "api-url": { type: "string" },
+        "out-dir": { type: "string" },
+        "claim-key-stdin": { type: "boolean" },
+        "dry-run": { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    }).values;
+  } catch {
+    throw new CliError("Invalid arguments. Use --help; never put a Claim Key on the command line.");
+  }
+}
+
+async function readClaimKey(): Promise<string> {
+  if (process.stdin.isTTY) {
+    throw new CliError("Redirect --claim-key-stdin from a pipe or private file, not an echoing terminal.");
+  }
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length > 256) throw new CliError("Claim Key input is too long");
+  }
+  return input.replace(/\r?\n$/, "");
+}
+
+// The store represents an unused legacy credential as null. Don't serialize
+// that field (or any unknown fields from a saved file) on disk or over HTTP.
+function registrationPayload(input: ProvisionBoxInput) {
+  const { box_id, ingest_token_hash, claim_key_hash, development, isp } = input;
+  if (!claim_key_hash || input.view_token_hash !== null) {
+    throw new CliError("Expected a claimable box registration");
+  }
+  return { box_id, ingest_token_hash, claim_key_hash, development, isp };
+}
+
+interface PrepareOptions {
+  siteUrl?: string;
+  outDir?: string;
+  development?: string;
+  isp?: string;
+  claimKey?: string;
+}
+
+/** Offline only. The returned SVG contains the private Claim Key; do not log it. */
+export async function prepare(options: PrepareOptions = {}) {
+  const siteUrl = validateOrigin(options.siteUrl ?? DEFAULT_SITE_URL, "--site-url");
+  const boxId = generateBoxId();
+  const ingestToken = randomBytes(32).toString("base64url");
+  const claimKey = options.claimKey === undefined
+    ? generateClaimKey()
+    : normalizeClaimKey(options.claimKey);
+  if (!claimKey) {
+    throw new CliError("Expected one 12-character Claim Key (no 0, 1, O, I or L)");
+  }
+  const registration = registrationPayload(
+    parseProvisionBox({
+      box_id: boxId,
+      ingest_token_hash: hashToken(ingestToken),
+      claim_key_hash: hashToken(claimKey),
+      development: options.development?.trim() || null,
+      isp: options.isp?.trim().toLowerCase() || null,
+    }),
+  );
+  const upload = { endpoint: `${siteUrl}/api/v1/ingest`, ingest_token: ingestToken };
+  const label = renderBoxLabelSvg({ boxId, siteUrl, claimKey });
+  const dir = path.resolve(options.outDir ?? path.join(REPO_ROOT, "provisioned", boxId));
+
+  // Never overwrite another identity or chmod an operator's existing folder.
+  // Write the registration last: an interrupted preparation is not registrable.
+  const writePrivate = (name: string, contents: string) =>
+    writeFile(path.join(dir, name), contents, { flag: "wx", mode: 0o600 });
+  try {
+    await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
+    await mkdir(dir, { mode: 0o700 });
+    await writePrivate("upload.json", `${JSON.stringify(upload, null, 2)}\n`);
+    await writePrivate("label.svg", label);
+    await writePrivate("registration.json", `${JSON.stringify(registration, null, 2)}\n`);
+  } catch {
+    throw new CliError("Preparation failed. Do not flash; use a new, writable --out-dir.");
+  }
+  return { boxId, dir, label };
+}
+
+async function registerViaApi(origin: string, input: ProvisionBoxInput) {
+  const apiKey = process.env.PROVISION_API_KEY;
+  if (!apiKey) throw new CliError("PROVISION_API_KEY is required with --api-url");
+  const response = await fetch(`${origin}/api/v1/boxes`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(registrationPayload(input)),
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) {
-    const text = await res.text();
-    const message = `POST ${endpoint} failed (HTTP ${res.status}): ${text}`;
-    if (res.status >= 400 && res.status < 500) {
-      throw new DefinitiveRegistrationError(message);
-    }
-    throw new Error(message);
+  if (response.status !== 201) {
+    throw new CliError(`Registration API returned HTTP ${response.status}`);
+  }
+  if ((await response.json())?.box_id !== input.box_id) {
+    throw new CliError("Registration API did not confirm the expected device ID");
   }
 }
 
-async function registerViaDatabase(
-  connectionString: string,
-  payload: ProvisionBoxInput,
-): Promise<void> {
+async function registerViaDatabase(input: ProvisionBoxInput) {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString || !["postgres:", "postgresql:"].includes(URL.parse(connectionString)?.protocol ?? "")) {
+    throw new CliError("Use --api-url with PROVISION_API_KEY or set a valid DATABASE_URL");
+  }
+  const { Pool } = await import("pg");
+  const { PostgresMeasurementsStore } = await import("../lib/measurements/postgres-store.ts");
   const pool = new Pool({ connectionString });
   try {
-    const store = new PostgresMeasurementsStore(pool);
-    await store.provisionBox(payload);
+    await new PostgresMeasurementsStore(pool).provisionBox(input);
   } catch (err) {
-    if (err instanceof ConflictError) {
-      throw new DefinitiveRegistrationError(err.message);
-    }
-    // A Drizzle error can include the query parameters. Do not print them.
-    throw new Error("Database registration failed; check the connection and migrations");
+    if (err instanceof ConflictError) throw new CliError("Conflicting box registration");
+    throw new CliError("Database registration failed; check the connection and migrations");
   } finally {
     await pool.end();
   }
 }
 
-async function main() {
-  const { values } = parseArgs({
-    options: {
-      development: { type: "string" },
-      isp: { type: "string" },
-      "site-url": { type: "string" },
-      "api-url": { type: "string" },
-      "out-dir": { type: "string" },
-      "show-url": { type: "boolean", default: false },
-      "dry-run": { type: "boolean", default: false },
-      help: { type: "boolean", short: "h", default: false },
-    },
-  });
-
-  if (values.help) {
-    console.log(usage());
-    return;
-  }
-
-  // 1. Validate all URLs, inputs, and QR capacity BEFORE touching disk or DB.
-  const siteUrlObj = validateBaseUrl(
-    values["site-url"] ?? DEFAULT_SITE_URL,
-    "--site-url",
-  );
-  const siteUrl = siteUrlObj.toString().replace(/\/+$/, "");
-
-  let apiUrlObj: URL | null = null;
-  if (values["api-url"]) {
-    apiUrlObj = validateBaseUrl(values["api-url"], "--api-url");
-  }
-
-  let dbTargetLabel: string | null = null;
-  if (!values["dry-run"]) {
-    if (apiUrlObj && !process.env.PROVISION_API_KEY) {
-      throw new Error("PROVISION_API_KEY is required when using --api-url");
-    }
-    if (!apiUrlObj) {
-      if (!process.env.DATABASE_URL) {
-        throw new Error(
-          "Set --api-url + PROVISION_API_KEY, set DATABASE_URL, or pass --dry-run",
-        );
-      }
-      try {
-        const dbUrl = new URL(process.env.DATABASE_URL);
-        dbTargetLabel = `${dbUrl.hostname}:${dbUrl.port || "5432"}${dbUrl.pathname}`;
-      } catch {
-        throw new Error("DATABASE_URL must be a valid postgres:// URL");
-      }
-    }
-  }
-
-  if (apiUrlObj && apiUrlObj.origin !== siteUrlObj.origin) {
-    console.warn(
-      `Warning: --api-url origin (${apiUrlObj.origin}) differs from --site-url origin (${siteUrlObj.origin}).`,
-    );
-  }
-
-  const boxId = generateBoxId();
-  const ingestToken = generateToken(32); // 256-bit
-  const viewToken = generateToken(16); // 128-bit (22 base64url chars)
-  const development = values.development?.trim() || null;
-  const isp = values.isp?.trim().toLowerCase() || null;
-
-  const registration = parseProvisionBox({
-    box_id: boxId,
-    ingest_token_hash: hashToken(ingestToken),
-    view_token_hash: hashToken(viewToken),
-    development,
-    isp,
-  });
-
-  const residentUrl = `${siteUrl}/b/${viewToken}`;
-  const labelSvg = renderBoxLabelSvg({ boxId, url: residentUrl });
-  const uploadJson = `${JSON.stringify(
-    {
-      endpoint: `${siteUrl}/api/v1/ingest`,
-      ingest_token: ingestToken,
-    },
-    null,
-    2,
-  )}\n`;
-
-  // 2. Write local files with strict permissions and exclusive creation (wx)
-  // BEFORE registering remotely, so a local error can never orphan a DB row.
-  const outDir = path.resolve(
-    values["out-dir"] ?? path.join(REPO_ROOT, "provisioned", boxId),
-  );
-  await mkdir(outDir, { recursive: true, mode: 0o700 });
-  await chmod(outDir, 0o700);
-
-  const uploadPath = path.join(outDir, "upload.json");
-  const labelPath = path.join(outDir, "label.svg");
-
-  await writeFile(uploadPath, uploadJson, { mode: 0o600, flag: "wx" });
+/** Register only after a verified flash. Omit apiUrl to use DATABASE_URL. */
+export async function register(dir: string, apiUrl?: string): Promise<string> {
+  // Registration (including retries) needs only hashes, never the plaintext
+  // credentials from the Pi config or label. A failure must not rotate either.
+  let input: ProvisionBoxInput;
   try {
-    await writeFile(labelPath, labelSvg, { mode: 0o600, flag: "wx" });
-  } catch (err) {
-    await rm(uploadPath, { force: true }).catch(() => {});
-    throw err;
+    const saved = await readFile(path.join(dir, "registration.json"), "utf8");
+    input = parseProvisionBox(JSON.parse(saved));
+    registrationPayload(input);
+  } catch {
+    throw new CliError("Cannot read a valid registration.json. Use the original prepared directory.");
   }
-
-  // 3. Register remotely last. Delete local files ONLY on a definitive
-  // rejection (4xx / conflict); on timeouts, dropped connections, or 5xx,
-  // keep the files so a committed box never loses its only copy of the tokens.
-  let targetDesc = "dry-run (not registered)";
-  if (!values["dry-run"]) {
-    try {
-      if (apiUrlObj) {
-        targetDesc = apiUrlObj.origin;
-        await registerViaApi(
-          apiUrlObj,
-          process.env.PROVISION_API_KEY!,
-          registration,
-        );
-      } else {
-        targetDesc = dbTargetLabel!;
-        await registerViaDatabase(process.env.DATABASE_URL!, registration);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (err instanceof DefinitiveRegistrationError) {
-        await rm(uploadPath, { force: true }).catch(() => {});
-        await rm(labelPath, { force: true }).catch(() => {});
-        throw new Error(`Registration rejected for ${boxId}: ${msg}`);
-      }
-      throw new Error(
-        `Registration unconfirmed for ${boxId} (${msg}). Local credentials were kept at ${outDir} — verify whether ${boxId} was created before retrying.`,
-      );
+  try {
+    if (apiUrl !== undefined) {
+      await registerViaApi(validateOrigin(apiUrl, "--api-url"), input);
+    } else {
+      await registerViaDatabase(input);
     }
+  } catch (err) {
+    const detail = err instanceof CliError ? err.message : "Registration unconfirmed";
+    throw new CliError(`${detail}. Files kept for ${input.box_id}; retry --register with the same directory.`);
   }
-
-  console.log(`Provisioned ${boxId} -> ${targetDesc}`);
-  if (development || isp) {
-    console.log(
-      `  Metadata  : ${[development, isp].filter(Boolean).join(" / ")}`,
-    );
-  }
-  if (values["show-url"]) {
-    console.log(`  URL       : ${residentUrl}`);
-  }
-  console.log(
-    `  Pi config : ${uploadPath} (0600 -> copy to /data/big-apple-connect-box/upload.json)`,
-  );
-  console.log(`  QR sticker: ${labelPath} (0600)`);
+  return input.box_id;
 }
 
-try {
-  await main();
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
+async function main() {
+  const options = readOptions();
+  if (options.help) return console.log(usage());
+  if (options.prepare || options["dry-run"]) {
+    if (options.register !== undefined || options["api-url"] !== undefined) {
+      throw new CliError("Do not combine preparation and registration options");
+    }
+    const { boxId, dir } = await prepare({
+      siteUrl: options["site-url"],
+      outDir: options["out-dir"],
+      development: options.development,
+      isp: options.isp,
+      claimKey: options["claim-key-stdin"] ? await readClaimKey() : undefined,
+    });
+    console.log(`Prepared ${boxId} (not registered) in ${dir}`);
+    console.log("Flash only upload.json to /data/big-apple-connect-box/upload.json. Keep label.svg private.");
+    console.log("After verifying the flash, use --register with this directory.");
+    return;
+  }
+  if (!options.register) {
+    throw new CliError("Choose --prepare or --register <dir>. See --help.");
+  }
+  if (
+    options.development !== undefined ||
+    options.isp !== undefined ||
+    options["site-url"] !== undefined ||
+    options["out-dir"] !== undefined ||
+    options["claim-key-stdin"]
+  ) {
+    throw new CliError("--register reuses the prepared identity; do not pass preparation options");
+  }
+  const boxId = await register(options.register, options["api-url"]);
+  console.log(`Registered ${boxId}`);
+}
+
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(
+      err instanceof CliError || err instanceof ValidationError
+        ? err.message
+        : "Provisioning failed. Check the inputs and site URL length.",
+    );
+    process.exitCode = 1;
+  });
 }
