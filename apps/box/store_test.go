@@ -181,7 +181,7 @@ func count(t *testing.T, db *sql.DB, tables ...string) []int {
 // a ping, a DNS lookup or a reading that was made. The same goes for a scan.
 func TestSaveAllOrNone(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
-	roundTables := []string{"rounds", "pings", "dns_lookups", "network_state", "device_health"}
+	roundTables := []string{"rounds", "pings", "dns_lookups", "https_checks", "network_state", "device_health"}
 	scanTables := []string{"scans", "scan_phases", "scan_samples", "latency_probes", "network_state"}
 
 	for name, spoil := range map[string]func(*Round){
@@ -190,6 +190,8 @@ func TestSaveAllOrNone(t *testing.T) {
 		"a round-trip time on no reply": func(r *Round) { r.Probes[1].RTTUS = new(int64(5)) },
 		"a ping that says nothing":      func(r *Round) { r.Probes[0].Outcome = "" },
 		"two pings with one sequence":   func(r *Round) { r.Probes[1].Sequence = 1 },
+		"duplicate HTTPS target":        func(r *Round) { r.HTTPS[1].Target = r.HTTPS[0].Target },
+		"invalid HTTPS target":          func(r *Round) { r.HTTPS[1].Target = "private" },
 		"a lookup that says nothing":    func(r *Round) { r.Lookups[1].Outcome = "" },
 		"a network reading unsaid":      func(r *Round) { r.Network.RouteStatus = "" },
 		"a device reading unsaid":       func(r *Round) { r.Device.PowerStatus = "" },
@@ -201,7 +203,7 @@ func TestSaveAllOrNone(t *testing.T) {
 		if err := saveRound(db, r); err == nil {
 			t.Errorf("%s: no error, want one", name)
 		}
-		if got := count(t, db, roundTables...); !reflect.DeepEqual(got, []int{0, 0, 0, 0, 0}) {
+		if got := count(t, db, roundTables...); !reflect.DeepEqual(got, []int{0, 0, 0, 0, 0, 0}) {
 			t.Errorf("%s: saved %v rows of %v, want none", name, got, roundTables)
 		}
 	}

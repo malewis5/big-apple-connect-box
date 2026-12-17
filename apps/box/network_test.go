@@ -62,6 +62,8 @@ func (h *obsHost) Lookup(_ context.Context, _ string) ([]string, time.Duration, 
 	return nil, 0, errors.New("unused")
 }
 
+func (*obsHost) HTTPS(context.Context, httpsTarget) HTTPSCheck { panic("unused") }
+
 func pi5WiredHost(start time.Time) *obsHost {
 	return &obsHost{
 		now: start.Add(1500 * time.Microsecond),

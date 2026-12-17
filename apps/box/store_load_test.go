@@ -54,6 +54,10 @@ func fullRound() Round {
 			{Name: "cloudflare.com", OffsetUS: 4_000_001, DurationUS: 14_200, Outcome: LookupResolved, AddressCount: new(4), Nameservers: "192.168.0.1,1.1.1.1"},
 			{Name: "google.com", OffsetUS: 4_014_300, DurationUS: 2_000_150, Outcome: LookupTimeout, Nameservers: "192.168.0.1", Detail: "lookup google.com.: i/o timeout"},
 		},
+		HTTPS: []HTTPSCheck{
+			{Target: "cloudflare", OffsetUS: 210, DurationUS: 25000, DNSUS: new(int64(0)), TCPUS: new(int64(4300)), TLSUS: new(int64(10999)), TTFBUS: new(int64(24900)), Status: new(204)},
+			{Target: "google", OffsetUS: 220, DurationUS: 4000000, DNSUS: new(int64(3100)), TCPUS: new(int64(5300)), FailureStage: new("tls"), TimedOut: true},
+		},
 		Network: fullNetwork(),
 		Device: &DeviceHealth{
 			OffsetUS:   31,
@@ -149,6 +153,29 @@ func failedScan() Scan {
 	}
 }
 
+func TestHTTPSExistingShard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scans.db")
+	db := testDB(t, path)
+	old := fullRound()
+	old.HTTPS = nil
+	must(t, saveRound(db, old))
+	_, err := db.Exec(`DROP TABLE https_checks`)
+	must(t, err)
+	batch, cursor, _, err := readUploadBatch(path, monthCursor{})
+	must(t, err)
+	if len(batch.Rounds) != 1 || len(batch.Rounds[0].HTTPS) != 0 {
+		t.Fatalf("old round: %+v", batch.Rounds)
+	}
+	fresh := fullRound()
+	fresh.UptimeUS += 60_000_000
+	must(t, saveRound(db, fresh))
+	batch, _, _, err = readUploadBatch(path, cursor)
+	must(t, err)
+	if len(batch.Rounds) != 1 || !reflect.DeepEqual(batch.Rounds[0].HTTPS, fresh.HTTPS) {
+		t.Fatalf("new round: %+v", batch.Rounds)
+	}
+}
+
 func TestUploadRoundRange(t *testing.T) {
 	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
 
@@ -220,6 +247,10 @@ func TestRoundColumns(t *testing.T) {
 		{`SELECT * FROM dns_lookups ORDER BY name`, [][]any{
 			{int64(1), "cloudflare.com", int64(4_000_001), int64(14_200), "resolved", int64(4), "192.168.0.1,1.1.1.1", nil},
 			{int64(1), "google.com", int64(4_014_300), int64(2_000_150), "timeout", nil, "192.168.0.1", "lookup google.com.: i/o timeout"},
+		}},
+		{`SELECT * FROM https_checks ORDER BY target`, [][]any{
+			{int64(1), "cloudflare", int64(210), int64(25000), int64(0), int64(4300), int64(10999), int64(24900), int64(204), nil, int64(0)},
+			{int64(1), "google", int64(220), int64(4000000), int64(3100), int64(5300), nil, nil, nil, "tls", int64(1)},
 		}},
 		{`SELECT * FROM network_state`, [][]any{
 			{int64(1), int64(1), nil, int64(11),

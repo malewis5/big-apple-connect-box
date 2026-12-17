@@ -31,7 +31,7 @@ func layout(t *testing.T, db *sql.DB) (version int, tables []string) {
 	return version, tables
 }
 
-var allTables = []string{"device_health", "dns_lookups", "latency_probes", "network_state", "pings",
+var allTables = []string{"device_health", "dns_lookups", "https_checks", "latency_probes", "network_state", "pings",
 	"rounds", "scan_phases", "scan_samples", "scans", "shard_generation"}
 
 // A new database gets every table and this build's version, and both a scan

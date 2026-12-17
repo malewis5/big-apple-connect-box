@@ -94,6 +94,10 @@ func (h *fakeHost) Lookup(_ context.Context, name string) ([]string, time.Durati
 	return res.addrs, res.elapsed, res.err
 }
 
+func (*fakeHost) HTTPS(_ context.Context, target httpsTarget) HTTPSCheck {
+	return HTTPSCheck{Target: target.name, Status: new(204), TTFBUS: new(int64(18000)), DurationUS: 18001}
+}
+
 // The Raspberry Pi's own files, word for word.
 const (
 	bootIDFile = "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578\n"

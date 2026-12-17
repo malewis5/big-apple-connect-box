@@ -142,6 +142,7 @@ if (bin) {
         (SELECT count(*)::int FROM rounds) AS rounds,
         (SELECT count(*)::int FROM probes WHERE round_id IS NOT NULL) AS packets,
         (SELECT count(*)::int FROM lookups) AS lookups,
+        (SELECT count(*)::int FROM https_checks) AS https_checks,
         (SELECT count(*)::int FROM scans) AS scans,
         (SELECT count(*)::int FROM probes WHERE scan_id IS NOT NULL) AS latency,
         (SELECT count(*)::int FROM scan_phases) AS phases,
@@ -150,11 +151,16 @@ if (bin) {
         rounds: minutes,
         packets: minutes * 15,
         lookups: minutes * 2,
+        https_checks: minutes * 2,
         scans: 2,
         latency: 6,
         phases: 4,
         networks: minutes + 1,
       });
+      const checks = await pool.query(`SELECT target, offset_us::int, duration_us::int,
+        dns_us::int, tcp_us::int, tls_us::int, ttfb_us::int, status, failure_stage, timed_out
+        FROM https_checks WHERE round_id = (SELECT min(id) FROM rounds) ORDER BY target`);
+      assert.deepEqual(checks.rows, round.https_checks);
       const setup = await pool.query(
         "SELECT outcome, setup_end_offset_us::int AS offset_us FROM scan_phases ORDER BY outcome",
       );

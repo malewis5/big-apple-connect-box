@@ -50,7 +50,7 @@ To run a single check by hand instead:
 curl -L -o big-apple-connect-box https://github.com/malewis5/big-apple-connect-box/releases/latest/download/big-apple-connect-box_linux_arm64
 chmod +x big-apple-connect-box
 ./big-apple-connect-box        # one M-Lab speed test, saved to this month's scans-YYYY-MM.db
-./big-apple-connect-box ping   # one round of pings and DNS lookups, saved to this month's scans-YYYY-MM.db
+./big-apple-connect-box ping   # one round of pings, DNS lookups and HTTPS checks, saved locally
 ```
 
 | System | Archive (program + systemd) | Standalone binary |
@@ -67,13 +67,15 @@ that your copy is genuine.
   M-Lab NDT7 download and upload throughput, latency, download retransmission,
   server details, and download and upload test UUIDs, plus the box's interface,
   connection type (Ethernet or Wi-Fi) and negotiated link speed.
-- **Reachability (`pings`):** every minute, one ping each to the router,
+- **Reachability (`pings`):** every minute, five pings each to the router,
   `1.1.1.1` and `8.8.8.8`, stamped with the kernel boot ID, uptime and clock
   synchronization state so power cuts, router drops and ISP outages can be told
   apart.
 - **Name lookups (`dns_lookups`):** alongside each minute's pings, DNS lookups
   for `cloudflare.com` and `google.com` through the box's configured resolver
   in `/etc/resolv.conf`.
+- **HTTPS (`https_checks`):** each minute, two small requests check whether
+  Cloudflare and Google return the expected HTTP 204 response over TLS.
 
 ## The repository
 

@@ -369,6 +369,7 @@ async function insertParents(
   );
   const probes = [],
     lookups = [],
+    httpsChecks = [],
     phases = [],
     network = [];
   for (const { id, boot_id, uptime_us } of inserted.rows) {
@@ -378,6 +379,7 @@ async function insertParents(
       for (const p of row.probes) probes.push({ ...p, round_id: id });
       for (const [i, l] of row.lookups.entries())
         lookups.push({ ...l, ordinal: i + 1, round_id: id });
+      for (const c of row.https_checks) httpsChecks.push({ ...c, round_id: id });
     } else {
       if (row.network) network.push({ ...row.network, scan_id: id });
       for (const p of row.latency) probes.push({ ...p, scan_id: id });
@@ -387,6 +389,7 @@ async function insertParents(
   for (const [child, values] of Object.entries({
     probes,
     lookups,
+    https_checks: httpsChecks,
     scan_phases: phases,
     network_readings: network,
   })) {

@@ -109,6 +109,25 @@ Request body (all arrays optional; omitted arrays default to empty):
 - `401 Unauthorized`: invalid bearer token.
 - `400 Bad Request`: invalid fields or forbidden local-only keys (`client_ip`, `download_uuid`, `upload_uuid`, `server_ip`, `server_fqdn`, `interface`, `nameservers`, `error`, `output`).
 
+#### Optional HTTPS observations (schema 1)
+
+Each `rounds[]` entry may include `https_checks` with at most one check each
+for `cloudflare` and `google`. See the [complete example batch](../../box/testdata/ingest-v1.json).
+Older rounds omit this field. The server stores checks with their parent round;
+replaying the round does not append checks or change its receipt count.
+
+`offset_us` is relative to round start. `dns_us`, `tcp_us` and `tls_us` are
+stage durations. `ttfb_us` and `duration_us` are measured from request start
+through the first response byte and the response headers, respectively.
+Unobserved timings and HTTP `status` are `null`. `failure_stage` is `null`
+for HTTP 204, `status` for other responses, or `dns`, `tcp`, `tls` or `http`
+when no valid status was received. `timed_out` distinguishes a deadline from
+other failures. The resident API does not expose or score these observations.
+
+For boxes with uploads enabled, apply `schema.sql` to the v1 PostgreSQL database
+and deploy the updated ingest endpoint **before** updating the boxes. Older
+validators reject the new field.
+
 ### `GET /api/v1/boxes/:viewToken?days=7`
 
 Read status, recent speed tests, and reachability/outage summary for the box matching `:viewToken`, strictly scoped to the last `days` days (`1`–`30`, default `7`).

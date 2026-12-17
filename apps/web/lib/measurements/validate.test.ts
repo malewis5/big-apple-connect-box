@@ -92,6 +92,7 @@ describe("parseIngestBatch", () => {
       "rounds.0.network",
       "rounds.0.probes.0",
       "rounds.0.lookups.0",
+      "rounds.0.https_checks.0",
       "scans.0",
       "scans.0.network",
       "scans.0.phases.0",
@@ -104,6 +105,37 @@ describe("parseIngestBatch", () => {
           obj = (obj as Record<string, unknown>)[key];
       Object.assign(obj as object, { private_field: "excluded" });
       assert.throws(() => parseIngestBatch(body), ValidationError);
+    }
+  });
+  it("accepts older rounds and restricts HTTPS evidence to two distinct targets", () => {
+    const [check] = round.https_checks;
+    const parse = (checks?: unknown) =>
+      parseIngestBatch({
+        ...batch,
+        rounds: [{ ...round, https_checks: checks }],
+      }).rounds[0].https_checks;
+    assert.deepEqual(parse(), []);
+    assert.equal(
+      parse([{ ...check, status: 302, failure_stage: "status" }])[0].status,
+      302,
+    );
+    for (const invalid of [
+      null,
+      [check, check],
+      [...round.https_checks, check],
+      ...[
+        { target: "router.local" },
+        { failure_stage: "private text" },
+        { status: 600 },
+        { status: null },
+        { status: 200 },
+        { timed_out: true },
+        { dns_us: -1 },
+        { tls_us: 0.1 },
+        { ttfb_us: check.duration_us + 1 },
+      ].map((fields) => [{ ...check, ...fields }]),
+    ]) {
+      assert.throws(() => parse(invalid), ValidationError);
     }
   });
   it("rejects invalid keys, timestamps, enums, units and duplicate packets", () => {

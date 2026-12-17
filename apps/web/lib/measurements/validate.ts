@@ -244,6 +244,23 @@ const round = object({
   probe_interval_us: uint,
   probe_timeout_us: uint,
   probes: list(object(probe), 32),
+  // Rounds collected before HTTPS checks were added omit this array.
+  https_checks: list(
+    object({
+      target: word("cloudflare", "google"),
+      offset_us: uint,
+      duration_us: uint,
+      dns_us: nullable(uint),
+      tcp_us: nullable(uint),
+      tls_us: nullable(uint),
+      ttfb_us: nullable(uint),
+      status: nullable(integer(100, 599)),
+      failure_stage: nullable(word("dns", "tcp", "tls", "http", "status")),
+      timed_out: bool,
+    }),
+    2,
+    true,
+  ),
   lookups: list(
     object({
       name: word("cloudflare.com", "google.com"),
@@ -331,7 +348,25 @@ function checkProbes(
 
 export function parseIngestBatch(body: unknown) {
   const parsed = batch(body, "body");
-  for (const r of parsed.rounds) checkProbes(r.probes, r.probe_count);
+  for (const r of parsed.rounds) {
+    checkProbes(r.probes, r.probe_count);
+    const seen = new Set<string>();
+    for (const check of r.https_checks) {
+      const { target, status, failure_stage, timed_out, duration_us } = check;
+      if (seen.has(target)) invalid("https_checks.target");
+      seen.add(target);
+      for (const us of [check.dns_us, check.tcp_us, check.tls_us, check.ttfb_us])
+        if (us !== null && us > duration_us) invalid("https_checks.duration_us");
+      if (status === null) {
+        if (failure_stage === null || failure_stage === "status")
+          invalid("https_checks.failure_stage");
+      } else if (
+        timed_out || failure_stage !== (status === 204 ? null : "status")
+      ) {
+        invalid("https_checks.status");
+      }
+    }
+  }
   for (const s of parsed.scans) {
     checkProbes(s.latency, 600);
     if (new Set(s.phases.map((p) => p.direction)).size !== s.phases.length)

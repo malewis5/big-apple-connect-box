@@ -18,7 +18,7 @@ quick-start download commands, see the [main README](../../README.md).
 
 ```sh
 ./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
-./big-apple-connect-box ping   # run one round of pings + DNS lookups and save it locally
+./big-apple-connect-box ping   # save one round of pings, DNS lookups and HTTPS checks
 ./big-apple-connect-box upload # upload new PII-stripped measurements if upload.json is present
 ./big-apple-connect-box health # print local health metrics from this directory; no network
 ```
@@ -42,9 +42,9 @@ sudo sh install.sh
 - `big-apple-connect-box.timer` runs a speed test at random times, six hours
   apart on average, as M-Lab asks of unattended clients. The test waits for
   the network and for the clock to be set.
-- `big-apple-connect-box-ping.timer` runs a round of pings every minute from
-  30 seconds after boot. It waits for neither, so time without a connection
-  is recorded too.
+- `big-apple-connect-box-ping.timer` runs pings, DNS lookups and HTTPS checks
+  every minute from 30 seconds after boot. It does not wait for a network
+  connection or a synchronized clock.
 - `big-apple-connect-box-upload.timer` runs 45 seconds after boot and then
   every 5 minutes. When `/data/big-apple-connect-box/upload.json` is present
   (`{"endpoint":"https://.../api/v1/ingest","ingest_token":"..."}`), it
@@ -185,32 +185,48 @@ Each run records:
   `DEVTYPE`), and `link_speed_mbps` (negotiated Ethernet speed in Mbit/s, such
   as `1000` or `100`).
 
-### Minute-by-minute pings and DNS lookups (`pings`, `dns_lookups`)
+### Minute-by-minute pings, DNS lookups and HTTPS checks
 
 Each `ping` round reads the box state once — `clock_synchronized`
 (`/run/systemd/timesync/synchronized`), box wall clock (`at`), kernel `boot_id`
 (`/proc/sys/kernel/random/boot_id`), and kernel `uptime` (`/proc/uptime`) — then:
 
-1. Pings the default router (when `/proc/net/route` has one), `1.1.1.1`,
-   and `8.8.8.8` with one packet and a 2-second timeout. The program sends
-   the pings itself and times the replies; it runs no `ping` command. It
-   needs no privilege where the kernel's `net.ipv4.ping_group_range` covers
-   its group, as it does on Raspberry Pi OS. A ping with no reply saves
-   `no reply`, `network unreachable` or `ping not run: <reason>` as its
-   `output`.
+1. Sends a burst of five pings each to the default gateway (when present),
+   `1.1.1.1` and `8.8.8.8`, with a 2-second timeout per packet. The program
+   sends the pings itself and times the replies; it runs no `ping` command.
+   It needs no privilege where the kernel's `net.ipv4.ping_group_range`
+   covers its group, as it does on Raspberry Pi OS.
 2. Looks up `cloudflare.com` and `google.com` (2-second timeout each) through
    the box's configured DNS resolver (`/etc/resolv.conf`), recording the
-   configured `nameservers`, whether the lookup resolved, latency in ms, or the
-   error.
-3. Saves all pings and DNS lookups of the round in a single SQLite transaction.
+   configured `nameservers`, outcome and duration.
+3. In parallel with those measurements, makes one IPv4 HTTPS GET each to
+   [Cloudflare](https://cp.cloudflare.com/generate_204) and
+   [Google](https://connectivitycheck.gstatic.com/generate_204). Each check
+   uses a fresh connection, verifies the certificate and has a 4-second
+   deadline. It expects `204 No Content` and never follows a redirect.
+4. Saves the observations together in one SQLite transaction.
+
+`https_checks` records the target label, offset from round start, DNS, TCP
+and TLS durations, time to first response byte (including setup), total time
+through response headers, HTTP status, failure stage and whether the check
+timed out. Times are in microseconds. A missing timing is `NULL`, not zero.
+An unset clock can cause certificate verification to fail. Check the round's
+`clock_synchronized` flag before interpreting a TLS failure.
+
+These requests run even when measurement uploads are off. Each endpoint sees
+an ordinary incoming connection, including the source IP. The box does not
+record response content, headers, certificates, addresses or error messages
+for these checks. They do not affect the dashboard's connectivity score.
 
 ## The database
 
 Each UTC month has its own `scans-YYYY-MM.db` under
-`/data/big-apple-connect-box/`, with three `STRICT` tables: `scans`, `pings`,
-and `dns_lookups`. SQLite uses a write-ahead log. Once the clock is
-synchronized, measurements remove files for months older than 12 months, but
-always keep the 13 newest monthly databases in case the clock jumped forward.
+`/data/big-apple-connect-box/`. The first round with HTTPS measurements adds
+`https_checks` to existing v1 files without rewriting earlier data. Older files
+without this table can still be uploaded. SQLite uses a write-ahead log.
+Once the clock is synchronized, measurements remove files for months older
+than 12 months, but always keep the 13 newest monthly databases in case the
+clock jumped forward.
 Before clock sync, new measurements go in the newest existing monthly database,
 keeping their original (unsynchronized) timestamps.
 

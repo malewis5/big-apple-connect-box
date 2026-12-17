@@ -51,7 +51,7 @@ func TestUnsynchronizedPingUsesNewestDatabase(t *testing.T) {
 	must(t, runPings(dir, h))
 	gone(t, monthlyPath(dir, epoch))
 	db := testDB(t, monthlyPath(dir, at))
-	for _, table := range []string{"pings", "dns_lookups"} {
+	for _, table := range []string{"pings", "dns_lookups", "https_checks"} {
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM `+table+` JOIN rounds ON rounds.id = round_id WHERE at=? AND clock_synchronized=0`, epoch.Format(timeFormat)).Scan(&n); err != nil || n == 0 {
 			t.Fatalf("%s lost boot observations: n=%d err=%v", table, n, err)

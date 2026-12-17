@@ -79,6 +79,7 @@ function makeRound(opts: {
     probe_timeout_us: 2000000,
     network: null,
     probes,
+    https_checks: [],
     lookups: (["cloudflare.com", "google.com"] as const).map((name) => ({
       name,
       offset_us: 0,
