@@ -43,15 +43,16 @@ func TestScanStream(t *testing.T) {
 	}}
 	start := time.Now()
 	now := start
-	scan, err := runTest(client, start, func() time.Time { now = now.Add(time.Microsecond); return now })
+	scan := Scan{StartedAt: start}
+	err := scan.runNDT(client, func() time.Time { now = now.Add(time.Microsecond); return now })
 	if err == nil || len(scan.Phases) != 2 || len(scan.Samples) != 2 {
 		t.Fatalf("scan %+v err %v", scan, err)
 	}
 	down, up := scan.Phases[0], scan.Phases[1]
-	if down.Outcome != PhaseShort || down.StartOffsetUS != 1 || *down.StreamStartOffsetUS != 2 || *down.EndOffsetUS != 5 || down.SampleCount != 2 || *down.ElapsedUS != 1000000 || *down.Bytes != 12500000 {
+	if down.Outcome != PhaseShort || down.StartOffsetUS != 1 || *down.streamStartUS() != 2 || *down.EndOffsetUS != 5 || down.SampleCount != 2 || *down.ElapsedUS != 1000000 || *down.Bytes != 12500000 {
 		t.Fatalf("download: %+v", down)
 	}
-	if up.Outcome != PhaseComplete || *up.ElapsedUS != 10000000 || *up.Bytes != 25000000 || up.StartOffsetUS != 6 || *up.StreamStartOffsetUS != 7 || *up.EndOffsetUS != 8 || scan.DurationUS != 9 {
+	if up.Outcome != PhaseComplete || *up.ElapsedUS != 10000000 || *up.Bytes != 25000000 || up.StartOffsetUS != 6 || *up.streamStartUS() != 7 || *up.EndOffsetUS != 8 {
 		t.Fatalf("upload: %+v", up)
 	}
 	a, b := scan.Samples[0], scan.Samples[1]
@@ -70,26 +71,27 @@ func TestScanBounds(t *testing.T) {
 		c.download[i] = spec.Measurement{Origin: spec.OriginClient, AppInfo: &spec.AppInfo{NumBytes: int64(i)}}
 	}
 	c.startErr = map[spec.TestKind]error{spec.TestUpload: errors.New(strings.Repeat("x", maxDetailBytes+10))}
-	scan, err := runTest(c, time.Now(), time.Now)
+	scan := Scan{StartedAt: time.Now()}
+	err := scan.runNDT(c, time.Now)
 	if err == nil || len(scan.Samples) != maxSamplesPerScan || !scan.Phases[0].Truncated || scan.Phases[0].SampleCount != len(c.download) {
 		t.Fatal("did not bound and drain the stream")
 	}
 	up := scan.Phases[1]
-	if up.Outcome != PhaseStartError || up.SetupEndOffsetUS == nil || up.StreamStartOffsetUS != nil || up.EndOffsetUS != nil || up.Bytes != nil || up.ElapsedUS != nil || len(up.Detail) != maxDetailBytes || len(scan.Error) != maxDetailBytes {
+	if up.Outcome != PhaseStartError || up.SetupEndOffsetUS == nil || up.streamStartUS() != nil || up.EndOffsetUS != nil || up.Bytes != nil || up.ElapsedUS != nil || len(up.Detail) != maxDetailBytes || len(scan.Error) != maxDetailBytes {
 		t.Fatalf("failed upload: %+v", up)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	phase, err := runPhase(ctx, c, spec.TestUpload, func() int64 { return 1 }, &scan.Samples)
-	if !errors.Is(err, context.Canceled) || phase.Outcome != PhaseNotStarted || phase.SetupEndOffsetUS != nil || phase.StreamStartOffsetUS != nil || len(c.started) != 2 {
+	if !errors.Is(err, context.Canceled) || phase.Outcome != PhaseNotStarted || phase.SetupEndOffsetUS != nil || phase.streamStartUS() != nil || len(c.started) != 2 {
 		t.Fatalf("unexpected start: %+v", phase)
 	}
 }
 
 func TestLoadedLatency(t *testing.T) {
 	phases := []ScanPhase{
-		{Direction: DirectionDownload, StartOffsetUS: 5, SetupEndOffsetUS: new(int64(10)), StreamStartOffsetUS: new(int64(10)), EndOffsetUS: new(int64(20))},
-		{Direction: DirectionUpload, StartOffsetUS: 25, SetupEndOffsetUS: new(int64(30)), StreamStartOffsetUS: new(int64(30)), EndOffsetUS: new(int64(40))},
+		{Direction: DirectionDownload, StartOffsetUS: 5, SetupEndOffsetUS: new(int64(10)), EndOffsetUS: new(int64(20))},
+		{Direction: DirectionUpload, StartOffsetUS: 25, SetupEndOffsetUS: new(int64(30)), EndOffsetUS: new(int64(40))},
 	}
 	probes := make([]Probe, maxLatencyProbesPerScan+1)
 	for i := range probes {
@@ -104,7 +106,7 @@ func TestLoadedLatency(t *testing.T) {
 			t.Errorf("probe %d: %+v, want phase %s", i, got[i], want)
 		}
 	}
-	phases[0].StreamStartOffsetUS, phases[0].EndOffsetUS = nil, nil
+	phases[0].EndOffsetUS = nil
 	if loadedLatency(probes, phases)[1].Phase != LatencyBetween {
 		t.Fatal("failed start labeled as load")
 	}

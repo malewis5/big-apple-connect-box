@@ -209,7 +209,7 @@ func volumeScan(r Round, failure bool) Scan {
 			bytes = 25125000
 		}
 		s.Phases = append(s.Phases, ScanPhase{
-			Direction: dir, StartOffsetUS: start, SetupEndOffsetUS: new(start), StreamStartOffsetUS: new(start),
+			Direction: dir, StartOffsetUS: start, SetupEndOffsetUS: new(start),
 			EndOffsetUS: new(start + 10000000), ElapsedUS: new(int64(10000000)),
 			Bytes: &bytes, Outcome: PhaseComplete, SampleCount: 200,
 		})

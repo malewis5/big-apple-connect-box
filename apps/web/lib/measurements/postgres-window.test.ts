@@ -7,7 +7,7 @@ import { Pool } from "pg";
 import { hashToken } from "./model.ts";
 import { applySchema, PostgresMeasurementsStore } from "./postgres-store.ts";
 import { MAX_BODY_BYTES, parseIngestBatch } from "./validate.ts";
-import { round, scan } from "./wire-fixture.ts";
+import { round, upload } from "./wire-fixture.ts";
 
 // Explicit opt-in: exercise a full month without touching DATABASE_URL or a
 // running server. Use a short private socket path even on macOS.
@@ -104,7 +104,7 @@ if (bin) {
           schema: 1,
           app_version: "dev",
           rounds,
-          scans: start === 0 ? [scan] : [],
+          scans: start === 0 ? upload.scans : [],
         });
         assert.ok(Buffer.byteLength(JSON.stringify(batch)) <= MAX_BODY_BYTES);
         const ack = await store.ingestByTokenHash(ingest, batch, now);
@@ -138,44 +138,6 @@ if (bin) {
         ),
         { code: "23505" },
       );
-      const failedPhase = {
-        direction: "download",
-        outcome: "start_error",
-        start_offset_us: 5,
-        setup_end_offset_us: 80,
-        end_offset_us: null,
-        elapsed_us: null,
-        sample_count: 0,
-        truncated: false,
-      };
-      const failedScan = {
-        ...scan,
-        uptime_us: scan.uptime_us + 1,
-        passed: false,
-        network: null,
-        latency: [],
-        download_throughput: null,
-        download_latency: null,
-        download_retransmission: null,
-        upload_throughput: null,
-        upload_latency: null,
-        phases: [
-          failedPhase,
-          {
-            ...failedPhase,
-            direction: "upload",
-            outcome: "not_started",
-            start_offset_us: 81,
-            setup_end_offset_us: null,
-          },
-        ],
-      };
-      const failedBatch = parseIngestBatch({
-        schema: 1,
-        app_version: "dev",
-        scans: [failedScan],
-      });
-      await store.ingestByTokenHash(ingest, failedBatch, now);
       const counts = await pool.query(`SELECT
         (SELECT count(*)::int FROM rounds) AS rounds,
         (SELECT count(*)::int FROM probes WHERE round_id IS NOT NULL) AS packets,
@@ -189,18 +151,20 @@ if (bin) {
         packets: minutes * 15,
         lookups: minutes * 2,
         scans: 2,
-        latency: 1,
-        phases: 3,
+        latency: 6,
+        phases: 4,
         networks: minutes + 1,
       });
       const setup = await pool.query(
         "SELECT outcome, setup_end_offset_us::int AS offset_us FROM scan_phases ORDER BY outcome",
       );
-      assert.deepEqual(setup.rows, [
-        { outcome: "complete", offset_us: scan.phases[0].setup_end_offset_us },
-        { outcome: "not_started", offset_us: null },
-        { outcome: "start_error", offset_us: 80 },
-      ]);
+      assert.deepEqual(
+        setup.rows,
+        upload.scans
+          .flatMap((s) => s.phases)
+          .map((p) => ({ outcome: p.outcome, offset_us: p.setup_end_offset_us }))
+          .sort((a, b) => a.outcome.localeCompare(b.outcome)),
+      );
       const report = await store.getBoxViewByTokenHash(view, 30, now);
       assert.equal(report?.reachability.total_rounds, minutes);
       assert.equal(report.reachability.online_rounds, minutes);

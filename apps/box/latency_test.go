@@ -47,12 +47,15 @@ func (c *timedScanClient) StartUpload(context.Context) (<-chan spec.Measurement,
 
 func TestScanConcurrentLatency(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		stamp := RoundStamp{At: time.Now(), ClockSynchronized: true, BootID: "boot", UptimeUS: 123000}
+		stamp := RoundStamp{At: time.Now(), ClockSynchronized: true, BootID: "boot", UptimeUS: 123000, Version: "dev"}
 		network := NetworkState{Gateway: new("192.0.2.1"), RouteStatus: ReadOK}
 		client := &timedScanClient{fakeClient{measured: map[spec.TestKind]*ndt7.LatestMeasurements{spec.TestDownload: downloaded(9 * time.Second), spec.TestUpload: uploaded(9 * time.Second)}}}
 		scan, err := runLoadedTest(client, slowProbeHost{}, stamp, network, time.Sleep)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !scan.StartedAt.Equal(stamp.At) || !scan.CompletedAt.Equal(time.Now()) || scan.Version != stamp.Version {
+			t.Fatalf("scan did not span the full probe schedule: %+v", scan)
 		}
 		if scan.BootID != stamp.BootID || scan.UptimeUS != stamp.UptimeUS || !scan.ClockSynchronized || scan.DurationUS != 34_000_000 {
 			t.Fatalf("wrong boot time or duration: %+v", scan.ScanEvidence)
@@ -61,8 +64,8 @@ func TestScanConcurrentLatency(t *testing.T) {
 			t.Fatal("recorded schedule does not match the probes")
 		}
 		down, up := scan.Phases[0], scan.Phases[1]
-		if down.StartOffsetUS != 5_000_000 || *down.SetupEndOffsetUS != 7_000_000 || *down.StreamStartOffsetUS != 7_000_000 || *down.EndOffsetUS != 16_250_000 ||
-			up.StartOffsetUS != 16_250_000 || *up.SetupEndOffsetUS != 18_250_000 || *up.StreamStartOffsetUS != 18_250_000 || *up.EndOffsetUS != 27_500_000 {
+		if down.StartOffsetUS != 5_000_000 || *down.SetupEndOffsetUS != 7_000_000 || *down.EndOffsetUS != 16_250_000 ||
+			up.StartOffsetUS != 16_250_000 || *up.SetupEndOffsetUS != 18_250_000 || *up.EndOffsetUS != 27_500_000 {
 			t.Fatalf("wrong scan timeline: %+v", scan.Phases)
 		}
 		if len(scan.Latency) != 33*3 {
@@ -98,7 +101,7 @@ func TestScanFailedSetupLatency(t *testing.T) {
 			t.Fatalf("missing failed scan: %+v", scan)
 		}
 		for i, phase := range scan.Phases {
-			if phase.Outcome != PhaseStartError || phase.SetupEndOffsetUS == nil || *phase.SetupEndOffsetUS != int64(7+2*i)*1_000_000 || phase.StreamStartOffsetUS != nil || phase.EndOffsetUS != nil {
+			if phase.Outcome != PhaseStartError || phase.SetupEndOffsetUS == nil || *phase.SetupEndOffsetUS != int64(7+2*i)*1_000_000 || phase.streamStartUS() != nil || phase.EndOffsetUS != nil {
 				t.Fatalf("failed setup: %+v", phase)
 			}
 		}

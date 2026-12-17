@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -134,8 +135,14 @@ func TestReadNetworkStatePartialCountersAndWireContract(t *testing.T) {
 		t.Errorf("expected observed zero RxErrors=0, got %v", got.RxErrors)
 	}
 
-	// Verify wireNetworkOf cleanly converts our NetworkState.
-	wn := wireNetworkOf(&got)
+	// Unknown and zero must remain distinct through SQLite and upload.
+	db := testDB(t, filepath.Join(t.TempDir(), "scans.db"))
+	r := fullRound()
+	r.Network = &got
+	must(t, saveRound(db, r))
+	rounds, err := loadRounds(db, 0, 1, 1)
+	must(t, err)
+	wn := rounds[0].Network
 	if wn == nil || wn.InterfaceStatus != "ok" || wn.LinkStatus != "ok" || wn.CountersStatus != "ok" || wn.RouteStatus != "ok" {
 		t.Fatalf("unexpected wireNetwork: %+v", wn)
 	}

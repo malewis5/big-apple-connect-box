@@ -1,3 +1,4 @@
+import fixture from "../../../box/testdata/ingest-v1.json" with { type: "json" };
 import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -62,6 +63,9 @@ describe("parseProvisionBox", () => {
 describe("parseIngestBatch", () => {
   const heartbeat = { schema: 1, app_version: "abc123def456+dirty" };
   const batch = { ...heartbeat, rounds: [round], scans: [scan] };
+  it("accepts the Go uploader's complete batch without changing it", () => {
+    assert.deepEqual(parseIngestBatch(fixture), fixture);
+  });
   it("requires schema 1 and validates every field without coercing null to zero", () => {
     assert.deepEqual(parseIngestBatch(heartbeat), {
       ...heartbeat,
@@ -137,11 +141,13 @@ describe("parseIngestBatch", () => {
         scans: [
           {
             ...scan,
-            phases: [{ ...scan.phases[0], start_offset_us: 5, ...fields }],
+            phases: [
+              { ...scan.phases[0], start_offset_us: 5, end_offset_us: 10, ...fields },
+            ],
           },
         ],
       }).scans[0].phases[0];
-    for (const setup_end_offset_us of [undefined, -1, 4, 5.5, 11000000]) {
+    for (const setup_end_offset_us of [undefined, -1, 4, 5.5, 11]) {
       assert.throws(() => parsePhase({ setup_end_offset_us }), ValidationError);
     }
     const noStream = { end_offset_us: null, elapsed_us: null, sample_count: 0 };

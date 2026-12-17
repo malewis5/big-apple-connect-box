@@ -1,0 +1,264 @@
+{
+  "schema": 1,
+  "app_version": "dev",
+  "rounds": [
+    {
+      "boot_id": "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578",
+      "uptime_us": 57630620000,
+      "at": "2026-11-20T15:41:00.012Z",
+      "clock_synchronized": true,
+      "version": "cc63008199f7",
+      "duration_us": 6014450,
+      "probe_count": 5,
+      "probe_interval_us": 500000,
+      "probe_timeout_us": 2000000,
+      "network": {
+        "offset_us": 11,
+        "interface_status": "ok",
+        "link_status": "absent",
+        "carrier": true,
+        "oper_state": "up",
+        "speed_mbps": 1000,
+        "duplex": "full",
+        "carrier_changes": 12,
+        "mtu": 1500,
+        "counters_status": "unavailable",
+        "rx_errors": 13,
+        "tx_errors": 14,
+        "rx_dropped": 15,
+        "tx_dropped": 16,
+        "rx_crc_errors": 17,
+        "address_status": "read_error",
+        "route_status": "ambiguous",
+        "route_on_wired": false,
+        "has_gateway": true
+      },
+      "probes": [
+        {
+          "target": "router",
+          "seq": 1,
+          "offset_us": 101,
+          "outcome": "reply",
+          "error": null,
+          "rtt_us": 283
+        },
+        {
+          "target": "router",
+          "seq": 2,
+          "offset_us": 500102,
+          "outcome": "timeout",
+          "error": null,
+          "rtt_us": null
+        },
+        {
+          "target": "1.1.1.1",
+          "seq": 1,
+          "offset_us": 103,
+          "outcome": "send_error",
+          "error": "network_unreachable",
+          "rtt_us": null
+        },
+        {
+          "target": "1.1.1.1",
+          "seq": 2,
+          "offset_us": 500104,
+          "outcome": "send_error",
+          "error": "host_unreachable",
+          "rtt_us": null
+        },
+        {
+          "target": "8.8.8.8",
+          "seq": 1,
+          "offset_us": 105,
+          "outcome": "socket_error",
+          "error": "permission",
+          "rtt_us": null
+        },
+        {
+          "target": "8.8.8.8",
+          "seq": 2,
+          "offset_us": 500106,
+          "outcome": "unknown",
+          "error": null,
+          "rtt_us": null
+        }
+      ],
+      "lookups": [
+        {
+          "name": "cloudflare.com",
+          "offset_us": 4000001,
+          "duration_us": 14200,
+          "outcome": "resolved",
+          "address_count": 4
+        },
+        {
+          "name": "google.com",
+          "offset_us": 4014300,
+          "duration_us": 2000150,
+          "outcome": "timeout",
+          "address_count": null
+        }
+      ]
+    }
+  ],
+  "scans": [
+    {
+      "boot_id": "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578",
+      "uptime_us": 3600250000,
+      "started_at": "2026-11-19T15:04:05.123Z",
+      "completed_at": "2026-11-19T15:04:36.123Z",
+      "clock_synchronized": true,
+      "version": "5d607fc5af54",
+      "duration_us": 31000456,
+      "passed": true,
+      "download_throughput": 93.5,
+      "download_latency": 12.5,
+      "download_retransmission": 0.25,
+      "upload_throughput": 21.25,
+      "upload_latency": 15.75,
+      "link_type": "ethernet",
+      "link_speed_mbps": 1000,
+      "network": {
+        "offset_us": 41,
+        "interface_status": "ok",
+        "link_status": "absent",
+        "carrier": true,
+        "oper_state": "up",
+        "speed_mbps": 1000,
+        "duplex": "full",
+        "carrier_changes": 12,
+        "mtu": 1500,
+        "counters_status": "unavailable",
+        "rx_errors": 13,
+        "tx_errors": 14,
+        "rx_dropped": 15,
+        "tx_dropped": 16,
+        "rx_crc_errors": 17,
+        "address_status": "read_error",
+        "route_status": "ambiguous",
+        "route_on_wired": false,
+        "has_gateway": true
+      },
+      "phases": [
+        {
+          "direction": "download",
+          "outcome": "complete",
+          "start_offset_us": 5000001,
+          "setup_end_offset_us": 5100000,
+          "end_offset_us": 15100002,
+          "elapsed_us": 10000003,
+          "sample_count": 2,
+          "truncated": true
+        },
+        {
+          "direction": "upload",
+          "outcome": "short",
+          "start_offset_us": 15600005,
+          "setup_end_offset_us": 15700000,
+          "end_offset_us": 19700006,
+          "elapsed_us": 4000007,
+          "sample_count": 1,
+          "truncated": false
+        }
+      ],
+      "latency": [
+        {
+          "phase": "before",
+          "target": "router",
+          "seq": 1,
+          "offset_us": 1000001,
+          "outcome": "reply",
+          "error": null,
+          "rtt_us": 301
+        },
+        {
+          "phase": "download",
+          "target": "router",
+          "seq": 2,
+          "offset_us": 6000002,
+          "outcome": "reply",
+          "error": null,
+          "rtt_us": 48302
+        },
+        {
+          "phase": "between",
+          "target": "1.1.1.1",
+          "seq": 1,
+          "offset_us": 15300003,
+          "outcome": "timeout",
+          "error": null,
+          "rtt_us": null
+        },
+        {
+          "phase": "upload",
+          "target": "1.1.1.1",
+          "seq": 2,
+          "offset_us": 16300004,
+          "outcome": "send_error",
+          "error": "network_unreachable",
+          "rtt_us": null
+        },
+        {
+          "phase": "after",
+          "target": "8.8.8.8",
+          "seq": 1,
+          "offset_us": 25000005,
+          "outcome": "reply",
+          "error": null,
+          "rtt_us": 9306
+        }
+      ]
+    },
+    {
+      "boot_id": "7c1e1234-5462-4e9b-bc1b-974a977e51de",
+      "uptime_us": 48250000,
+      "started_at": "2026-11-19T21:04:05.000Z",
+      "completed_at": "2026-11-19T21:04:10.000Z",
+      "clock_synchronized": false,
+      "version": "5d607fc5af54+dirty",
+      "duration_us": 5000100,
+      "passed": false,
+      "download_throughput": null,
+      "download_latency": null,
+      "download_retransmission": null,
+      "upload_throughput": null,
+      "upload_latency": null,
+      "link_type": null,
+      "link_speed_mbps": null,
+      "network": null,
+      "phases": [
+        {
+          "direction": "download",
+          "outcome": "start_error",
+          "start_offset_us": 5000010,
+          "setup_end_offset_us": 5000019,
+          "end_offset_us": null,
+          "elapsed_us": null,
+          "sample_count": 0,
+          "truncated": false
+        },
+        {
+          "direction": "upload",
+          "outcome": "not_started",
+          "start_offset_us": 5000020,
+          "setup_end_offset_us": null,
+          "end_offset_us": null,
+          "elapsed_us": null,
+          "sample_count": 0,
+          "truncated": false
+        }
+      ],
+      "latency": [
+        {
+          "phase": "before",
+          "target": "1.1.1.1",
+          "seq": 1,
+          "offset_us": 1000000,
+          "outcome": "send_error",
+          "error": "network_unreachable",
+          "rtt_us": null
+        }
+      ]
+    }
+  ]
+}

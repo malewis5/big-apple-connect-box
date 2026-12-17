@@ -135,10 +135,10 @@ func readWiredLink(h host, iface string, ns *NetworkState) {
 		}
 	}
 	if raw, ok := read("operstate"); ok {
-		ns.OperState = text(normalizeOperState(raw))
+		ns.OperState = operState(text(strings.ToLower(raw)))
 	}
 	if raw, ok := read("duplex"); ok {
-		ns.Duplex = text(normalizeDuplex(raw))
+		ns.Duplex = duplex(text(strings.ToLower(raw)))
 	}
 	if raw, ok := read("carrier_changes"); ok {
 		if v, err := parseNonNegInt64(raw); err == nil {
@@ -216,24 +216,22 @@ func readWiredCounters(h host, iface string, ns *NetworkState) {
 	}
 }
 
-func normalizeOperState(raw string) string {
-	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
-	case "":
-		return ""
-	case "up", "down", "dormant", "lowerlayerdown", "notpresent", "testing", "unknown":
-		return s
-	default:
-		return "unknown"
+// Both sysfs reads and uploads use these closed sets. Missing and unknown
+// are different: a missing value stays nil.
+func operState(v *string) *string {
+	if v == nil {
+		return nil
 	}
+	switch *v {
+	case "up", "down", "dormant", "lowerlayerdown", "notpresent", "testing":
+		return v
+	}
+	return new("unknown")
 }
 
-func normalizeDuplex(raw string) string {
-	switch s := strings.ToLower(strings.TrimSpace(raw)); s {
-	case "":
-		return ""
-	case "full", "half", "unknown":
-		return s
-	default:
-		return "unknown"
+func duplex(v *string) *string {
+	if v == nil || *v == "full" || *v == "half" {
+		return v
 	}
+	return new("unknown")
 }

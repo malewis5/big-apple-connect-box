@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -50,35 +49,6 @@ func bootIDs(b wireBatch) []string {
 		ids = append(ids, r.BootID)
 	}
 	return ids
-}
-
-// The keys of each object on the wire, as apps/web/lib/measurements/validate.ts
-// allows them. That parser refuses a key it does not know and a key that is
-// missing, so the two lists must be the same.
-var wireKeys = map[string]string{
-	"batch":   "app_version rounds scans schema",
-	"round":   "at boot_id clock_synchronized duration_us lookups network probe_count probe_interval_us probe_timeout_us probes uptime_us version",
-	"probe":   "error offset_us outcome rtt_us seq target",
-	"lookup":  "address_count duration_us name offset_us outcome",
-	"network": "address_status carrier carrier_changes counters_status duplex has_gateway interface_status link_status mtu offset_us oper_state route_on_wired route_status rx_crc_errors rx_dropped rx_errors speed_mbps tx_dropped tx_errors",
-	"scan": "boot_id clock_synchronized completed_at download_latency download_retransmission download_throughput duration_us latency link_speed_mbps link_type " +
-		"network passed phases started_at upload_latency upload_throughput uptime_us version",
-	"phase":   "direction elapsed_us end_offset_us outcome sample_count setup_end_offset_us start_offset_us truncated",
-	"latency": "error offset_us outcome phase rtt_us seq target",
-}
-
-// checkKeys fails unless the object has exactly the keys of its kind.
-func checkKeys(t *testing.T, kind string, object any) map[string]any {
-	t.Helper()
-	m, ok := object.(map[string]any)
-	if !ok {
-		t.Fatalf("%s is %T, not an object", kind, object)
-	}
-	keys := slices.Sorted(maps.Keys(m))
-	if got := strings.Join(keys, " "); got != wireKeys[kind] {
-		t.Errorf("%s keys:\n got  %s\n want %s", kind, got, wireKeys[kind])
-	}
-	return m
 }
 
 func TestRunUploadSkipsWhenUnconfigured(t *testing.T) {
@@ -167,81 +137,16 @@ func TestRunUploadNeverLeaksLocalOrFailurePII(t *testing.T) {
 		}
 	}
 
-	// Every object has exactly the keys the server's parser allows.
-	var body any
-	must(t, json.Unmarshal([]byte(raw), &body))
-	batch := checkKeys(t, "batch", body)
-	for _, r := range batch["rounds"].([]any) {
-		round := checkKeys(t, "round", r)
-		checkKeys(t, "network", round["network"])
-		for _, p := range round["probes"].([]any) {
-			checkKeys(t, "probe", p)
-		}
-		for _, l := range round["lookups"].([]any) {
-			checkKeys(t, "lookup", l)
-		}
-	}
-	for i, s := range batch["scans"].([]any) {
-		scan := checkKeys(t, "scan", s)
-		if i == 0 {
-			checkKeys(t, "network", scan["network"])
-		} else if scan["network"] != nil {
-			t.Errorf("a network reading that was not made is %v, want null", scan["network"])
-		}
-		for _, p := range scan["phases"].([]any) {
-			checkKeys(t, "phase", p)
-		}
-		for _, p := range scan["latency"].([]any) {
-			checkKeys(t, "latency", p)
-		}
-	}
-
-	var got wireBatch
+	// Compare the real HTTP body, including null fields and all children,
+	// with the very same batch the web ingest parser reads in its tests.
+	var got, want map[string]any
 	must(t, json.Unmarshal([]byte(raw), &got))
-	if got.Schema != 1 || got.AppVersion != version || len(got.Scans) != 2 || len(got.Rounds) != 1 {
-		t.Fatalf("unexpected batch: schema=%d version=%q scans=%d rounds=%d", got.Schema, got.AppVersion, len(got.Scans), len(got.Rounds))
-	}
-	// One packet a row, each with what it came to. Only a packet that never
-	// left the box has an error, and only a reply has a round-trip time.
-	refused, unreachable, permission := "network_unreachable", "host_unreachable", "permission"
-	wantProbes := []wireProbe{
-		{Target: "router", Sequence: 1, OffsetUS: 101, Outcome: "reply", RTTUS: new(int64(283))},
-		{Target: "router", Sequence: 2, OffsetUS: 500_102, Outcome: "timeout"},
-		{Target: "1.1.1.1", Sequence: 1, OffsetUS: 103, Outcome: "send_error", Error: &refused},
-		{Target: "1.1.1.1", Sequence: 2, OffsetUS: 500_104, Outcome: "send_error", Error: &unreachable},
-		{Target: "8.8.8.8", Sequence: 1, OffsetUS: 105, Outcome: "socket_error", Error: &permission},
-		{Target: "8.8.8.8", Sequence: 2, OffsetUS: 500_106, Outcome: "unknown"},
-	}
-	r := got.Rounds[0]
-	if !reflect.DeepEqual(r.Probes, wantProbes) {
-		t.Errorf("probes:\n got  %+v\n want %+v", r.Probes, wantProbes)
-	}
-	wantLookups := []wireLookup{
-		{Name: "cloudflare.com", OffsetUS: 4_000_001, DurationUS: 14_200, Outcome: "resolved", AddressCount: new(4)},
-		{Name: "google.com", OffsetUS: 4_014_300, DurationUS: 2_000_150, Outcome: "timeout"},
-	}
-	if !reflect.DeepEqual(r.Lookups, wantLookups) {
-		t.Errorf("lookups:\n got  %+v\n want %+v", r.Lookups, wantLookups)
-	}
-	if r.BootID != "be4c3e01-e1a0-4a1f-bd4f-03b2e4364578" || r.UptimeUS != 57_630_620_000 || r.At != "2026-11-20T15:41:00.012Z" ||
-		!r.ClockSynchronized || r.DurationUS != 6_014_450 || r.ProbeCount != 5 || r.ProbeIntervalUS != 500_000 || r.ProbeTimeoutUS != 2_000_000 {
-		t.Errorf("round: %+v", r)
-	}
-	if n := r.Network; n == nil || n.InterfaceStatus != "ok" || n.LinkStatus != "absent" || n.CountersStatus != "unavailable" ||
-		n.AddressStatus != "read_error" || n.RouteStatus != "ambiguous" || n.Carrier == nil || !*n.Carrier || *n.RxCRCErrors != 17 || *n.RouteOnWired {
-		t.Errorf("network: %+v", n)
-	}
-	// A scan that failed still carries each half's evidence.
-	if f := got.Scans[1]; f.Passed || f.DownloadThroughput != nil || len(f.Phases) != 2 ||
-		f.Phases[0].SetupEndOffsetUS == nil || *f.Phases[0].SetupEndOffsetUS != 5_000_019 || f.Phases[1].SetupEndOffsetUS != nil ||
-		f.Phases[0].Outcome != "start_error" || f.Phases[1].Outcome != "not_started" || f.Phases[0].EndOffsetUS != nil || len(f.Latency) != 1 {
-		t.Errorf("failed scan: %+v", f)
-	}
-	if p := got.Scans[0]; !p.Passed || *p.DownloadThroughput != 93.5 || *p.LinkType != "ethernet" || *p.LinkSpeedMbps != 1000 ||
-		p.UptimeUS != 3_600_250_000 || p.DurationUS != 31_000_456 || len(p.Latency) != 5 || p.Latency[1].Phase != "download" || *p.Latency[1].RTTUS != 48_302 ||
-		p.Phases[0].StartOffsetUS != 5_000_001 || p.Phases[1].StartOffsetUS != 15_600_005 ||
-		!p.Phases[0].Truncated || *p.Phases[0].ElapsedUS != 10_000_003 {
-		t.Errorf("passed scan: %+v", p)
+	fixture, err := os.ReadFile("testdata/ingest-v1.json")
+	must(t, err)
+	must(t, json.Unmarshal(fixture, &want))
+	want["app_version"] = version // the only build-dependent value
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("upload does not match testdata/ingest-v1.json:\n%s", raw)
 	}
 
 	// Second upload has no new rows -> sends heartbeat only.

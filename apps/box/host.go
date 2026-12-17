@@ -168,7 +168,7 @@ func matchesReply(packet []byte, from net.Addr, address netip.Addr, seq int, dat
 
 func probeFailure(p Probe, outcome ProbeOutcome, err error) Probe {
 	p.Outcome = outcome
-	p.Detail = probeDetail(err)
+	p.Detail = boundedDetail(err.Error())
 	if outcome == ProbeSocketError || outcome == ProbeSendError {
 		switch {
 		case errors.Is(err, syscall.ENETUNREACH):
@@ -182,11 +182,6 @@ func probeFailure(p Probe, outcome ProbeOutcome, err error) Probe {
 		}
 	}
 	return p
-}
-
-func probeDetail(err error) string {
-	s := err.Error()
-	return s[:min(len(s), maxDetailBytes)]
 }
 
 func (system) Lookup(ctx context.Context, name string) ([]string, time.Duration, error) {
