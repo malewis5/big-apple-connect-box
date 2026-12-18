@@ -83,6 +83,22 @@ if (bin) {
     assert.equal((await pool.query("SELECT id FROM scans WHERE started_at > now() - interval '7 days'")).rowCount, 30);
     assert.deepEqual((await pool.query("SELECT id FROM rounds ORDER BY id")).rows, before.rows);
     assert.deepEqual((await pool.query("SELECT * FROM public.__drizzle_migrations")).rows, journal.rows);
+
+    // Claiming a demo box must not break later preview builds.
+    const { rows: [owner] } = await pool.query(
+      `INSERT INTO auth_user (name, email, "emailVerified")
+       VALUES ('Demo', 'demo@example.com', true) RETURNING id`,
+    );
+    await pool.query(
+      `UPDATE boxes SET owner_id = $1, claimed_at = now(), upload_since = now()
+        WHERE box_id = 'bac_demo_online'`,
+      [owner.id],
+    );
+    await seed();
+    assert.equal(
+      (await pool.query("SELECT owner_id FROM boxes WHERE box_id = 'bac_demo_online'")).rows[0].owner_id,
+      owner.id,
+    );
   });
 
   it("Drizzle Kit adopts pre-HTTPS data, removes legacy boxes and shares its journal with the ORM", async (t) => {
