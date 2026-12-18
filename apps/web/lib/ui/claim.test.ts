@@ -24,7 +24,7 @@ const { default: SignInPage } = await loader.import<typeof import("../../app/(da
   "../../app/(dashboard)/sign-in/page.tsx",
 );
 const labels = messages.Claim;
-const key = "abcd-2345-efgh";
+const key = "ABCD-2345-EFGH";
 const user = { id: "resident", email: "resident@example.org" };
 const input = () => screen.getByRole<HTMLInputElement>("textbox", { name: labels.key });
 const submit = () => screen.getByRole("button", { name: labels.confirm });
@@ -69,6 +69,20 @@ it("shows the account and notice together, then submits the private key once wit
   assert.deepEqual(Object.fromEntries(claimAction.mock.calls[0].arguments[0]), { account: user.id, key, consent: "yes" });
   assert.equal(input().value, key);
   assert.equal(location.search, "");
+});
+
+it("formats pasted and partial keys with dashes while typing", async () => {
+  render(await ClaimPage());
+  fireEvent.change(input(), { target: { value: "abcd2345efgh" } });
+  assert.equal(input().value, "ABCD-2345-EFGH");
+  fireEvent.change(input(), { target: { value: "  abcd 2345-efgh  " } });
+  assert.equal(input().value, "ABCD-2345-EFGH");
+  fireEvent.change(input(), { target: { value: "ab" } });
+  assert.equal(input().value, "AB");
+  fireEvent.change(input(), { target: { value: "abcd2" } });
+  assert.equal(input().value, "ABCD-2");
+  fireEvent.change(input(), { target: { value: "abcd2345efghJUNK" } });
+  assert.equal(input().value, "ABCD-2345-EFGH");
 });
 
 it("requires a fresh key and consent if the account changes", async () => {
