@@ -1,6 +1,6 @@
 // Command big-apple-connect-box runs one wired speed scan by default.
-// Its subcommands collect a ping round, upload observations, or print local
-// health or build information.
+// The coordinate command runs managed scheduling. Other subcommands collect
+// one ping round, upload observations, or print health or build information.
 package main
 
 import (
@@ -32,11 +32,15 @@ func start(args []string) error {
 		return runPings(".", system{})
 	case len(args) == 1 && args[0] == "upload":
 		return runUpload(".", nil)
+	case len(args) == 1 && args[0] == "coordinate":
+		return coordinate(".", nil, system{}, func() error {
+			return run(".", mlab{ndt7.NewClient(clientName, version)}, system{})
+		})
 	case len(args) == 1 && args[0] == "inventory":
 		return runInventory(".", nil, system{}, os.Stdout)
 	case len(args) == 1 && args[0] == "health":
 		runHealth(".", system{}, os.Stdout)
 		return nil
 	}
-	return errors.New("usage: big-apple-connect-box [ping | upload | health | inventory | version]")
+	return errors.New("usage: big-apple-connect-box [ping | upload | coordinate | health | inventory | version]")
 }

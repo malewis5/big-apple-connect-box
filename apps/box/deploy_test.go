@@ -195,13 +195,14 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 		"big-apple-connect-box-ping.service",
 		"big-apple-connect-box-ping.timer",
 		"big-apple-connect-box-upload.service",
-		"big-apple-connect-box-upload.timer",
 	} {
 		assertSymlink(t, filepath.Join(env.root, "etc/systemd/system", unit), "/usr/lib/big-apple-connect-box/"+unit)
 	}
-	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer", "big-apple-connect-box-upload.timer"} {
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer"} {
 		assertSymlink(t, filepath.Join(env.root, "etc/systemd/system/timers.target.wants", timer), "/usr/lib/big-apple-connect-box/"+timer)
 	}
+	assertSymlink(t, filepath.Join(env.root, "etc/systemd/system/multi-user.target.wants/big-apple-connect-box-upload.service"),
+		"/usr/lib/big-apple-connect-box/big-apple-connect-box-upload.service")
 	assertSymlink(t,
 		filepath.Join(env.root, "etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service"),
 		"/usr/lib/systemd/system/systemd-time-wait-sync.service",
@@ -229,10 +230,51 @@ func TestInstallMenderDirectFixes0700DirAndOrdersSystemd(t *testing.T) {
 			restarted = line
 		}
 	}
-	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer", "big-apple-connect-box-upload.timer"} {
+	for _, timer := range []string{"big-apple-connect-box.timer", "big-apple-connect-box-ping.timer"} {
 		if !strings.Contains(restarted, timer) {
 			t.Errorf("expected %q in restart call %q (all calls:\n%s)", timer, restarted, calls)
 		}
+	}
+}
+
+func TestCoordinatorUpgradeAndRollback(t *testing.T) {
+	env := newInstallStubEnv(t, false)
+	const name = "big-apple-connect-box-upload"
+	dest := filepath.Join(env.root, "usr/lib/big-apple-connect-box")
+	units := filepath.Join(env.root, "etc/systemd/system")
+	stageReleaseDir(t, dest, "new-version")
+	// The previous release shipped a five-minute upload timer. Its dangling
+	// links must not keep triggering the coordinator after the upgrade.
+	for _, dir := range []string{units, filepath.Join(units, "timers.target.wants")} {
+		must(t, os.MkdirAll(dir, 0755))
+		must(t, os.Symlink("/usr/lib/big-apple-connect-box/"+name+".timer", filepath.Join(dir, name+".timer")))
+	}
+	standalone := filepath.Join(units, "timers.target.wants/big-apple-connect-box.timer")
+	must(t, os.Symlink("/usr/lib/big-apple-connect-box/big-apple-connect-box.timer", standalone))
+	env.runScript(t, "scripts/mender/ArtifactInstall_Leave_00_install")
+	calls := env.calls(t)
+	if _, err := os.Lstat(standalone); !os.IsNotExist(err) || !strings.Contains(calls, "systemctl stop big-apple-connect-box.timer") {
+		t.Fatal("standalone tests armed on managed install before configuration")
+	}
+	stop := strings.Index(calls, "systemctl stop "+name+".timer")
+	start := strings.Index(calls, "systemctl restart "+name+".service")
+	if stop < 0 || start < stop {
+		t.Fatalf("old timer must stop before the new service starts: %s", calls)
+	}
+	for _, dir := range []string{units, filepath.Join(units, "timers.target.wants")} {
+		if _, err := os.Lstat(filepath.Join(dir, name+".timer")); !os.IsNotExist(err) {
+			t.Fatal("old upload timer link survived upgrade")
+		}
+	}
+	// A rollback can restore a oneshot under the same service name.
+	env.resetCalls(t)
+	must(t, os.WriteFile(filepath.Join(dest, "install.sh"), []byte("exit 0\n"), 0755))
+	env.runScript(t, "scripts/mender/ArtifactRollback_Leave_00_restore")
+	if !strings.Contains(env.calls(t), "systemctl stop "+name+".service") {
+		t.Fatal("coordinator left running after rollback")
+	}
+	if _, err := os.Lstat(filepath.Join(units, "multi-user.target.wants", name+".service")); !os.IsNotExist(err) {
+		t.Fatal("coordinator still enabled after rollback")
 	}
 }
 

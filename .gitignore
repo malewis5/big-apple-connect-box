@@ -7,6 +7,9 @@ provisioned/
 # The local macOS SD card provisioner is private.
 apps/provisioner/
 
+# Local outreach notes and correspondence
+/email-campaign.md
+
 # Local secrets, Vercel link metadata, signing keys, and OS clutter (public repo!)
 .env*
 !.env.example

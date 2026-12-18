@@ -27,7 +27,9 @@ It's early. Here's what's real today and what isn't yet.
 
 - **Works now:** the measuring box on Raspberry Pi 5 (and any 64-bit Linux
   system with systemd timers) with over-the-air updates via
-  [Mender](https://mender.io). Managed boxes measure locally and share new results only after the resident claims them.
+  [Mender](https://mender.io). Managed boxes start checking connectivity locally
+  at boot. Once a resident claims the box and the clock is synchronized, the
+  box runs its first speed test. Only new results are shared.
 - **Later:** an AI helper that reads your results, finds what's wrong and helps
   fix what it can, such as a busy Wi-Fi channel. When a provider blames your
   home or your equipment, it helps you push back. Also a website for a quick

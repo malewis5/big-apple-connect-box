@@ -21,18 +21,21 @@ quick-start download commands, see the [main README](../../README.md).
 ./big-apple-connect-box        # run one M-Lab NDT7 speed test and save it locally
 ./big-apple-connect-box ping   # save one round of pings, DNS lookups and HTTPS checks
 ./big-apple-connect-box upload # check sharing permission and send eligible results
+./big-apple-connect-box coordinate # managed service: schedule activation, speed tests and uploads
 ./big-apple-connect-box health # print local health metrics without using the network
 ./big-apple-connect-box inventory # check permission before reporting health to Mender
 ./big-apple-connect-box version # print the build version
 ```
 
-Each invocation does one job and exits. Systemd timers handle scheduling.
+Only `coordinate` stays running. Systemd starts it for configured boxes;
+the other commands do one job and exit.
 
 ## Local measurements and uploads
 
-The box measures and stores results whenever it runs, even before a claim,
-while sharing is paused or during an outage. No configuration is needed for
-local use. Without `upload.json` the uploader and managed inventory do nothing.
+All boxes run local connectivity checks before a claim, during a pause and
+during outages. Standalone installations need no configuration and run speed
+tests on a randomized timer. On a provisioned card the coordinator owns speed
+tests and uploads instead. Mender enrollment is independent.
 
 For managed cards, install the provisioner’s `upload.json` in
 `/data/big-apple-connect-box`, owned by `big-apple-connect-box` with mode
@@ -49,27 +52,51 @@ boundary with a synchronized clock qualify, including on retries. Other
 results stay local. An outage can delay eligible uploads, but resuming sharing
 starts a new window even if the Pi missed the entire pause.
 
+### Managed lifecycle
+
+1. **Setup** installs the software and identity, cleans up the boot partition
+   and starts `big-apple-connect-box-upload.service`. If you add `upload.json`
+   manually after installation, start that service yourself.
+2. **Awaiting activation** checks the upload policy immediately, then every
+   15 seconds for the first 10 minutes of service uptime and every minute
+   thereafter. There is no deadline to claim. Only a positive response, a
+   synchronized clock and a start time inside the consent window allow the
+   first automatic speed test. The service sends a heartbeat first.
+3. **Active** runs one speed test, saves the result locally, then checks
+   sharing again and uploads eligible results. It normally uploads every
+   five minutes and after each test. Tests continue locally during a pause or
+   outage. Resuming sharing does not trigger another initial test.
+
+`scan-schedule.json` in the data directory holds only an identity fingerprint
+and the next test time. Before spending bandwidth the coordinator reserves a
+cooldown in case of interruption. After an attempt it draws a new interval
+of 36 minutes to 11 hours 24 minutes (six hours on average). On restart it
+resumes that schedule, not a catch-up queue. When upgrading from an older
+release or recovering a missing schedule, it checks local scan history after
+confirming sharing to avoid repeating a recent test. No schedule entry grants
+permission to upload. The plain command without arguments remains a manual
+speed test; it does not consult or advance the automatic schedule.
+
 ## Systemd installation
 
 `deploy/install.sh` uses `/usr/lib/big-apple-connect-box` as the single source
 of truth, links `/usr/bin/big-apple-connect-box`, `sysusers.d`, `tmpfiles.d`,
-`sysctl.d`, and the six systemd unit files to it, creates one account
-(`big-apple-connect-box`) that can't log in, and restarts the timers. When run
-from another directory (such as an unpacked release archive), it stages the
-files into `/usr/lib/big-apple-connect-box` first:
+`sysctl.d`, and the five systemd unit files to it, creates one account
+(`big-apple-connect-box`) that can't log in, and restarts the coordinator
+and timers. When run from another directory (such as an unpacked release
+archive), it stages the files into `/usr/lib/big-apple-connect-box` first:
 
 ```sh
 sudo sh install.sh
 ```
 
-- `big-apple-connect-box.timer` runs a speed test at random times, six hours
+- `big-apple-connect-box.timer` runs standalone speed tests at random times, six hours
   apart on average, as M-Lab asks of unattended clients. The test waits for
   the network and for the clock to be set.
 - `big-apple-connect-box-ping.timer` runs pings, DNS lookups and HTTPS checks
   every minute from 30 seconds after boot. It does not wait for a network
   connection or a synchronized clock.
-- `big-apple-connect-box-upload.timer` first runs 15 seconds after boot and
-  then every 5 minutes (up to 10 seconds of jitter, after network-online).
+- `big-apple-connect-box-upload.service` runs the managed coordinator.
   When sharing is enabled, it uploads only structured
   measurements (timestamps, numbers, booleans, ephemeral `boot_id`, build
   `version`, and closed enums) — omitting
@@ -96,11 +123,11 @@ Module (`big-apple-connect-box_<tag>_raspberrypi5.mender`):
   `big-apple-connect-box` binary and `deploy/` files directly into
   `/usr/lib/big-apple-connect-box`. The `ArtifactInstall_Leave_00_install`
   state script then runs `/usr/lib/big-apple-connect-box/install.sh` to wire
-  symlinks for `/usr/bin/big-apple-connect-box`, the six systemd
+  symlinks for `/usr/bin/big-apple-connect-box`, the five systemd
   units (`big-apple-connect-box.{service,timer}`,
   `big-apple-connect-box-ping.{service,timer}`, and
-  `big-apple-connect-box-upload.{service,timer}`), `sysusers.d`, `tmpfiles.d`,
-  and `sysctl.d`, prune any symlinks from removed units, and restart the timers.
+  `big-apple-connect-box-upload.service`), `sysusers.d`, `tmpfiles.d`,
+  and `sysctl.d`, prune any symlinks from removed units, and restart the coordinator and timers.
 - **Rollback:** if an upgrade rolls back, Mender restores the previous
   `/usr/lib/big-apple-connect-box` directory and the
   `ArtifactRollback_Leave_00_restore` state script re-runs
@@ -287,7 +314,7 @@ that haven't been upgraded.
 
 A nonempty unversioned (pre-v1) file isn't converted. To start a fresh month,
 stop the box timers and services, move the database and any matching `-wal`
-and `-shm` files to an archive outside the data directory, then restart the timers.
+and `-shm` files to an archive outside the data directory, then restart the coordinator and timers.
 Keep the archive for recovery; don't relabel it as v1. Unknown schema versions
 and unsupported migration journals also block writes. Use a compatible build
 rather than editing version markers.

@@ -20,6 +20,13 @@ remove_managed_link() {
 # pruned even if the previous installer does not prune removed units.
 # Regular files (e.g. a pre-existing manual installation) and /data are never
 # touched.
+# Even when the restored release has the same service name, its process
+# must not inherit the failed release's long-running coordinator.
+upload="$units/multi-user.target.wants/$name-upload.service"
+if [ "$(readlink "$upload" 2>/dev/null || true)" = "/usr/lib/$name/$name-upload.service" ]; then
+	systemctl stop "$name-upload.service" 2>/dev/null || true
+	rm -f "$upload"
+fi
 for link in "$units/$name"*.timer "$units/$name"*.service; do
 	[ -L "$link" ] || continue
 	target=$(readlink "$link" 2>/dev/null || true)

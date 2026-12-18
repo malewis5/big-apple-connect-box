@@ -121,6 +121,16 @@ for unit in "$dest/$name"*.service "$dest/$name"*.timer; do
 	ensure_link "/usr/lib/$name/$base" "$units/$base"
 	case "$base" in
 		*.timer)
+			# The flasher installs upload.json after this script. Never arm
+			# standalone tests in that gap, even if setup is interrupted.
+			if [ "$base" = "$name.timer" ] && [ "${1:-}" = --mender ]; then
+				systemctl stop "$base" 2>/dev/null || true
+				link="$units/timers.target.wants/$base"
+				if [ "$(readlink "$link" 2>/dev/null || true)" = "/usr/lib/$name/$base" ]; then
+					rm -f "$link"
+				fi
+				continue
+			fi
 			ensure_link "/usr/lib/$name/$base" "$units/timers.target.wants/$base"
 			active_timers="$active_timers $base"
 			;;
@@ -151,6 +161,11 @@ for link in "$units/timers.target.wants/$name"*.timer; do
 	esac
 done
 
+# One managed service owns both speed tests and uploads. Its condition skips
+# standalone installs. Provisioning starts it once upload.json is in place.
+install -d -m 755 "$units/multi-user.target.wants"
+ensure_link "/usr/lib/$name/$name-upload.service" "$units/multi-user.target.wants/$name-upload.service"
+
 # Hold time-sync.target until the clock has synced (speed tests wait for it; pings don't).
 ensure_link /usr/lib/systemd/system/systemd-time-wait-sync.service "$units/sysinit.target.wants/systemd-time-wait-sync.service"
 
@@ -158,6 +173,9 @@ systemd-sysusers "$root/usr/lib/sysusers.d/$name.conf"
 systemd-tmpfiles --create "$root/usr/lib/tmpfiles.d/$name.conf"
 "${_BAC_TEST_SYSTEMD_SYSCTL:-/usr/lib/systemd/systemd-sysctl}" "$root/usr/lib/sysctl.d/$name.conf"
 systemctl daemon-reload
+
+# Load the new binary on upgrades, not just the new unit definitions.
+systemctl restart "$name-upload.service"
 
 # Restart active timers so changed unit or timer files take effect immediately.
 if [ -n "$active_timers" ]; then
