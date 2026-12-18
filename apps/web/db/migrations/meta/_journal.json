@@ -15,6 +15,13 @@
       "when": 1797549223687,
       "tag": "0001_box_claims_and_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797564596581,
+      "tag": "0002_drop_legacy_view_tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -271,15 +271,8 @@ async function load(locale: string) {
       howTo: list("WhenToUse.howTo", (_, k) => t(k)),
     },
     boxPage: {
-      title: t("BoxPage.title"),
-      description: t("BoxPage.description"),
-      noscript: t("BoxPage.noscript"),
       checking: t("BoxPage.checking"),
       boxIdLabel: t("BoxPage.boxIdLabel"),
-      updated: (time: string) => t("BoxPage.updated", { time }),
-      privateLink: t("BoxPage.privateLink"),
-      refresh: t("BoxPage.refresh"),
-      refreshing: t("BoxPage.refreshing"),
       windowLabel: t("BoxPage.windowLabel"),
       windowError: t("BoxPage.windowError"),
       measurementsUnavailable: t("BoxPage.measurementsUnavailable"),
@@ -287,28 +280,11 @@ async function load(locale: string) {
       days14: t("BoxPage.days14"),
       days30: t("BoxPage.days30"),
       states: {
-        online: {
-          heading: t("BoxPage.states.online.heading"),
-        },
         waiting: {
-          heading: t("BoxPage.states.waiting.heading"),
           note: t("BoxPage.states.waiting.note"),
         },
         offline: {
-          heading: t("BoxPage.states.offline.heading"),
           note: t("BoxPage.states.offline.note"),
-        },
-        notFound: {
-          heading: t("BoxPage.states.notFound.heading"),
-          body: t("BoxPage.states.notFound.body"),
-        },
-        unavailable: {
-          heading: t("BoxPage.states.unavailable.heading"),
-          body: t("BoxPage.states.unavailable.body"),
-        },
-        deleted: {
-          heading: t("BoxPage.states.deleted.heading"),
-          body: t("BoxPage.states.deleted.body"),
         },
       },
       setup: {
@@ -342,7 +318,6 @@ async function load(locale: string) {
         downloadCsv: t("BoxPage.actions.downloadCsv"),
         csvContents: t("BoxPage.actions.csvContents"),
         print: t("BoxPage.actions.print"),
-        printWarning: t("BoxPage.actions.printWarning"),
       },
       outages: {
         title: t("BoxPage.outages.title"),
@@ -363,19 +338,6 @@ async function load(locale: string) {
         download: t("BoxPage.scans.download"),
         upload: t("BoxPage.scans.upload"),
         failed: t("BoxPage.scans.failed"),
-      },
-      privacy: {
-        deleteButton: t("BoxPage.privacy.deleteButton"),
-        confirmTitle: t("BoxPage.privacy.confirmTitle"),
-        confirmPrompt: t("BoxPage.privacy.confirmPrompt"),
-        confirmButton: t("BoxPage.privacy.confirmButton"),
-        cancelButton: t("BoxPage.privacy.cancelButton"),
-        deleting: t("BoxPage.privacy.deleting"),
-        deleteError: t("BoxPage.privacy.deleteError"),
-      },
-      help: {
-        linkLabel: t("BoxPage.help.linkLabel"),
-        href: `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Big Apple Connect Box help")}`,
       },
     },
     pages: INFO_PAGES.map(infoPage),

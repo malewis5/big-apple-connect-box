@@ -131,9 +131,6 @@ it("ignores a foreign claim ID, reads only the owner's selected report, and keep
   assert.ok(screen.getByText(bp.states.offline.note));
   assert.ok(screen.getByText(bp.metrics.download));
   assert.ok(screen.getByText(d.printWarning));
-  assert.equal(screen.queryByText(bp.privateLink), null);
-  assert.equal(screen.queryByText(bp.privacy.deleteButton), null);
-  assert.equal(document.querySelector('a[href^="/b/"]'), null);
 });
 
 it("reuses the report range control with the owner endpoint only", async () => {

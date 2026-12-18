@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { migrateDatabase } from "../../db/migrate.ts";
 import { createAuth } from "../auth/create.ts";
 import { temporaryPostgres } from "../db/test-postgres.ts";
-import { handleUploadPolicy, handleDeleteBoxView, handleIngest, handleProvisionBox } from "../measurements/handlers.ts";
+import { handleUploadPolicy, handleIngest, handleProvisionBox } from "../measurements/handlers.ts";
 import { hashToken } from "../measurements/model.ts";
 import { PostgresMeasurementsStore } from "../measurements/postgres-store.ts";
 import { round, scan } from "../measurements/wire-fixture.ts";
@@ -52,7 +52,7 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const { key, ingest, id, payload, register } = await provision();
     assert.equal((await register()).status, 201);
     assert.equal((await handleProvisionBox(req(ctx.provisionApiKey, { ...payload, box_id: randomUUID() }), ctx)).status, 409);
-    assert.equal((await handleProvisionBox(req(ctx.provisionApiKey, { ...payload, view_token_hash: hashToken("legacy") }), ctx)).status, 400);
+    assert.equal((await handleProvisionBox(req(ctx.provisionApiKey, { ...payload, unexpected: hashToken("legacy") }), ctx)).status, 400);
     assert.equal((await handleUploadPolicy(req("unknown"), ctx)).status, 401);
     const policy = await handleUploadPolicy(req(ingest), ctx);
     assert.equal(policy.headers.get("cache-control"), "no-store");
@@ -78,9 +78,6 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     assert.equal(report?.reachability.total_rounds, 1);
     assert.equal((await store.listOwnedBoxes(owner.id))[0].has_measurements, true);
     assert.equal(await store.getOwnedBoxReport(other.id, id, 7), null);
-    assert.equal(await store.getBoxViewByTokenHash(hashToken(key), 7), null);
-    assert.equal((await handleDeleteBoxView(formatClaimKey(key) + "xxx", ctx)).status, 404);
-    assert.equal(await store.deleteBoxByViewTokenHash(hashToken(key)), false);
     assert.equal((await signedIn(key, owner)).status, "owned");
     assert.equal((await signedIn(key, other)).status, "taken");
     const second = await provision();
@@ -136,21 +133,6 @@ describe("Box claims on disposable PostgreSQL", { skip: !url }, () => {
     const counts = await pool.query(`SELECT (SELECT count(*)::int FROM rounds WHERE box_id=$1) AS rounds,
       (SELECT count(*)::int FROM scans WHERE box_id=$1) AS scans`, [id]);
     assert.deepEqual(counts.rows, [{ rounds: 1, scans: 1 }]);
-  });
-
-  it("keeps old reports readable and deletable without authorizing new data or claims", async () => {
-    const id = randomUUID(), ingest = randomUUID(), view = randomUUID();
-    const tokenHash = hashToken(ingest);
-    await store.provisionBox({
-      box_id: id, ingest_token_hash: tokenHash, view_token_hash: hashToken(view), development: null, isp: null,
-    });
-    assert.deepEqual(await (await handleUploadPolicy(req(ingest), ctx)).json(), { upload_since: null });
-    assert.equal((await handleIngest(req(ingest, { schema: 1, app_version: "old" }), ctx)).status, 403);
-    assert.equal(await store.ingestByTokenHash(tokenHash, { schema: 1, app_version: "old", rounds: [], scans: [] }), null);
-    assert.equal((await signedIn(view, await makeAccount())).status, "invalid");
-    assert.equal((await store.getBoxViewByTokenHash(hashToken(view), 7))?.box_id, id);
-    assert.equal(await store.deleteBoxByViewTokenHash(hashToken(view)), true);
-    assert.equal(await store.getBoxViewByTokenHash(hashToken(view), 7), null);
   });
 
   it("signs in on another device without assigning a box or enabling uploads", async () => {

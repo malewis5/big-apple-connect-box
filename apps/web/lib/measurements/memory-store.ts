@@ -1,10 +1,7 @@
 import {
-  deriveBoxStatus,
   summarizeReachability,
   type BoxMeasurements,
-  type BoxMeta,
   type BoxRecord,
-  type BoxViewData,
   type RoundRecord,
   type ScanUpload,
   type IngestBatch,
@@ -55,7 +52,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export class MemoryMeasurementsStore implements MeasurementsStore {
   private readonly boxes = new Map<string, StoredBox>();
   private readonly byIngestHash = new Map<string, string>();
-  private readonly byViewHash = new Map<string, string>();
 
   async provisionBox(
     input: ProvisionBoxInput,
@@ -74,14 +70,10 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     if (this.byIngestHash.has(input.ingest_token_hash)) {
       throw new ConflictError("ingest_token_hash is already registered");
     }
-    if (input.view_token_hash && this.byViewHash.has(input.view_token_hash)) {
-      throw new ConflictError("view_token_hash is already registered");
-    }
 
     const record: BoxRecord = {
       box_id: input.box_id,
       ingest_token_hash: input.ingest_token_hash,
-      view_token_hash: input.view_token_hash,
       claim_key_hash: input.claim_key_hash,
       development: input.development,
       isp: input.isp,
@@ -97,7 +89,6 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
       rounds: new Map(),
     });
     this.byIngestHash.set(input.ingest_token_hash, input.box_id);
-    if (input.view_token_hash) this.byViewHash.set(input.view_token_hash, input.box_id);
 
     return { ...record };
   }
@@ -105,7 +96,7 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
   // The in-memory test store has no auth database. Simulate a verified claim.
   claim(boxId: string, since: Date) {
     const box = this.boxes.get(boxId);
-    if (!box?.record.claim_key_hash || box.record.view_token_hash) throw new Error("Not claimable");
+    if (!box?.record.claim_key_hash) throw new Error("Not claimable");
     box.uploadSince = since.toISOString();
   }
 
@@ -125,9 +116,9 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
     return this.write(entry, batch, now);
   }
 
-  async seedReport(boxId: string, viewHash: string, batch: IngestBatch, now: Date) {
+  async seedReport(boxId: string, batch: IngestBatch, now: Date) {
     const entry = this.boxes.get(boxId);
-    if (!entry || entry.record.view_token_hash !== viewHash) throw new Error("Missing synthetic report");
+    if (!entry) throw new Error("Missing synthetic report");
     return this.write(entry, batch, now);
   }
 
@@ -144,25 +135,6 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
         rounds: insert(batch.rounds, entry.rounds),
         scans: insert(batch.scans, entry.scans),
       },
-    };
-  }
-
-  async getBoxMetaByTokenHash(
-    viewTokenHash: string,
-    now: Date = new Date(),
-  ): Promise<BoxMeta | null> {
-    const boxId = this.byViewHash.get(viewTokenHash);
-    if (!boxId) return null;
-    const entry = this.boxes.get(boxId);
-    if (!entry) return null;
-
-    return {
-      box_id: entry.record.box_id,
-      status: deriveBoxStatus(entry.record.last_seen_at, now),
-      development: entry.record.development,
-      isp: entry.record.isp,
-      app_version: entry.record.app_version,
-      last_seen_at: entry.record.last_seen_at,
     };
   }
 
@@ -199,28 +171,5 @@ export class MemoryMeasurementsStore implements MeasurementsStore {
         now.getTime(),
       ),
     };
-  }
-
-  async getBoxViewByTokenHash(
-    viewTokenHash: string,
-    days: number,
-    now: Date = new Date(),
-  ): Promise<BoxViewData | null> {
-    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
-    if (!meta) return null;
-    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
-    return { ...meta, ...measurements };
-  }
-
-  async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
-    const boxId = this.byViewHash.get(viewTokenHash);
-    if (!boxId) return false;
-    const entry = this.boxes.get(boxId);
-    if (!entry) return false;
-
-    this.boxes.delete(boxId);
-    this.byIngestHash.delete(entry.record.ingest_token_hash);
-    this.byViewHash.delete(viewTokenHash);
-    return true;
   }
 }

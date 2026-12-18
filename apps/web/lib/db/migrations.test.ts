@@ -72,7 +72,7 @@ if (bin) {
     const before = await pool.query("SELECT id FROM rounds ORDER BY id");
     const journal = await pool.query("SELECT * FROM public.__drizzle_migrations");
     assert.ok(journal.rowCount);
-    await pool.query(`INSERT INTO boxes (box_id, ingest_token_hash, view_token_hash)
+    await pool.query(`INSERT INTO boxes (box_id, ingest_token_hash, claim_key_hash)
                       VALUES ('other', repeat('a',64), repeat('b',64))`);
     await pool.query(`UPDATE rounds SET at = at - interval '2 months';
                       UPDATE scans SET started_at = started_at - interval '2 months',
@@ -83,9 +83,25 @@ if (bin) {
     assert.equal((await pool.query("SELECT id FROM scans WHERE started_at > now() - interval '7 days'")).rowCount, 30);
     assert.deepEqual((await pool.query("SELECT id FROM rounds ORDER BY id")).rows, before.rows);
     assert.deepEqual((await pool.query("SELECT * FROM public.__drizzle_migrations")).rows, journal.rows);
+
+    // Claiming a demo box must not break later preview builds.
+    const { rows: [owner] } = await pool.query(
+      `INSERT INTO auth_user (name, email, "emailVerified")
+       VALUES ('Demo', 'demo@example.com', true) RETURNING id`,
+    );
+    await pool.query(
+      `UPDATE boxes SET owner_id = $1, claimed_at = now(), upload_since = now()
+        WHERE box_id = 'bac_demo_online'`,
+      [owner.id],
+    );
+    await seed();
+    assert.equal(
+      (await pool.query("SELECT owner_id FROM boxes WHERE box_id = 'bac_demo_online'")).rows[0].owner_id,
+      owner.id,
+    );
   });
 
-  it("Drizzle Kit adopts pre-HTTPS data and shares its journal with the ORM", async (t) => {
+  it("Drizzle Kit adopts pre-HTTPS data, removes legacy boxes and shares its journal with the ORM", async (t) => {
     const url = temporaryPostgres(bin);
     const pool = new Pool({ connectionString: url });
     t.after(() => pool.end());
@@ -99,14 +115,18 @@ if (bin) {
                           duration_us, probe_count, probe_interval_us, probe_timeout_us)
         VALUES ('test', gen_random_uuid(), 1, now(), true, 'dev', 2, 5, 3, 4);
     `);
-    const before = await pool.query("SELECT id, boot_id FROM rounds");
     const result = runKit(url);
     assert.equal(result.status, 0, result.stderr);
     const history = await pool.query("SELECT * FROM public.__drizzle_migrations");
     assert.ok(history.rows.length > 0);
     await migrateDatabase(pool);
     assert.deepEqual((await pool.query("SELECT * FROM public.__drizzle_migrations")).rows, history.rows);
-    assert.deepEqual((await pool.query("SELECT id, boot_id FROM rounds")).rows, before.rows);
+    assert.equal((await pool.query("SELECT * FROM boxes")).rowCount, 0);
+    assert.equal((await pool.query("SELECT * FROM rounds")).rowCount, 0);
+    assert.equal((await pool.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'boxes' AND column_name = 'view_token_hash'`
+    )).rowCount, 0);
     assert.equal((await pool.query("SELECT email FROM auth_user")).rows[0].email, "proof@example.com");
     for (const table of ["https_checks", "auth_rate_limit"]) {
       assert.equal((await pool.query(`SELECT * FROM ${table}`)).rowCount, 0);

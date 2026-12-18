@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { boxes } from "../../db/schema/measurements.ts";
 import { Pool, type PoolClient } from "pg";
@@ -6,7 +6,6 @@ import {
   deriveBoxStatus,
   summarizeReachability,
   type BoxMeasurements,
-  type BoxMeta,
   type OwnedBox,
   type BoxRecord,
   type BoxViewData,
@@ -73,7 +72,12 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     }
     if (!row) throw new ConflictError("Registration conflict");
     return {
-      ...row,
+      box_id: row.box_id,
+      ingest_token_hash: row.ingest_token_hash,
+      claim_key_hash: row.claim_key_hash,
+      development: row.development,
+      isp: row.isp,
+      app_version: row.app_version,
       created_at: toIso(row.created_at),
       last_seen_at: toOptIso(row.last_seen_at),
     };
@@ -176,33 +180,6 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     }
   }
 
-  async getBoxMetaByTokenHash(
-    viewTokenHash: string,
-    now?: Date,
-  ): Promise<BoxMeta | null> {
-    const [box] = await this.db
-      .select({
-        box_id: boxes.box_id,
-        development: boxes.development,
-        isp: boxes.isp,
-        app_version: boxes.app_version,
-        last_seen_at: boxes.last_seen_at,
-        server_now: sql`now()`.mapWith(boxes.created_at),
-      })
-      .from(boxes)
-      .where(eq(boxes.view_token_hash, viewTokenHash));
-    if (!box) return null;
-    const lastSeenAt = toOptIso(box.last_seen_at);
-    return {
-      box_id: box.box_id,
-      status: deriveBoxStatus(lastSeenAt, now ?? box.server_now),
-      development: box.development,
-      isp: box.isp,
-      app_version: box.app_version,
-      last_seen_at: lastSeenAt,
-    };
-  }
-
   async getBoxMeasurements(
     boxId: string,
     days: number,
@@ -219,7 +196,7 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
       const cutoffMs = until.getTime() - days * DAY_MS;
       const window = [boxId, new Date(cutoffMs).toISOString(), until.toISOString(), ownerId ?? null];
       // Recheck ownership inside each read, even if an ID was re-provisioned
-      // after its metadata was authorized. Null is for old QR reports only.
+      // after its metadata was authorized. Null reads an unowned box for fixtures.
       const visible = `EXISTS (SELECT 1 FROM boxes b WHERE b.box_id=$1
                                 AND b.owner_id IS NOT DISTINCT FROM $4::uuid)`;
 
@@ -305,25 +282,6 @@ export class PostgresMeasurementsStore implements MeasurementsStore {
     } finally {
       client.release();
     }
-  }
-
-  async getBoxViewByTokenHash(
-    viewTokenHash: string,
-    days: number,
-    now?: Date,
-  ): Promise<BoxViewData | null> {
-    const meta = await this.getBoxMetaByTokenHash(viewTokenHash, now);
-    if (!meta) return null;
-    const measurements = await this.getBoxMeasurements(meta.box_id, days, now);
-    return { ...meta, ...measurements };
-  }
-
-  async deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean> {
-    const rows = await this.db
-      .delete(boxes)
-      .where(eq(boxes.view_token_hash, viewTokenHash))
-      .returning({ id: boxes.box_id });
-    return rows.length > 0;
   }
 }
 

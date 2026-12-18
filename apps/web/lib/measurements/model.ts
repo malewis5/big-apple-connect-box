@@ -16,7 +16,6 @@ export type RoundState =
 export interface BoxRecord {
   box_id: string;
   ingest_token_hash: string;
-  view_token_hash: string | null;
   claim_key_hash?: string | null;
   development: string | null;
   isp: string | null;
@@ -28,7 +27,6 @@ export interface BoxRecord {
 export interface ProvisionBoxInput {
   box_id: string;
   ingest_token_hash: string;
-  view_token_hash: string | null;
   claim_key_hash?: string | null;
   development: string | null;
   isp: string | null;

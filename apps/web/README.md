@@ -28,7 +28,7 @@ folders in parentheses do not appear in URLs:
 - `(marketing)` wraps the homepage, information pages and newsletter confirmation
   in the public banner, navigation and footer. The navigation never shows Sign in or
   Dashboard, even for signed-in visitors.
-- `(dashboard)` contains `/claim`, `/sign-in` and `/dashboard`. The server checks the signed-in account before listing or reading its boxes. Older private reports at `/b/` remain separate.
+- `(dashboard)` contains `/claim`, `/sign-in` and `/dashboard`. The server checks the signed-in account before listing or reading its boxes.
 
 ## Provision and claim a box
 
@@ -39,7 +39,7 @@ For managed Pis, use the [build with upload permission checks](../box/README.md#
 1. Choose a fresh Claim Key in your flasher or let the CLI generate it. Preparation runs offline and writes a private `provisioned/<box_id>/` directory. Never include the Claim Key, `label.svg` or `registration.json` on the Pi.
 2. Flash the card and install only `upload.json` at `/data/big-apple-connect-box/upload.json` (owner `big-apple-connect-box`, mode `0600`). Verify the flash and eject the card.
 3. Register the prepared identity. For API registration, set `PROVISION_API_KEY` in the operator’s environment. Without `--api-url`, the CLI uses `DATABASE_URL` directly. On an uncertain response, retry registration with the same directory, not a new key.
-4. Print `label.svg` and pack it privately with the matching box. The QR opens `/claim`, not a private report. Keep the printed key and provisioning files out of Git and support logs.
+4. Print `label.svg` and pack it privately with the matching box. The QR opens `/claim`. Keep the printed key and provisioning files out of Git and support logs.
 
 For a custom flasher, run the first command before flashing and the second only from the success handler. Set `prepared_dir` to the absolute directory printed by the first command:
 
@@ -61,7 +61,7 @@ A single database update assigns the first verified owner and sets `upload_since
 
 ### Rollout and existing boxes
 
-Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. Old links can still read and delete their existing data, but can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
+Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. The migration deletes legacy QR-only rows and their stored measurements, and old QR-only registrations can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
 
 Verify the [upload policy endpoint](db/API.md#post-apiv1upload-policy) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
 
@@ -128,15 +128,10 @@ this **preview** database. A PostgreSQL session lock on `DATABASE_URL_UNPOOLED`
 serializes setup across branches, but incompatible schema changes on different
 PRs can still conflict. Don't run the local reset command against this database.
 
-Open these paths on a new preview to try synthetic data:
-
-- `/b/demo_online_view_token_01` — recent measurements and simulated interruptions
-- `/b/demo_offline_view_token_01` — last upload four hours before the build
-- `/b/demo_waiting_view_token_01` — provisioned without measurements
-
-Each build refreshes the sample times without deleting boxes. Status ages normally
-after the build. Changing Vercel variables requires a fresh deployment; old URLs
-keep their original bindings.
+Each build refreshes the sample times without deleting boxes. Locally,
+`pnpm --filter web db:seed` prints Claim Keys for the synthetic boxes so you can
+claim them at `/claim`. Changing Vercel variables requires a fresh deployment;
+old URLs keep their original bindings.
 
 ## Account sign-in
 

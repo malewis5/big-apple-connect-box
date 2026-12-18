@@ -475,7 +475,7 @@
           "title": "Who can see and delete your report",
           "paragraphs": {
             "p1": "For new boxes, the setup QR code opens the claim page. Keep the printed Claim Key private. Once claimed, only the linked account can open the report on the website. Check downloaded files for identifying details before sharing.",
-            "p2": "Older boxes with private report links work differently. Anyone with that link can view and delete the saved results. Keep the link private. For help removing account-linked results, contact the project maintainer without including your key.",
+            "p2": "Older boxes that used private report links no longer show a report on this website. Contact the project maintainer for help with account-linked results without including your key.",
             "p3": "Deletion doesn’t stop tests or erase files on the box, public M-Lab results, device management records or copies others saved. Unplug the box to stop testing."
           }
         },
@@ -525,15 +525,8 @@
     }
   },
   "BoxPage": {
-    "title": "Your internet report",
-    "description": "Speed tests and connection checks from your Big Apple Connect Box.",
-    "noscript": "This page uses JavaScript to load your results. Please enable JavaScript and reload to see your report.",
     "checking": "Checking…",
     "boxIdLabel": "Box ID",
-    "updated": "Last check-in: {time} (New York time)",
-    "privateLink": "Anyone with this link or your QR code can view and delete your results. Share downloaded results instead, after checking for details that could identify you.",
-    "refresh": "Refresh",
-    "refreshing": "Checking…",
     "windowLabel": "Time range",
     "windowError": "Could not load that range. Try again.",
     "measurementsUnavailable": "Could not load measurements right now.",
@@ -541,28 +534,11 @@
     "days14": "14 days",
     "days30": "30 days",
     "states": {
-      "online": {
-        "heading": "Recent check-in"
-      },
       "waiting": {
-        "heading": "Waiting for your box",
         "note": "Speed tests can take longer to appear than the first check-in."
       },
       "offline": {
-        "heading": "No recent check-in",
         "note": "Your box hasn’t checked in for over 15 minutes. That doesn’t mean your internet is down. Check the power and router cable."
-      },
-      "notFound": {
-        "heading": "Box not found",
-        "body": "Try scanning the QR code again."
-      },
-      "unavailable": {
-        "heading": "Try again in a minute",
-        "body": "We could not load your box right now."
-      },
-      "deleted": {
-        "heading": "Project records deleted",
-        "body": "This link no longer works. Deleting the records didn’t erase data on the box or at M-Lab. Unplug the box to stop checks."
       }
     },
     "setup": {
@@ -593,8 +569,7 @@
     "actions": {
       "downloadCsv": "Download results (CSV)",
       "csvContents": "The CSV lists your box ID, test times and speeds, plus your development and provider if known. Rows marked “outage” include router issues and missed checks.",
-      "print": "Print",
-      "printWarning": "Browser headers and footers can show your private link. Turn them off in print settings. Check the print or PDF preview for the link before sharing."
+      "print": "Print"
     },
     "outages": {
       "title": "Failed and missed checks",
@@ -615,18 +590,6 @@
       "download": "Download",
       "upload": "Upload",
       "failed": "Failed"
-    },
-    "privacy": {
-      "deleteButton": "Delete project records",
-      "confirmTitle": "Delete this box’s records?",
-      "confirmPrompt": "This removes this box’s records from the project database and disables the link and QR code. It won’t stop checks or erase data on the box or at M-Lab.",
-      "confirmButton": "Delete",
-      "cancelButton": "Cancel",
-      "deleting": "Deleting…",
-      "deleteError": "Could not delete. Try again."
-    },
-    "help": {
-      "linkLabel": "Need help?"
     }
   }
 }

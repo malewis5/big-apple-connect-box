@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hashToken } from "./model.ts";
 import {
-  isValidViewToken,
   MAX_LINK_SPEED_MBPS,
   MAX_SCANS_PER_BATCH,
   parseDaysParam,
@@ -23,7 +22,7 @@ describe("parseProvisionBox", () => {
   };
 
   it("accepts valid box provisioning payload", () => {
-    assert.deepEqual(parseProvisionBox(valid), { ...valid, view_token_hash: null });
+    assert.deepEqual(parseProvisionBox(valid), valid);
     assert.throws(() => parseProvisionBox({ ...valid, view_token_hash: hashToken("old") }), ValidationError);
     assert.throws(() => parseProvisionBox({ ...valid, claim_key_hash: undefined }), ValidationError);
   });
@@ -226,7 +225,7 @@ describe("parseIngestBatch", () => {
   });
 });
 
-describe("parseDaysParam & isValidViewToken", () => {
+describe("parseDaysParam", () => {
   it("defaults days to 7 and enforces 1..30 bounds", () => {
     assert.equal(parseDaysParam(null), 7);
     assert.equal(parseDaysParam(""), 7);
@@ -236,11 +235,5 @@ describe("parseDaysParam & isValidViewToken", () => {
     assert.throws(() => parseDaysParam("31"), ValidationError);
     assert.throws(() => parseDaysParam("7.5"), ValidationError);
     assert.throws(() => parseDaysParam("abc"), ValidationError);
-  });
-
-  it("validates view tokens", () => {
-    assert.equal(isValidViewToken("AbCdEf0123456789-_xy"), true);
-    assert.equal(isValidViewToken("short"), false);
-    assert.equal(isValidViewToken("bad token with spaces!!"), false);
   });
 });

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  handleDeleteBoxView,
-  handleGetBoxView,
   handleIngest,
   handleProvisionBox,
 } from "./handlers.ts";
@@ -30,9 +28,8 @@ function jsonReq(
 describe("Measurements HTTP handlers", () => {
   const PROVISION_KEY = "test-provision-secret";
   const INGEST_TOKEN = "ingest_secret_token_value_1234";
-  const VIEW_TOKEN = "view_secret_token_value_1234";
 
-  it("handles full provision -> ingest -> view -> delete lifecycle with strict headers", async () => {
+  it("handles provision and authenticated ingest with strict headers", async () => {
     const store = new MemoryMeasurementsStore();
     const now = () => new Date("2026-12-10T15:00:00.000Z");
     const ctx = { store, provisionApiKey: PROVISION_KEY, now };
@@ -46,10 +43,10 @@ describe("Measurements HTTP handlers", () => {
     assert.equal(unauth.headers.get("www-authenticate"), "Bearer");
     assert.equal(unauth.headers.get("cache-control"), "no-store");
 
-    // Use a claimed identity for uploads. Legacy QR reports are separate.
+    // Use a claimed identity for uploads.
     await store.provisionBox({
       box_id: "bac_7k4m9p2x", ingest_token_hash: hashToken(INGEST_TOKEN),
-      view_token_hash: null, claim_key_hash: hashToken("test-key"), development: null, isp: null,
+      claim_key_hash: hashToken("test-key"), development: null, isp: null,
     }, now());
     store.claim("bac_7k4m9p2x", new Date(0));
 
@@ -137,50 +134,6 @@ describe("Measurements HTTP handlers", () => {
         accepted: { rounds: count, scans: count },
       });
     }
-
-    const viewHash = hashToken(VIEW_TOKEN);
-    await store.provisionBox({
-      box_id: "bac_report", ingest_token_hash: hashToken("report-ingest"),
-      view_token_hash: viewHash, development: "Queensbridge Houses", isp: "optimum",
-    });
-    await store.seedReport("bac_report", viewHash, { schema: 1, app_version: "dev", rounds: [round], scans: [scan] }, now());
-    // 8. Resident view -> 200 with no-store
-    const view = await handleGetBoxView(
-      new Request(`http://localhost/api/v1/boxes/${VIEW_TOKEN}?days=14`),
-      VIEW_TOKEN,
-      ctx,
-    );
-    assert.equal(view.status, 200);
-    assert.equal(view.headers.get("cache-control"), "no-store");
-    const viewBody = await view.json();
-    assert.equal(viewBody.status, "online");
-    assert.equal(viewBody.window_days, 14);
-    assert.equal(viewBody.reachability.total_rounds, 1);
-    assert.equal(viewBody.scans.length, 1);
-    assert.equal("network" in viewBody.scans[0], false);
-    assert.equal(viewBody.development, "Queensbridge Houses");
-
-    // 9. Invalid days query -> 400
-    const badDays = await handleGetBoxView(
-      new Request(`http://localhost/api/v1/boxes/${VIEW_TOKEN}?days=999`),
-      VIEW_TOKEN,
-      ctx,
-    );
-    assert.equal(badDays.status, 400);
-
-    // 10. Unknown view token -> 404
-    const missing = await handleGetBoxView(
-      new Request("http://localhost/api/v1/boxes/unknown_view_token_123456"),
-      "unknown_view_token_123456",
-      ctx,
-    );
-    assert.equal(missing.status, 404);
-
-    // 11. Delete box -> 204, then 404
-    const del1 = await handleDeleteBoxView(VIEW_TOKEN, ctx);
-    assert.equal(del1.status, 204);
-    const del2 = await handleDeleteBoxView(VIEW_TOKEN, ctx);
-    assert.equal(del2.status, 404);
   });
 
   it("rejects oversized request bodies with 413 and malformed JSON with 400 for authenticated boxes", async () => {
@@ -188,7 +141,7 @@ describe("Measurements HTTP handlers", () => {
     await store.provisionBox({
       box_id: "bac_size_test",
       ingest_token_hash: hashToken(INGEST_TOKEN),
-      view_token_hash: null, claim_key_hash: hashToken("test-key"),
+      claim_key_hash: hashToken("test-key"),
       development: null,
       isp: null,
     });
@@ -219,9 +172,8 @@ describe("Measurements HTTP handlers", () => {
   });
 
   it("returns 503 when database or provision key is not configured", async () => {
-    const resNoDb = await handleGetBoxView(
-      new Request("http://localhost/api/v1/boxes/valid_token_length_12345"),
-      "valid_token_length_12345",
+    const resNoDb = await handleIngest(
+      new Request("http://localhost/api/v1/ingest", { method: "POST" }),
       { store: null },
     );
     assert.equal(resNoDb.status, 503);

@@ -27,7 +27,6 @@ if (bin) {
       await store.provisionBox({
         box_id: "synthetic",
         ingest_token_hash: ingest,
-        view_token_hash: null,
         claim_key_hash: hashToken("synthetic-key"),
         isp: null,
         development: null,
