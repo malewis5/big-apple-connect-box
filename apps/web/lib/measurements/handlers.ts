@@ -5,9 +5,7 @@ import {
 } from "./model.ts";
 import { ConflictError, type MeasurementsStore } from "./store.ts";
 import {
-  isValidViewToken,
   MAX_BODY_BYTES,
-  parseDaysParam,
   parseIngestBatch,
   parseProvisionBox,
   ValidationError,
@@ -231,73 +229,6 @@ export async function handleIngest(
     return jsonResponse(result, 200);
   } catch {
     console.error("handleIngest write error");
-    return errorResponse("Internal server error", 500);
-  }
-}
-
-export async function handleGetBoxView(
-  request: Request,
-  viewToken: string,
-  ctx: HandlerContext,
-): Promise<Response> {
-  if (!ctx.store) {
-    return errorResponse("Measurements database is not configured", 503);
-  }
-
-  if (!isValidViewToken(viewToken)) {
-    return errorResponse("Box not found", 404);
-  }
-
-  let days: number;
-  try {
-    const url = new URL(request.url);
-    days = parseDaysParam(url.searchParams.get("days"));
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      return errorResponse(err.message, 400);
-    }
-    console.error("handleGetBoxView parse error:", err);
-    return errorResponse("Internal server error", 500);
-  }
-
-  try {
-    const data = await ctx.store.getBoxViewByTokenHash(
-      hashToken(viewToken),
-      days,
-      ctx.now?.(),
-    );
-    if (!data) {
-      return errorResponse("Box not found", 404);
-    }
-    return jsonResponse(data, 200);
-  } catch {
-    console.error("handleGetBoxView error");
-    return errorResponse("Internal server error", 500);
-  }
-}
-
-export async function handleDeleteBoxView(
-  viewToken: string,
-  ctx: HandlerContext,
-): Promise<Response> {
-  if (!ctx.store) {
-    return errorResponse("Measurements database is not configured", 503);
-  }
-
-  if (!isValidViewToken(viewToken)) {
-    return errorResponse("Box not found", 404);
-  }
-
-  try {
-    const deleted = await ctx.store.deleteBoxByViewTokenHash(
-      hashToken(viewToken),
-    );
-    if (!deleted) {
-      return errorResponse("Box not found", 404);
-    }
-    return new Response(null, { status: 204, headers: NO_STORE_HEADERS });
-  } catch {
-    console.error("handleDeleteBoxView error");
     return errorResponse("Internal server error", 500);
   }
 }

@@ -1,8 +1,6 @@
 import type {
   BoxMeasurements,
-  BoxMeta,
   BoxRecord,
-  BoxViewData,
   IngestBatch,
   IngestResult,
   ProvisionBoxInput,
@@ -26,19 +24,9 @@ export interface MeasurementsStore {
     batch: IngestBatch,
     now?: Date,
   ): Promise<IngestResult | null>;
-  getBoxMetaByTokenHash(
-    viewTokenHash: string,
-    now?: Date,
-  ): Promise<BoxMeta | null>;
   getBoxMeasurements(
     boxId: string,
     days: number,
     now?: Date,
   ): Promise<BoxMeasurements>;
-  getBoxViewByTokenHash(
-    viewTokenHash: string,
-    days: number,
-    now?: Date,
-  ): Promise<BoxViewData | null>;
-  deleteBoxByViewTokenHash(viewTokenHash: string): Promise<boolean>;
 }

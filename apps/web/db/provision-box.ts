@@ -98,11 +98,10 @@ async function readClaimKey(): Promise<string> {
   return input.replace(/\r?\n$/, "");
 }
 
-// The store represents an unused legacy credential as null. Don't serialize
-// that field (or any unknown fields from a saved file) on disk or over HTTP.
+// Don't serialize unknown fields from a saved file on disk or over HTTP.
 function registrationPayload(input: ProvisionBoxInput) {
   const { box_id, ingest_token_hash, claim_key_hash, development, isp } = input;
-  if (!claim_key_hash || input.view_token_hash !== null) {
+  if (!claim_key_hash) {
     throw new CliError("Expected a claimable box registration");
   }
   return { box_id, ingest_token_hash, claim_key_hash, development, isp };

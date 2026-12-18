@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { normalizeClaimKey } from "../lib/claims/key.ts";
 import {
   hashToken,
   type IngestBatch,
@@ -15,7 +16,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 interface DemoBoxSpec {
   box_id: string;
   ingest_token: string;
-  view_token: string;
+  claim_key: string;
   development: string;
   isp: string;
 }
@@ -24,21 +25,21 @@ const DEMO_BOXES: DemoBoxSpec[] = [
   {
     box_id: "bac_demo_online",
     ingest_token: "demo_online_ingest_token_01",
-    view_token: "demo_online_view_token_01",
+    claim_key: "2345-6789-ABCD",
     development: "Queensbridge Houses",
     isp: "optimum",
   },
   {
     box_id: "bac_demo_offline",
     ingest_token: "demo_offline_ingest_token_01",
-    view_token: "demo_offline_view_token_01",
+    claim_key: "EFGH-JKMN-PQRS",
     development: "Red Hook Houses",
     isp: "spectrum",
   },
   {
     box_id: "bac_demo_waiting",
     ingest_token: "demo_waiting_ingest_token_01",
-    view_token: "demo_waiting_view_token_01",
+    claim_key: "TUVW-XYZ2-3456",
     development: "Marcy Houses",
     isp: "optimum",
   },
@@ -253,12 +254,15 @@ async function main() {
 
     const now = new Date();
     for (const spec of DEMO_BOXES) {
+      const claimKey = normalizeClaimKey(spec.claim_key);
+      if (!claimKey) throw new Error(`Invalid demo Claim Key for ${spec.box_id}`);
+      const claimKeyHash = hashToken(claimKey);
       // Leave unrelated rows alone. A mismatched ID or token must still fail
       // provisioning, not redirect our synthetic uploads to a different box.
       if (preview) {
         const existing = await pool.query(
-          `SELECT 1 FROM boxes WHERE box_id = $1 AND ingest_token_hash = $2 AND view_token_hash = $3`,
-          [spec.box_id, hashToken(spec.ingest_token), hashToken(spec.view_token)],
+          `SELECT 1 FROM boxes WHERE box_id = $1 AND ingest_token_hash = $2 AND claim_key_hash = $3`,
+          [spec.box_id, hashToken(spec.ingest_token), claimKeyHash],
         );
         if (existing.rowCount) continue;
       }
@@ -266,7 +270,7 @@ async function main() {
         {
           box_id: spec.box_id,
           ingest_token_hash: hashToken(spec.ingest_token),
-          view_token_hash: hashToken(spec.view_token),
+          claim_key_hash: claimKeyHash,
           development: spec.development,
           isp: spec.isp,
         },
@@ -275,7 +279,7 @@ async function main() {
     }
 
     async function upload(spec: DemoBoxSpec, batch: IngestBatch, lastSeen: Date) {
-      const result = await seedReport(pool, spec.box_id, hashToken(spec.view_token), batch, lastSeen);
+      const result = await seedReport(pool, spec.box_id, batch, lastSeen);
       if (result?.box_id !== spec.box_id) throw new Error("Demo ingest failed");
       // Ingest deduplicates by boot and uptime. Keep those exact samples inside
       // the dashboard window on later builds, without deleting or accumulating rows.
@@ -309,11 +313,9 @@ async function main() {
     console.log("  bac_demo_offline:", offline);
     console.log("  bac_demo_waiting: waiting (0 rows)");
     console.log("");
-    console.log("Local API URLs (with pnpm dev running):");
+    console.log("Local demo Claim Keys (sign in and claim at /claim):");
     for (const spec of DEMO_BOXES) {
-      console.log(
-        `  ${spec.box_id.padEnd(17)} -> http://localhost:3000/api/v1/boxes/${spec.view_token}`,
-      );
+      console.log(`  ${spec.box_id.padEnd(17)} -> ${spec.claim_key}`);
     }
   } finally {
     await pool.end();

@@ -32,7 +32,7 @@ export interface MeasurementsPanelLabels {
   days30: string;
   metrics: Content["boxPage"]["metrics"];
   units: DurationUnits;
-  actions: Content["boxPage"]["actions"];
+  actions: Content["boxPage"]["actions"] & { printWarning: string };
   outages: Content["boxPage"]["outages"];
   scans: Content["boxPage"]["scans"];
 }
@@ -84,20 +84,15 @@ function outageInfo(
 }
 
 export default function MeasurementsPanel({
-  token,
   locale,
   initial,
   labels,
 }: {
-  // Only the private-link report has a token. Dashboard reads require a session.
-  token?: string;
   locale: string;
   initial: BoxViewData;
   labels: MeasurementsPanelLabels;
 }) {
-  const reportUrl = token === undefined
-    ? `/api/dashboard/boxes/${encodeURIComponent(initial.box_id)}`
-    : `/api/v1/boxes/${encodeURIComponent(token)}`;
+  const reportUrl = `/api/dashboard/boxes/${encodeURIComponent(initial.box_id)}`;
   const [data, setData] = useState<BoxViewData>(initial);
   const [pendingDays, setPendingDays] = useState<number | null>(null);
   const [loadingWindow, setLoadingWindow] = useState(false);

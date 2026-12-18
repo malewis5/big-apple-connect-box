@@ -2,7 +2,7 @@ import { testDatabaseURL } from "../db/test-postgres.ts";
 import { round, scan } from "./wire-fixture.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { after, before, describe, it, type TestContext } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { Pool } from "pg";
 import { MemoryMeasurementsStore } from "./memory-store.ts";
 import { hashToken, type IngestBatch, type RoundRecord } from "./model.ts";
@@ -39,25 +39,21 @@ function runStoreContractTests(
       await cleanup();
     });
 
-    async function provision(t: TestContext) {
+    async function provision() {
       const boxId = randomId("bac");
       const ingest = hashToken(randomId("ing"));
-      const view = hashToken(randomId("view"));
       await store.provisionBox({
         box_id: boxId,
         ingest_token_hash: ingest,
-        view_token_hash: view,
+        claim_key_hash: hashToken(randomId("claim")),
         development: null,
         isp: null,
       });
-      t.after(async () => {
-        await store.deleteBoxByViewTokenHash(view);
-      });
-      return { boxId, view };
+      return { boxId };
     }
 
-    it("counts explicit local failures but not unverified checks in box connectivity", async (t) => {
-      const { boxId, view } = await provision(t);
+    it("counts explicit local failures but not unverified checks in box connectivity", async () => {
+      const { boxId } = await provision();
       const network = round.network!;
       const noRoute = {
         ...network,
@@ -87,7 +83,7 @@ function runStoreContractTests(
         });
         const now = new Date(Date.parse(round.at) + minute * 60000);
         await seed(
-          boxId, view,
+          boxId,
           { schema: 1, app_version: "dev", rounds, scans: [] },
           now,
         );
@@ -135,8 +131,8 @@ function runStoreContractTests(
       assert.equal(mixed.router_unreachable_rounds, 0);
     });
 
-    it("requires an unanswered router packet to report router loss", async (t) => {
-      const { boxId, view } = await provision(t);
+    it("requires an unanswered router packet to report router loss", async () => {
+      const { boxId } = await provision();
       const [router, internet] = round.probes;
       const timeout = { ...router, outcome: "timeout", rtt_us: null } as const;
       const routerBursts: RoundRecord["probes"][] = [
@@ -156,7 +152,7 @@ function runStoreContractTests(
       }));
       const now = new Date(Date.parse(round.at) + 4 * 60000);
       await seed(
-        boxId, view,
+        boxId,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -171,8 +167,8 @@ function runStoreContractTests(
       );
     });
 
-    it("anchors a fast pre-sync clock even when the sync is outside the window", async (t) => {
-      const { boxId, view } = await provision(t);
+    it("anchors a fast pre-sync clock even when the sync is outside the window", async () => {
+      const { boxId } = await provision();
 
       // The clock read 12:01 at uptime 60s. At 120s it synced to 11:59,
       // placing the link failure at 11:58, outside the one-day window.
@@ -195,7 +191,7 @@ function runStoreContractTests(
         },
       ];
       await seed(
-        boxId, view,
+        boxId,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -207,8 +203,8 @@ function runStoreContractTests(
       assert.equal(week.stretches.at(-1)?.started_at, "2026-12-09T11:58:00.000Z");
     });
 
-    it("includes a slow-clock round when neither raw timestamp is in the window", async (t) => {
-      const { boxId, view } = await provision(t);
+    it("includes a slow-clock round when neither raw timestamp is in the window", async () => {
+      const { boxId } = await provision();
       const now = new Date("2026-12-10T12:00:00.000Z");
       const rounds = [
         { ...round, at: "2026-12-10T12:00:30.000Z", uptime_us: 120e6 },
@@ -220,7 +216,7 @@ function runStoreContractTests(
         },
       ];
       await seed(
-        boxId, view,
+        boxId,
         { schema: 1, app_version: "dev", rounds, scans: [] },
         now,
       );
@@ -229,19 +225,17 @@ function runStoreContractTests(
       assert.equal(reachability.stretches[0].started_at, "2026-12-10T11:59:30.000Z");
     });
 
-    it("keeps legacy reports read-only, seeds idempotently, respects window_days and cascades delete", async () => {
+    it("seeds idempotently and respects window days", async () => {
       const boxId = randomId("bac");
       const ingestToken = randomId("ing");
-      const viewToken = randomId("view_tok_long");
       const ingestHash = hashToken(ingestToken);
-      const viewHash = hashToken(viewToken);
 
       const t0 = new Date("2026-12-10T12:00:00.000Z");
       const provisioned = await store.provisionBox(
         {
           box_id: boxId,
           ingest_token_hash: ingestHash,
-          view_token_hash: viewHash,
+          claim_key_hash: hashToken(randomId("claim")),
           development: "Queensbridge Houses",
           isp: "optimum",
         },
@@ -259,7 +253,7 @@ function runStoreContractTests(
             {
               box_id: boxId,
               ingest_token_hash: hashToken(randomId("ing2")),
-              view_token_hash: hashToken(randomId("view2")),
+              claim_key_hash: hashToken(randomId("claim2")),
               development: null,
               isp: null,
             },
@@ -268,12 +262,10 @@ function runStoreContractTests(
         ConflictError,
       );
 
-      // Before first check-in: waiting
-      const initialView = await store.getBoxViewByTokenHash(viewHash, 7, t0);
-      assert.ok(initialView);
-      assert.equal(initialView.status, "waiting");
-      assert.equal(initialView.scans.length, 0);
-      assert.equal(initialView.reachability.total_rounds, 0);
+      // Before first check-in: no measurements
+      const initial = await store.getBoxMeasurements(boxId, 7, t0);
+      assert.equal(initial.scans.length, 0);
+      assert.equal(initial.reachability.total_rounds, 0);
 
       // Unknown ingest token returns null
       const unknownIngest = await store.ingestByTokenHash(
@@ -304,8 +296,8 @@ function runStoreContractTests(
       };
 
       assert.equal(await store.ingestByTokenHash(ingestHash, batch, t1), null);
-      await assert.rejects(seed(boxId, hashToken("wrong-view"), batch, t1), /Missing synthetic report/);
-      const res1 = await seed(boxId, viewHash, batch, t1);
+      await assert.rejects(seed(randomId("missing"), batch, t1), /Missing synthetic report/);
+      const res1 = await seed(boxId, batch, t1);
       assert.deepEqual(res1, {
         box_id: boxId,
         schema: 1,
@@ -313,7 +305,7 @@ function runStoreContractTests(
       });
 
       // Exact retry is idempotent (0 newly accepted rows)
-      const res2 = await seed(boxId, viewHash, batch, t1);
+      const res2 = await seed(boxId, batch, t1);
       assert.deepEqual(res2, {
         box_id: boxId,
         schema: 1,
@@ -322,7 +314,7 @@ function runStoreContractTests(
 
       // Retry with different evidence must not append children to a stored parent.
       const retry = await seed(
-        boxId, viewHash,
+        boxId,
         {
           ...batch,
           rounds: [
@@ -333,48 +325,29 @@ function runStoreContractTests(
       );
       assert.equal(retry?.accepted.rounds, 0);
       // Window days=1 must NOT include the 5-day-old outage from the same boot
-      const oneDayView = await store.getBoxViewByTokenHash(
-        viewHash,
+      const oneDay = await store.getBoxMeasurements(
+        boxId,
         1,
         new Date("2026-12-10T12:10:00.000Z"),
       );
-      assert.ok(oneDayView);
-      assert.equal(oneDayView.scans.length, 1);
-      assert.ok(!("latency" in oneDayView.scans[0]));
-      assert.equal(oneDayView.status, "online");
-      assert.equal(oneDayView.reachability.total_rounds, 1);
-      assert.equal(oneDayView.reachability.online_rounds, 1);
-      assert.equal(oneDayView.reachability.isp_outage_rounds, 0);
+      assert.equal(oneDay.scans.length, 1);
+      assert.ok(!("latency" in oneDay.scans[0]));
+      assert.equal(oneDay.reachability.total_rounds, 1);
+      assert.equal(oneDay.reachability.online_rounds, 1);
+      assert.equal(oneDay.reachability.isp_outage_rounds, 0);
 
       // Window days=7 includes both rounds
-      const sevenDayView = await store.getBoxViewByTokenHash(
-        viewHash,
+      const sevenDay = await store.getBoxMeasurements(
+        boxId,
         7,
         new Date("2026-12-10T12:10:00.000Z"),
       );
-      assert.ok(sevenDayView);
-      assert.equal(sevenDayView.reachability.total_rounds, 2);
-      assert.equal(sevenDayView.reachability.isp_outage_rounds, 1);
+      assert.equal(sevenDay.reachability.total_rounds, 2);
+      assert.equal(sevenDay.reachability.isp_outage_rounds, 1);
 
       // Default DB-clock path (without explicit `now`) executes cleanly
-      const metaDefaultNow = await store.getBoxMetaByTokenHash(viewHash);
-      assert.ok(metaDefaultNow);
       const measDefaultNow = await store.getBoxMeasurements(boxId, 7);
       assert.equal(measDefaultNow.window_days, 7);
-
-      // View after >15 minutes is offline
-      const offlineView = await store.getBoxViewByTokenHash(
-        viewHash,
-        7,
-        new Date("2026-12-10T12:30:00.000Z"),
-      );
-      assert.ok(offlineView);
-      assert.equal(offlineView.status, "offline");
-
-      // Delete removes box + cascades measurements
-      assert.equal(await store.deleteBoxByViewTokenHash(viewHash), true);
-      assert.equal(await store.deleteBoxByViewTokenHash(viewHash), false);
-      assert.equal(await store.getBoxViewByTokenHash(viewHash, 7, t1), null);
     });
   });
 }

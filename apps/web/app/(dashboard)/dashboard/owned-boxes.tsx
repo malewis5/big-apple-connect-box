@@ -3,7 +3,7 @@ import { currentUserId } from "@/lib/auth/server";
 import type { OwnedBox } from "@/lib/measurements/model";
 import { getMeasurementsStore } from "@/lib/measurements/postgres-store";
 import { DEFAULT_WINDOW_DAYS } from "@/lib/measurements/validate";
-import MeasurementsPanel from "../../b/[token]/measurements-panel";
+import MeasurementsPanel from "./measurements-panel";
 import { getContent, type Content } from "../../content";
 import { Link } from "../../link";
 import { StepArt } from "../../neighborhood";

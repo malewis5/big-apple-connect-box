@@ -47,11 +47,8 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Content negotiation for Markdown (Accept: text/markdown) is in proxy.ts.
   headers() {
-    const noIndex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
       { source: "/:path*", headers: securityHeaders },
-      { source: "/b/:path*", headers: noIndex },
-      { source: "/api/v1/boxes/:path*", headers: noIndex },
     ];
   },
   turbopack: {

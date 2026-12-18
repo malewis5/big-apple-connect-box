@@ -17,7 +17,6 @@ export const MAX_LINK_SPEED_MBPS = 1_000_000;
 const BOX_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const ISP_SLUG_RE = /^[a-z0-9_-]{1,32}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
-const VIEW_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -61,10 +60,6 @@ function optString(
   return v.length === 0 ? null : v;
 }
 
-export function isValidViewToken(token: string): boolean {
-  return VIEW_TOKEN_RE.test(token);
-}
-
 export function parseDaysParam(raw: string | null): number {
   if (raw === null || raw === "") return DEFAULT_WINDOW_DAYS;
   if (!/^\d+$/.test(raw)) {
@@ -102,8 +97,8 @@ export function parseProvisionBox(body: unknown): ProvisionBoxInput {
   if (!SHA256_HEX_RE.test(claim_key_hash) || ingest_token_hash === claim_key_hash) {
     throw new ValidationError("A separate SHA-256 claim key hash is required");
   }
-  if (body.view_token_hash != null || Object.keys(body).some((k) =>
-    !["box_id", "ingest_token_hash", "claim_key_hash", "view_token_hash", "development", "isp"].includes(k))) {
+  if (Object.keys(body).some((k) =>
+    !["box_id", "ingest_token_hash", "claim_key_hash", "development", "isp"].includes(k))) {
     throw new ValidationError("Unexpected box registration field");
   }
   const development = optString(body, "development", 120, "body");
@@ -114,7 +109,7 @@ export function parseProvisionBox(body: unknown): ProvisionBoxInput {
     );
   }
 
-  return { box_id, ingest_token_hash, claim_key_hash, view_token_hash: null, development, isp };
+  return { box_id, ingest_token_hash, claim_key_hash, development, isp };
 }
 
 // Each parser constructs a fresh allowlisted value. Errors identify the schema

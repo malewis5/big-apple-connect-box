@@ -9,7 +9,7 @@ This API is served inside `apps/web` for single-deploy simplicity, but its datab
 - **Resident**: the printed Claim Key links one box to one verified account. The resident can claim multiple boxes. The QR code points to `/claim` and contains no key.
 - **Device**: the Pi uses a separate random token to fetch its upload policy and send results. Only the provisioning operator handles the registration credential. Don’t put account information or a Claim Key on the Pi.
 - **Storage**: the server stores hashes of both secrets. It associates results with a box ID linked to the account. The measurement [allowlist](../lib/measurements/validate.ts) accepts error categories but excludes arbitrary error messages, addresses of clients and resolvers, interface names and M-Lab IDs.
-- **Legacy**: existing report tokens are not Claim Keys. They only grant access to their original QR reports. A claimed box has no view token.
+- **Legacy**: older QR-only registrations are not supported. The migration deletes their rows and stored measurements.
 
 ## Environment variables
 
@@ -102,7 +102,7 @@ through the first response byte and the response headers, respectively.
 Unobserved timings and HTTP `status` are `null`. `failure_stage` is `null`
 for HTTP 204, `status` for other responses, or `dns`, `tcp`, `tls` or `http`
 when no valid status was received. `timed_out` distinguishes a deadline from
-other failures. The resident API does not expose or score these observations.
+other failures. Dashboard reports do not expose or score these observations.
 
 Deploy the updated web app **before** updating upload-enabled boxes. The
 production migration adds `https_checks` if missing; older ingest validators
@@ -111,18 +111,3 @@ reject the new field.
 ### `GET /api/dashboard/boxes/:boxId?days=7`
 
 Requires the owner’s signed-in session. Returns a private, uncached report for the selected box. A missing session returns `401`. An unknown box or a box that belongs to another account returns `404`. The report covers 1 to 30 days. Check `reachability.total_rounds` and `scans` for actual measurements, not just a recent check-in.
-
-### `GET /api/v1/boxes/:viewToken?days=7` (legacy only)
-
-Read status, recent speed tests, and reachability/outage summary for the box matching `:viewToken`, strictly scoped to the last `days` days (`1`–`30`, default `7`).
-
-- Always returns `Cache-Control: no-store`.
-- `status` is `"waiting"` (never checked in), `"online"` (seen within the last 15 minutes), or `"offline"`.
-- `404 Not Found`: unknown or malformed `viewToken`.
-
-### `DELETE /api/v1/boxes/:viewToken` (legacy only)
-
-Delete the box and all of its stored measurements (`ON DELETE CASCADE`).
-
-- `204 No Content`: deleted.
-- `404 Not Found`: unknown or malformed `viewToken`.
