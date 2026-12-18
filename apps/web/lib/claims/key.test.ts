@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { formatClaimKeyInput } from "./format.ts";
 import { formatClaimKey, generateClaimKey, normalizeClaimKey } from "./key.ts";
 
 describe("Claim Keys", () => {
@@ -26,5 +27,17 @@ describe("Claim Keys", () => {
       assert.match(key, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{12}$/);
       assert.equal(normalizeClaimKey(formatClaimKey(key)), key);
     }
+  });
+
+  it("formats typed and pasted keys into uppercase groups as you type", () => {
+    assert.equal(formatClaimKeyInput(""), "");
+    assert.equal(formatClaimKeyInput("a"), "A");
+    assert.equal(formatClaimKeyInput("abcd"), "ABCD");
+    assert.equal(formatClaimKeyInput("abcde"), "ABCD-E");
+    assert.equal(formatClaimKeyInput("abcdefgh"), "ABCD-EFGH");
+    assert.equal(formatClaimKeyInput("abcd2345efgh"), "ABCD-2345-EFGH");
+    assert.equal(formatClaimKeyInput("  abcd 2345-efgh  "), "ABCD-2345-EFGH");
+    assert.equal(formatClaimKeyInput("abcd-2345-efgh-extra"), "ABCD-2345-EFGH");
+    assert.equal(formatClaimKeyInput("ab.cd/23\t45_efgh"), "ABCD-2345-EFGH");
   });
 });
