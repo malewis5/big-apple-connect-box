@@ -1,5 +1,7 @@
 [Unit]
-Description=Run the Big Apple Connect Box speed test at random times, six hours apart on average
+Description=Run standalone speed tests at random times, six hours apart on average
+ConditionPathExists=!/data/big-apple-connect-box/upload.json
+ConditionPathExists=!/data/big-apple-connect-box/scan-schedule.json
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 [Timer]
@@ -11,9 +13,9 @@ Documentation=https://github.com/malewis5/big-apple-connect-box
 OnUnitInactiveSec=36min
 RandomizedDelaySec=10h48min
 
-# After a start-up there is no last test to count from, and without this
-# line the timer would never run. The first test waits the same way.
-OnBootSec=36min
+# Count from timer activation so a late install cannot fire immediately
+# while a provisioned card is still receiving its configuration.
+OnActiveSec=36min
 
 [Install]
 WantedBy=timers.target

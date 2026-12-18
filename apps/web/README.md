@@ -63,7 +63,7 @@ A single database update assigns the first verified owner and sets `upload_since
 
 Deploy the migration and web/API changes before enabling new managed cards. **The new API blocks ingestion from all unowned boxes**, including old QR-only registrations. The migration deletes legacy QR-only rows and their stored measurements, and old QR-only registrations can’t claim a box. Stop older clients before the cutover: versions through v0.2.9 don’t check upload permission. Reprovision with a fresh identity and a compatible build. Don’t reuse credentials or clone a card.
 
-Verify the [upload policy endpoint](db/API.md#post-apiv1upload-policy) on a bench Pi. Before claiming, expect local measurements but no uploads, check-ins or application health reports. Claim the box and verify the dashboard receives only new results. A heartbeat alone is not proof of measurement.
+Verify the [upload policy endpoint](db/API.md#post-apiv1upload-policy) on a bench Pi. On coordinator releases, expect local connectivity checks before claiming but no scheduled speed tests, uploads, check-ins or application health reports. Claim the box and refresh the dashboard after about a minute. Verify a new speed test appears and no pre-claim measurements were shared. A heartbeat alone is not proof of measurement.
 
 ## Shared links and tokens
 

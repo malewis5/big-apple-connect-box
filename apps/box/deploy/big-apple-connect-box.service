@@ -1,5 +1,9 @@
 [Unit]
-Description=Big Apple Connect Box: run one M-Lab speed test and save it
+Description=Big Apple Connect Box: standalone M-Lab speed test
+# Recheck at trigger time: provisioning may have installed the identity
+# after the timer started. An unreadable config is not standalone mode.
+ConditionPathExists=!/data/big-apple-connect-box/upload.json
+ConditionPathExists=!/data/big-apple-connect-box/scan-schedule.json
 Documentation=https://github.com/malewis5/big-apple-connect-box
 
 # Wait for the clock. A Raspberry Pi without a clock battery starts at 1970
