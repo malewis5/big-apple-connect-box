@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.11](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.10...v0.2.11) (2026-12-18)
+
+
+### Features
+
+* **box:** run the first managed speed test after claim ([#188](https://github.com/malewis5/big-apple-connect-box/issues/188)) ([c00d5aa](https://github.com/malewis5/big-apple-connect-box/commit/c00d5aa36ee19db494938cf5ec981b0722fde39b))
+
 ## [0.2.10](https://github.com/malewis5/big-apple-connect-box/compare/v0.2.9...v0.2.10) (2026-12-17)
 
 
