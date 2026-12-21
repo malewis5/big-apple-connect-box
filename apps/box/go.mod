@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/m-lab/ndt7-client-go v0.10.1
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261204221139-988db5b9fb6e
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.65.0
 	modernc.org/sqlite v1.64.0
 )
 
@@ -39,7 +39,7 @@ require (
 	golang.org/x/exp v0.0.0-20261014143641-f0251eb4aa3e // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/api v0.308.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261026165753-2ffab32bce7e // indirect
 	google.golang.org/grpc v1.85.0 // indirect
